@@ -1,0 +1,199 @@
+import { constants } from "node:fs";
+import { mkdir, open } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, resolve, win32 } from "node:path";
+import { z } from "zod";
+import { IMAGE_ID } from "./trusted-manifest.js";
+
+const MAX_CONFIG_BYTES = 64 * 1024;
+const OFFICIAL_IMAGE_SOURCE = `https://github.com/benoitpetit/bocal/releases/download/${IMAGE_ID}/`;
+
+function isCanonicalHttpsOrigin(value: string) {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      url.origin === value &&
+      url.username === "" &&
+      url.password === "" &&
+      url.pathname === "/" &&
+      url.search === "" &&
+      url.hash === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isHttpsDirectoryUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      url.username === "" &&
+      url.password === "" &&
+      url.search === "" &&
+      url.hash === "" &&
+      url.pathname.endsWith("/")
+    );
+  } catch {
+    return false;
+  }
+}
+
+const OperatorConfigSchema = z
+  .strictObject({
+    data_directory: z.string().min(1).max(4096).optional(),
+    default_runtime: z.literal("unkernel").default("unkernel"),
+    allowed_images: z.array(z.literal(IMAGE_ID)).min(1).max(1).default([IMAGE_ID]),
+    network: z.literal("none").default("none"),
+    max_sandboxes: z.number().int().min(1).max(2).default(1),
+    memory_mib_max: z.number().int().min(1).max(256).default(256),
+    ttl_ms_max: z.number().int().min(1).max(3_600_000).default(900_000),
+    max_exec_ms: z.number().int().min(1).max(60_000).default(10_000),
+    max_output_bytes: z.number().int().min(1).max(262_144).default(65_536),
+    max_file_bytes: z.number().int().min(1).max(4_194_304).default(1_048_576),
+    allow_snapshots: z.literal(false).default(false),
+    allow_browser_workers: z.literal(false).default(false),
+    allowed_origins: z
+      .array(z.string().max(512).refine(isCanonicalHttpsOrigin))
+      .max(32)
+      .default(["https://github.com"]),
+    image_sources: z
+      .record(z.string().max(128), z.string().max(2048).refine(isHttpsDirectoryUrl))
+      .default({ [IMAGE_ID]: OFFICIAL_IMAGE_SOURCE }),
+  })
+  .superRefine((config, context) => {
+    if (config.data_directory !== undefined && !isAbsolute(config.data_directory)) {
+      context.addIssue({
+        code: "custom",
+        message: "The configured data directory must be absolute.",
+        path: ["data_directory"],
+      });
+    }
+    const allowlist = new Set<string>(config.allowed_images);
+    for (const imageId of Object.keys(config.image_sources)) {
+      if (!allowlist.has(imageId)) {
+        context.addIssue({
+          code: "custom",
+          message: "Image sources may only name operator-allowlisted images.",
+          path: ["image_sources", imageId],
+        });
+      }
+    }
+    if (new Set(config.allowed_origins).size !== config.allowed_origins.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Allowed origins must be unique.",
+        path: ["allowed_origins"],
+      });
+    }
+  });
+
+export type OperatorConfig = z.infer<typeof OperatorConfigSchema>;
+
+export function defaultOperatorConfig(): OperatorConfig {
+  return OperatorConfigSchema.parse({});
+}
+
+export function parseOperatorConfig(value: unknown): OperatorConfig {
+  return OperatorConfigSchema.parse(value);
+}
+
+export interface DataDirectoryDefaults {
+  platform: NodeJS.Platform;
+  homeDirectory: string;
+  env: Record<string, string | undefined>;
+}
+
+export function defaultDataDirectory({ platform, homeDirectory, env }: DataDirectoryDefaults) {
+  if (platform === "win32") {
+    const base = env.LOCALAPPDATA || win32.join(homeDirectory, "AppData", "Local");
+    return win32.join(base, "Bocal");
+  }
+  if (platform === "darwin")
+    return resolve(homeDirectory, "Library", "Application Support", "Bocal");
+  if (platform === "linux") {
+    const xdg = env.XDG_DATA_HOME;
+    const base = xdg && isAbsolute(xdg) ? xdg : resolve(homeDirectory, ".local", "share");
+    return resolve(base, "bocal");
+  }
+  throw new Error("Bocal data directories are not configured for this operating system.");
+}
+
+export function resolveDataDirectory(options: {
+  configuredDataDirectory?: string;
+  cliDataDirectory?: string;
+  defaultDirectory: string;
+}) {
+  const selected =
+    options.cliDataDirectory ?? options.configuredDataDirectory ?? options.defaultDirectory;
+  if (!isAbsolute(selected)) throw new Error("The Bocal data directory must be an absolute path.");
+  return resolve(selected);
+}
+
+export async function loadOperatorConfig(path?: string): Promise<OperatorConfig> {
+  if (path === undefined) return defaultOperatorConfig();
+  if (typeof constants.O_NOFOLLOW !== "number" || typeof constants.O_NONBLOCK !== "number") {
+    throw new Error("This host cannot safely open the operator config without following links.");
+  }
+
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const metadata = await handle.stat();
+    if (!metadata.isFile() || metadata.nlink !== 1 || metadata.size > MAX_CONFIG_BYTES) {
+      throw new Error("Operator config must be one bounded regular file.");
+    }
+    const bytes = Buffer.alloc(MAX_CONFIG_BYTES + 1);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.byteLength, 0);
+    if (bytesRead > MAX_CONFIG_BYTES) throw new Error("Operator config exceeds the size limit.");
+    const text = bytes.subarray(0, bytesRead).toString("utf8");
+    return parseOperatorConfig(JSON.parse(text));
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+export async function ensurePrivateDirectory(path: string) {
+  if (!isAbsolute(path)) throw new Error("Private data directories must be absolute paths.");
+  if (
+    typeof constants.O_NOFOLLOW !== "number" ||
+    typeof constants.O_DIRECTORY !== "number" ||
+    typeof constants.O_NONBLOCK !== "number"
+  ) {
+    throw new Error(
+      "This host cannot safely open private Bocal directories without following links.",
+    );
+  }
+  await mkdir(path, { recursive: true, mode: 0o700 });
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+  );
+  try {
+    const info = await handle.stat();
+    const currentUid = typeof process.getuid === "function" ? process.getuid() : undefined;
+    if (!info.isDirectory() || (currentUid !== undefined && info.uid !== currentUid)) {
+      throw new Error(
+        "The private Bocal data directory must be an owner-controlled real directory.",
+      );
+    }
+    await handle.chmod(0o700);
+    const verified = await handle.stat();
+    if ((verified.mode & 0o777) !== 0o700) {
+      throw new Error("The private Bocal data directory could not be restricted to mode 0700.");
+    }
+  } finally {
+    await handle.close();
+  }
+  return resolve(path);
+}
+
+export function platformDefaultDataDirectory() {
+  return defaultDataDirectory({
+    platform: process.platform,
+    homeDirectory: homedir(),
+    env: process.env,
+  });
+}

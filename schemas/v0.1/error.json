@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "PERMISSION_DENIED",
+        "UNSUPPORTED_CAPABILITY",
+        "QUOTA_EXCEEDED",
+        "NOT_READY",
+        "BUSY",
+        "CONFLICT",
+        "FILE_NOT_FOUND",
+        "FILE_EXISTS",
+        "PATH_DENIED",
+        "OUTPUT_TOO_LARGE",
+        "TIMEOUT",
+        "RUNTIME_UNAVAILABLE",
+        "RUNTIME_LOST",
+        "INTERNAL"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 1024,
+      "x-bocal-max-utf8-bytes": 1024
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "details": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 64,
+        "x-bocal-max-utf8-bytes": 64
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      },
+      "x-bocal-max-properties": 16,
+      "x-bocal-max-detail-string-bytes": 1024
+    }
+  },
+  "required": [
+    "code",
+    "message",
+    "retryable"
+  ],
+  "additionalProperties": false
+}

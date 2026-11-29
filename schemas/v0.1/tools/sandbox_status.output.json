@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sandbox": {
+      "type": "object",
+      "properties": {
+        "sandbox_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "runtime": {
+          "type": "string",
+          "maxLength": 64,
+          "x-bocal-max-utf8-bytes": 64
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 128,
+          "x-bocal-max-utf8-bytes": 128
+        },
+        "arch": {
+          "type": "string",
+          "maxLength": 32,
+          "x-bocal-max-utf8-bytes": 32
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "creating",
+            "ready",
+            "stopping",
+            "destroyed",
+            "failed"
+          ]
+        },
+        "capabilities": {
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "shell.exec",
+              "shell.cancel",
+              "fs.read",
+              "fs.write",
+              "fs.list",
+              "network.none",
+              "snapshot",
+              "terminal",
+              "network.allowlist"
+            ]
+          }
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "memory_mib": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            },
+            "ttl_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600000
+            },
+            "max_exec_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60000
+            },
+            "max_output_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 262144
+            },
+            "max_file_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4194304
+            },
+            "workspace_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 67108864
+            },
+            "max_processes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            }
+          },
+          "required": [
+            "memory_mib",
+            "ttl_ms",
+            "max_exec_ms",
+            "max_output_bytes",
+            "max_file_bytes",
+            "workspace_bytes",
+            "max_processes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "sandbox_id",
+        "runtime",
+        "image",
+        "arch",
+        "state",
+        "capabilities",
+        "created_at",
+        "expires_at",
+        "limits"
+      ],
+      "additionalProperties": false
+    },
+    "active_job_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "last_error": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "INVALID_ARGUMENT",
+                "NOT_FOUND",
+                "PERMISSION_DENIED",
+                "UNSUPPORTED_CAPABILITY",
+                "QUOTA_EXCEEDED",
+                "NOT_READY",
+                "BUSY",
+                "CONFLICT",
+                "FILE_NOT_FOUND",
+                "FILE_EXISTS",
+                "PATH_DENIED",
+                "OUTPUT_TOO_LARGE",
+                "TIMEOUT",
+                "RUNTIME_UNAVAILABLE",
+                "RUNTIME_LOST",
+                "INTERNAL"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 1024,
+              "x-bocal-max-utf8-bytes": 1024
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "details": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "maxLength": 64,
+                "x-bocal-max-utf8-bytes": 64
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "x-bocal-max-properties": 16,
+              "x-bocal-max-detail-string-bytes": 1024
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "sandbox",
+    "active_job_id",
+    "last_error"
+  ],
+  "additionalProperties": false
+}

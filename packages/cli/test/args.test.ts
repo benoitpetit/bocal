@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { parseArgs } from "../src/args.js";
+
+describe("CLI arguments", () => {
+  it("parses image commands and global operator options", () => {
+    expect(
+      parseArgs([
+        "image",
+        "fetch",
+        "bocal-unkernel-aarch64-v1",
+        "--config",
+        "/home/operator/bocal.json",
+        "--data-dir",
+        "/tmp/bocal-data",
+        "--log-level",
+        "debug",
+      ]),
+    ).toEqual({
+      command: "image-fetch",
+      imageId: "bocal-unkernel-aarch64-v1",
+      configPath: "/home/operator/bocal.json",
+      dataDirectory: "/tmp/bocal-data",
+      logLevel: "debug",
+      json: false,
+      yes: false,
+      shell: "bash",
+      rest: [],
+    });
+  });
+
+  it("parses help, daemon and sandbox shell options", () => {
+    expect(parseArgs([]).command).toBe("help");
+    expect(parseArgs(["--help"]).command).toBe("help");
+    expect(parseArgs(["daemon", "stop", "--yes"])).toMatchObject({
+      command: "daemon",
+      action: "stop",
+      yes: true,
+    });
+    expect(
+      parseArgs([
+        "sandbox",
+        "shell",
+        "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        "--shell",
+        "ash",
+        "--json",
+      ]),
+    ).toMatchObject({
+      command: "sandbox",
+      action: "shell",
+      rest: ["6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"],
+      shell: "ash",
+      json: true,
+    });
+    expect(() => parseArgs(["sandbox", "shell", "id", "--shell", "zsh"])).toThrow(/--shell/);
+  });
+
+  it("accepts stdio only as the explicit serve mode", () => {
+    expect(parseArgs(["serve", "--stdio"]).command).toBe("serve-stdio");
+    expect(() => parseArgs(["serve"])).toThrow(/--stdio/);
+  });
+
+  it("rejects unknown options, extra positionals, and relative data directories", () => {
+    expect(() => parseArgs(["doctor", "--unknown"])).toThrow(/unknown option/i);
+    expect(() => parseArgs(["image", "verify", "bocal-unkernel-aarch64-v1", "extra"])).toThrow(
+      /unexpected argument/i,
+    );
+    expect(() => parseArgs(["doctor", "--data-dir", "relative/path"])).toThrow(/absolute/i);
+  });
+});

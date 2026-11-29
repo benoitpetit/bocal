@@ -1,0 +1,167 @@
+import { z } from "zod";
+import {
+  canonicalBase64Schema,
+  DirectoryEntrySchema,
+  ErrorInfoSchema,
+  ExecResultSchema,
+  guestPathSchema,
+  JobStateSchema,
+  RuntimeDescriptorSchema,
+  SandboxSchema,
+  UuidSchema,
+  utf8String,
+} from "./common.js";
+
+const RuntimeIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+const ImageIdSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/);
+const CursorSchema = utf8String(2048);
+const RequestIdSchema = UuidSchema.optional();
+const EmptyInputSchema = z.strictObject({});
+
+function optionalWithDefault<T extends z.ZodType>(schema: T, value: unknown) {
+  return schema.optional().meta({ default: value });
+}
+
+const EnvNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
+export const EnvironmentSchema = z.record(EnvNameSchema, utf8String(4096)).meta({
+  "x-bocal-max-properties": 32,
+  "x-bocal-max-utf8-bytes": 16_384,
+  "x-bocal-env-policy": true,
+});
+
+const SandboxIdInputSchema = z.strictObject({ sandbox_id: UuidSchema });
+const JobIdentityInputSchema = z.strictObject({ sandbox_id: UuidSchema, job_id: UuidSchema });
+
+export const ToolSchemas = {
+  sandbox_capabilities: {
+    input: EmptyInputSchema,
+    output: z.strictObject({
+      spec_version: z.literal("0.1.0"),
+      runtimes: z.array(RuntimeDescriptorSchema).max(32),
+      default_runtime: RuntimeIdSchema.nullable(),
+    }),
+  },
+  sandbox_create: {
+    input: z.strictObject({
+      runtime: optionalWithDefault(RuntimeIdSchema, "unkernel"),
+      image: optionalWithDefault(ImageIdSchema, "bocal-unkernel-aarch64-v1"),
+      memory_mib: optionalWithDefault(z.number().int().min(1).max(256), 128),
+      ttl_ms: optionalWithDefault(z.number().int().min(1).max(3_600_000), 900_000),
+      request_id: RequestIdSchema,
+    }),
+    output: z.strictObject({ sandbox: SandboxSchema }),
+  },
+  sandbox_list: {
+    input: z.strictObject({
+      cursor: CursorSchema.optional(),
+      limit: optionalWithDefault(z.number().int().min(1).max(50), 20),
+    }),
+    output: z.strictObject({
+      sandboxes: z.array(SandboxSchema).max(50),
+      next_cursor: CursorSchema.nullable(),
+    }),
+  },
+  sandbox_status: {
+    input: SandboxIdInputSchema,
+    output: z.strictObject({
+      sandbox: SandboxSchema,
+      active_job_id: UuidSchema.nullable(),
+      last_error: ErrorInfoSchema.nullable(),
+    }),
+  },
+  sandbox_destroy: {
+    input: z.strictObject({ sandbox_id: UuidSchema, request_id: RequestIdSchema }),
+    output: z.strictObject({
+      sandbox_id: UuidSchema,
+      state: z.enum(["stopping", "destroyed"]),
+    }),
+  },
+  sandbox_exec: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      command: utf8String(16_384),
+      cwd: optionalWithDefault(guestPathSchema("directory"), "/workspace"),
+      env: optionalWithDefault(EnvironmentSchema, {}),
+      timeout_ms: optionalWithDefault(z.number().int().min(1).max(60_000), 10_000),
+      request_id: RequestIdSchema,
+    }),
+    output: z.strictObject({
+      job_id: UuidSchema,
+      state: z.enum(["queued", "running"]),
+    }),
+  },
+  sandbox_job_status: {
+    input: JobIdentityInputSchema,
+    output: z.strictObject({
+      job_id: UuidSchema,
+      state: JobStateSchema,
+      result: ExecResultSchema.nullable(),
+      error: ErrorInfoSchema.nullable(),
+    }),
+  },
+  sandbox_job_cancel: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      job_id: UuidSchema,
+      request_id: RequestIdSchema,
+    }),
+    output: z.strictObject({
+      job_id: UuidSchema,
+      state: JobStateSchema,
+      cancel_requested: z.boolean(),
+    }),
+  },
+  sandbox_file_read: {
+    input: z.strictObject({ sandbox_id: UuidSchema, path: guestPathSchema("file") }),
+    output: z.strictObject({
+      path: guestPathSchema("file"),
+      data_b64: canonicalBase64Schema(4_194_304),
+      size_bytes: z.number().int().min(0).max(4_194_304),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    }),
+  },
+  sandbox_file_write: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      path: guestPathSchema("file"),
+      data_b64: canonicalBase64Schema(4_194_304),
+      overwrite: optionalWithDefault(z.boolean(), false),
+      request_id: RequestIdSchema,
+    }),
+    output: z.strictObject({
+      path: guestPathSchema("file"),
+      size_bytes: z.number().int().min(0).max(4_194_304),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    }),
+  },
+  sandbox_file_list: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      path: optionalWithDefault(guestPathSchema("directory"), "/workspace"),
+      cursor: CursorSchema.optional(),
+      limit: optionalWithDefault(z.number().int().min(1).max(100), 20),
+    }),
+    output: z.strictObject({
+      entries: z.array(DirectoryEntrySchema).max(100),
+      next_cursor: CursorSchema.nullable(),
+    }),
+  },
+} as const;
+
+export type ToolName = keyof typeof ToolSchemas;
+export type ToolInput<T extends ToolName> = z.infer<(typeof ToolSchemas)[T]["input"]>;
+export type ToolOutput<T extends ToolName> = z.infer<(typeof ToolSchemas)[T]["output"]>;
+
+export const TOOL_NAMES = [
+  "sandbox_capabilities",
+  "sandbox_create",
+  "sandbox_list",
+  "sandbox_status",
+  "sandbox_destroy",
+  "sandbox_exec",
+  "sandbox_job_status",
+  "sandbox_job_cancel",
+  "sandbox_file_read",
+  "sandbox_file_write",
+  "sandbox_file_list",
+] as const satisfies readonly ToolName[];

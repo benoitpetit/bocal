@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sandbox_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "command": {
+      "type": "string",
+      "maxLength": 16384,
+      "x-bocal-max-utf8-bytes": 16384
+    },
+    "cwd": {
+      "default": "/workspace",
+      "type": "string",
+      "maxLength": 1024,
+      "x-bocal-max-utf8-bytes": 1024,
+      "x-bocal-guest-path": "directory"
+    },
+    "env": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 4096,
+        "x-bocal-max-utf8-bytes": 4096
+      },
+      "x-bocal-max-properties": 32,
+      "x-bocal-max-utf8-bytes": 16384,
+      "x-bocal-env-policy": true
+    },
+    "timeout_ms": {
+      "default": 10000,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60000
+    },
+    "request_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "sandbox_id",
+    "command"
+  ],
+  "additionalProperties": false
+}

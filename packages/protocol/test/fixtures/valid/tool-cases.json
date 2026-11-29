@@ -1,0 +1,144 @@
+[
+  {
+    "tool": "sandbox_capabilities",
+    "input": {},
+    "output": { "spec_version": "0.1.0", "runtimes": [], "default_runtime": null }
+  },
+  {
+    "tool": "sandbox_create",
+    "input": {},
+    "output": {
+      "sandbox": {
+        "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        "runtime": "unkernel",
+        "image": "bocal-unkernel-aarch64-v1",
+        "arch": "aarch64",
+        "state": "ready",
+        "capabilities": ["shell.exec", "fs.read"],
+        "created_at": "2026-11-27T10:00:00Z",
+        "expires_at": "2026-11-27T10:15:00Z",
+        "limits": {
+          "memory_mib": 128,
+          "ttl_ms": 900000,
+          "max_exec_ms": 60000,
+          "max_output_bytes": 262144,
+          "max_file_bytes": 4194304,
+          "workspace_bytes": 67108864,
+          "max_processes": 64
+        }
+      }
+    }
+  },
+  {
+    "tool": "sandbox_list",
+    "input": {},
+    "output": { "sandboxes": [], "next_cursor": null }
+  },
+  {
+    "tool": "sandbox_status",
+    "input": { "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb" },
+    "output": {
+      "sandbox": {
+        "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        "runtime": "unkernel",
+        "image": "bocal-unkernel-aarch64-v1",
+        "arch": "aarch64",
+        "state": "ready",
+        "capabilities": ["shell.exec", "fs.read"],
+        "created_at": "2026-11-27T10:00:00Z",
+        "expires_at": "2026-11-27T10:15:00Z",
+        "limits": {
+          "memory_mib": 128,
+          "ttl_ms": 900000,
+          "max_exec_ms": 60000,
+          "max_output_bytes": 262144,
+          "max_file_bytes": 4194304,
+          "workspace_bytes": 67108864,
+          "max_processes": 64
+        }
+      },
+      "active_job_id": null,
+      "last_error": null
+    }
+  },
+  {
+    "tool": "sandbox_destroy",
+    "input": { "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb" },
+    "output": { "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb", "state": "destroyed" }
+  },
+  {
+    "tool": "sandbox_exec",
+    "input": { "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb", "command": "true" },
+    "output": { "job_id": "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b", "state": "queued" }
+  },
+  {
+    "tool": "sandbox_job_status",
+    "input": {
+      "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "job_id": "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b"
+    },
+    "output": {
+      "job_id": "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b",
+      "state": "succeeded",
+      "result": {
+        "job_id": "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b",
+        "state": "succeeded",
+        "exit_code": 0,
+        "signal": null,
+        "duration_ms": 1,
+        "stdout_b64": "aGk=",
+        "stderr_b64": "",
+        "stdout_bytes": 2,
+        "stderr_bytes": 0,
+        "stdout_truncated": false,
+        "stderr_truncated": false,
+        "termination": "normal"
+      },
+      "error": null
+    }
+  },
+  {
+    "tool": "sandbox_job_cancel",
+    "input": {
+      "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "job_id": "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b"
+    },
+    "output": {
+      "job_id": "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b",
+      "state": "running",
+      "cancel_requested": true
+    }
+  },
+  {
+    "tool": "sandbox_file_read",
+    "input": {
+      "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "path": "/workspace/blob.bin"
+    },
+    "output": {
+      "path": "/workspace/blob.bin",
+      "data_b64": "AA==",
+      "size_bytes": 1,
+      "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+    }
+  },
+  {
+    "tool": "sandbox_file_write",
+    "input": {
+      "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "path": "/workspace/blob.bin",
+      "data_b64": "AA==",
+      "overwrite": true
+    },
+    "output": {
+      "path": "/workspace/blob.bin",
+      "size_bytes": 1,
+      "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+    }
+  },
+  {
+    "tool": "sandbox_file_list",
+    "input": { "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb" },
+    "output": { "entries": [], "next_cursor": null }
+  }
+]

@@ -1,0 +1,26 @@
+{
+  "name": "@bocal/runtime-unkernel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run test --exclude '**/*.real.test.mjs' --exclude test/unkernel-smoke.real.test.mjs",
+    "test:smoke": "node --test test/unkernel-smoke.real.test.mjs"
+  },
+  "dependencies": {
+    "@bocal/core": "workspace:*",
+    "@bocal/protocol": "workspace:*",
+    "unkernel": "0.2.0-261128-df6d726",
+    "zod": "4.6.7"
+  }
+}

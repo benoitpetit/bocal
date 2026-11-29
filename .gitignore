@@ -1,0 +1,36 @@
+node_modules/
+.pnpm-store/
+.build/
+.cache/
+dist/
+coverage/
+.superpowers/
+.skillgraph/
+*.tsbuildinfo
+*.log
+*.tmp
+*.tgz
+/.npm/
+/.vercel/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+/playwright-report/
+/test-results/
+/docs/sbom/
+/output/
+/dl/
+# Planning/spec artifacts are intentionally kept out of the public source tree.
+/plan.md
+/spec.md
+/docs/superpowers/
+# Cached binaries from the removed v86 prototype may remain in local worktrees.
+/spikes/v86-boot/assets/*.bin
+/spikes/v86-boot/assets/*.img
+/spikes/v86-boot/assets/*.wasm
+/spikes/v86-boot/assets/*.cpio
+/spikes/v86-boot/assets/*.tar.*

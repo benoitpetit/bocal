@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    "types": ["node"]
+  },
+  "references": [
+    { "path": "../protocol" },
+    { "path": "../mcp" },
+    { "path": "../runtime-unkernel" }
+  ],
+  "include": ["src/**/*.ts"]
+}

@@ -1,0 +1,24 @@
+Bocal source code
+=================
+
+Unless a file says otherwise, original Bocal source code is licensed under the
+MIT License in LICENSE. That license does not replace or extend the terms for
+third-party software, runtime packages, or generated guest images.
+
+Current runtime and guest
+=========================
+
+The current runtime is Unkernel, pinned to source commit
+df6d726178d9f37b141a8f3af5f355cc36590f67. Its npm package declares
+"MIT AND GPL-2.0-only" and includes Linux WebAssembly runtime components.
+The guest root filesystem is Alpine Linux 3.24.4 for AArch64. Exact package,
+toolchain, source, digest and notice records are in
+docs/licenses/unkernel/THIRD-PARTY.md and its upstream notice files.
+
+The Unkernel and guest dependency review is not a distribution approval.
+GPL source delivery, Alpine notices, and the exact scope of distributed
+artifacts remain under review. Do not redistribute prebuilt runtime or guest
+images based on this notice alone.
+
+The root LICENSE is not a blanket license for third-party files or image
+artifacts.

@@ -1,0 +1,134 @@
+import { isAbsolute } from "node:path";
+
+export type LogLevel = "silent" | "error" | "info" | "debug";
+export type ShellProfile = "bash" | "sh" | "ash";
+const shellProfiles = new Set<ShellProfile>(["bash", "sh", "ash"]);
+
+export type CliCommand =
+  | { command: "help" }
+  | { command: "doctor" }
+  | { command: "image-list" }
+  | { command: "image-fetch" | "image-verify"; imageId: string }
+  | { command: "serve-stdio" }
+  | { command: "daemon"; action: "start" | "status" | "stop" }
+  | { command: "sandbox"; action: string };
+
+export interface CliArguments {
+  command: CliCommand["command"];
+  imageId?: string;
+  configPath?: string;
+  dataDirectory?: string;
+  logLevel: LogLevel;
+  json: boolean;
+  yes: boolean;
+  shell: ShellProfile;
+  action?: string;
+  rest: string[];
+}
+
+const logLevels = new Set<LogLevel>(["silent", "error", "info", "debug"]);
+
+function optionValue(argv: readonly string[], index: number, option: string) {
+  const value = argv[index + 1];
+  if (!value || value.startsWith("--")) throw new Error(`${option} requires a value.`);
+  return value;
+}
+
+export function parseArgs(argv: readonly string[]): CliArguments {
+  let configPath: string | undefined;
+  let dataDirectory: string | undefined;
+  let logLevel: LogLevel = "info";
+  let json = false;
+  let yes = false;
+  let shell: ShellProfile = "bash";
+  const positionals: string[] = [];
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === undefined) continue;
+    if (argument === "--config") {
+      configPath = optionValue(argv, index, argument);
+      index += 1;
+    } else if (argument === "--data-dir") {
+      dataDirectory = optionValue(argv, index, argument);
+      index += 1;
+    } else if (argument === "--log-level") {
+      const value = optionValue(argv, index, argument);
+      if (!logLevels.has(value as LogLevel))
+        throw new Error("--log-level must be silent, error, info, or debug.");
+      logLevel = value as LogLevel;
+      index += 1;
+    } else if (argument === "--shell") {
+      const value = optionValue(argv, index, argument);
+      if (!shellProfiles.has(value as ShellProfile))
+        throw new Error("--shell must be bash, sh, or ash.");
+      shell = value as ShellProfile;
+      index += 1;
+    } else if (argument === "--json") {
+      json = true;
+    } else if (argument === "--yes") {
+      yes = true;
+    } else if (argument === "--stdio") {
+      positionals.push(argument);
+    } else if (argument === "-h" || argument === "--help") {
+      positionals.push("help");
+    } else if (argument.startsWith("--")) {
+      throw new Error(`Unknown option: ${argument}`);
+    } else {
+      positionals.push(argument);
+    }
+  }
+
+  if (dataDirectory !== undefined && !isAbsolute(dataDirectory)) {
+    throw new Error("--data-dir must be an absolute path.");
+  }
+
+  const base = {
+    ...(configPath ? { configPath } : {}),
+    ...(dataDirectory ? { dataDirectory } : {}),
+    logLevel,
+    json,
+    yes,
+    shell,
+    rest: [] as string[],
+  };
+  const [first, second, third, ...extra] = positionals;
+  if (first === undefined || first === "help") return { command: "help", ...base };
+  if (first === "doctor" && second === undefined) return { command: "doctor", ...base };
+  if (first === "image" && second === "list" && third === undefined)
+    return { command: "image-list", ...base };
+  if (
+    first === "image" &&
+    (second === "fetch" || second === "verify") &&
+    third !== undefined &&
+    extra.length === 0
+  ) {
+    return {
+      command: second === "fetch" ? "image-fetch" : "image-verify",
+      imageId: third,
+      ...base,
+    };
+  }
+  if (first === "serve" && second === "--stdio" && third === undefined && extra.length === 0)
+    return { command: "serve-stdio", ...base };
+  if (first === "serve") throw new Error("serve requires the explicit --stdio mode.");
+  if (
+    first === "daemon" &&
+    ["start", "status", "stop"].includes(second ?? "") &&
+    third === undefined
+  )
+    return { command: "daemon", action: second as string, ...base };
+  if (first === "sandbox" && second !== undefined)
+    return {
+      command: "sandbox",
+      action: second,
+      ...base,
+      rest: [third, ...extra].filter((item) => item !== undefined),
+    };
+  if (extra.length > 0 || (first === "image" && second === "verify" && third === undefined)) {
+    throw new Error("Unexpected argument.");
+  }
+  throw new Error(
+    "Usage: bocal [--json] doctor | image list | image fetch <id> | image verify <id> | daemon start|status|stop | sandbox <action> ... | serve --stdio",
+  );
+}

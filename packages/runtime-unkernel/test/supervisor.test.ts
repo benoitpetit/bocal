@@ -1,0 +1,89 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isRootWorkerUser, WorkerSupervisor } from "../src/supervisor.js";
+
+const supervisors: WorkerSupervisor[] = [];
+
+function createSupervisor(fixture = "protocol-worker.mjs", gracefulStopMsForTests = 50) {
+  const supervisor = new WorkerSupervisor(17, {
+    workerEntryForTests: fixture,
+    hostResourceLimits: "disabled",
+    gracefulStopMsForTests,
+    sigtermWaitMsForTests: 50,
+    sigkillWaitMsForTests: 500,
+  });
+  supervisors.push(supervisor);
+  return supervisor;
+}
+
+afterEach(async () => {
+  await Promise.all(supervisors.splice(0).map((supervisor) => supervisor.destroy()));
+});
+
+describe("Unkernel child process supervision", () => {
+  it("identifies root so no sandbox worker can be launched with host privileges", () => {
+    expect(isRootWorkerUser(0)).toBe(true);
+    expect(isRootWorkerUser(1000)).toBe(false);
+    expect(isRootWorkerUser(undefined)).toBe(false);
+  });
+
+  it("refuses to spawn a worker when the effective host UID is root", async () => {
+    const effectiveUid = vi.spyOn(process, "geteuid").mockReturnValue(0);
+    const supervisor = createSupervisor();
+    try {
+      await expect(supervisor.start(64)).rejects.toThrow(/as root/);
+      expect(supervisor.pid).toBeUndefined();
+    } finally {
+      effectiveUid.mockRestore();
+    }
+  });
+
+  it("rejects arbitrary worker paths and stale generation replies", async () => {
+    expect(() => new WorkerSupervisor(1, { workerEntryForTests: "../../bad.mjs" })).toThrow(
+      /fixed/i,
+    );
+    const supervisor = createSupervisor("stale-generation-worker.mjs");
+    await expect(supervisor.start(96)).rejects.toThrow(/generation|stale|protocol/i);
+    await expect(supervisor.exit).resolves.toMatchObject({ signal: null });
+  });
+
+  it("cancels an aborted boot, confirms exit and allows repeat destroy", async () => {
+    const supervisor = createSupervisor("slow-worker.mjs", 500);
+    const controller = new AbortController();
+    const start = supervisor.start(96, controller.signal);
+    setTimeout(() => controller.abort(), 30);
+
+    await expect(start).rejects.toMatchObject({ name: "AbortError" });
+    await expect(supervisor.exit).resolves.toMatchObject({ signal: null });
+    await expect(supervisor.destroy()).resolves.toBe("runtime_stopped");
+    await expect(supervisor.destroy()).resolves.toBe("runtime_stopped");
+  });
+
+  it("escalates a stuck worker and waits for the child close event", async () => {
+    const supervisor = createSupervisor("stuck-worker.mjs");
+    await supervisor.start(64);
+    await expect(supervisor.destroy()).resolves.toBe("runtime_stopped");
+    await expect(supervisor.exit).resolves.toMatchObject({ signal: "SIGKILL" });
+  });
+
+  it("routes bounded terminal operations through the worker IPC", async () => {
+    const supervisor = createSupervisor("terminal-worker.mjs");
+    await supervisor.start(64);
+    const opened = await supervisor.openTerminal("bash");
+    expect(opened).toMatchObject({ shell: "bash", cols: 80, rows: 24 });
+
+    const first = await supervisor.readTerminal(opened.terminal_id);
+    expect(Buffer.from(first.data).toString("utf8")).toBe("hello");
+    expect(first.ended).toBe(false);
+    const second = await supervisor.readTerminal(opened.terminal_id);
+    expect(second.data.byteLength).toBe(0);
+    expect(second.ended).toMatchObject({ type: "exit", code: 0 });
+
+    await supervisor.writeTerminal(opened.terminal_id, Uint8Array.from("id -u\n"));
+    await supervisor.resizeTerminal(opened.terminal_id, 100, 30);
+    await expect(
+      supervisor.writeTerminal(opened.terminal_id, new Uint8Array(4_097)),
+    ).rejects.toThrow(/4096|exceeds/i);
+    await expect(supervisor.openTerminal("/bin/bash" as "bash")).rejects.toThrow(/allowlisted/i);
+    await expect(supervisor.closeTerminal(opened.terminal_id)).resolves.toBeUndefined();
+  });
+});

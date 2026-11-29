@@ -1,0 +1,5 @@
+SPDX-License-Identifier: MIT
+Copyright (c) 2026 Bocal contributors
+
+The compiled guest daemon contains the Go modules listed by the image manifest.
+Their full source and license notices are recorded in docs/licenses/unkernel/THIRD-PARTY.md.

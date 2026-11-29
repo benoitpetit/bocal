@@ -1,0 +1,25 @@
+{
+  "name": "@bocal/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "bocal": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "resources"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run test"
+  },
+  "dependencies": {
+    "@bocal/core": "workspace:*",
+    "@bocal/mcp": "workspace:*",
+    "@bocal/protocol": "workspace:*",
+    "@bocal/runtime-unkernel": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

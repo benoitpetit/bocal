@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "const": "0.1.0"
+    },
+    "runtimes": {
+      "maxItems": 32,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "x-bocal-max-utf8-bytes": 64
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 64,
+            "x-bocal-max-utf8-bytes": 64
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "x-bocal-max-utf8-bytes": 64
+          },
+          "architectures": {
+            "minItems": 1,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 32,
+              "x-bocal-max-utf8-bytes": 32
+            }
+          },
+          "images": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "x-bocal-max-utf8-bytes": 128
+            }
+          },
+          "capabilities": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "shell.exec",
+                "shell.cancel",
+                "fs.read",
+                "fs.write",
+                "fs.list",
+                "network.none",
+                "snapshot",
+                "terminal",
+                "network.allowlist"
+              ]
+            }
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "memory_mib": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 256
+              },
+              "ttl_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600000
+              },
+              "max_exec_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60000
+              },
+              "max_output_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 262144
+              },
+              "max_file_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4194304
+              },
+              "workspace_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 67108864
+              },
+              "max_processes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              }
+            },
+            "required": [
+              "memory_mib",
+              "ttl_ms",
+              "max_exec_ms",
+              "max_output_bytes",
+              "max_file_bytes",
+              "workspace_bytes",
+              "max_processes"
+            ],
+            "additionalProperties": false
+          },
+          "isolation": {
+            "type": "string",
+            "enum": [
+              "cpu-emulation",
+              "syscall-emulation",
+              "wasi",
+              "container",
+              "hardware-vm",
+              "wasm"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "architectures",
+          "images",
+          "capabilities",
+          "limits",
+          "isolation"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "default_runtime": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "spec_version",
+    "runtimes",
+    "default_runtime"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+import { canTransitionSandboxState, SandboxManager } from "../src/index.js";
+import {
+  flushPromises,
+  IMAGE_ID,
+  ManualClock,
+  makeRuntimeAdapter,
+  RUNTIME_ID,
+  readyGuest,
+} from "./helpers.js";
+import { makeReadySandbox } from "./service-fixtures.js";
+import { makePolicy } from "./test-utils.js";
+
+describe("sandbox lifecycle", () => {
+  it("creates with effective policy limits and transitions to ready after handshake", async () => {
+    const runtime = makeRuntimeAdapter();
+    const clock = new ManualClock();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy: makePolicy(),
+      clock,
+      idFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    });
+
+    const created = await manager.create("owner-a", {});
+    expect(created.state).toBe("creating");
+    expect(created.limits).toMatchObject({ memory_mib: 128, ttl_ms: 900_000 });
+    runtime.readyGate.resolve(readyGuest());
+    await flushPromises();
+
+    expect((await manager.status("owner-a", created.sandbox_id)).sandbox.state).toBe("ready");
+    expect(runtime.adapter.describe().id).toBe(RUNTIME_ID);
+    expect(created.image).toBe(IMAGE_ID);
+  });
+
+  it("allows one terminal at a time and releases it idempotently", async () => {
+    const { runtime, manager, sandbox } = await makeReadySandbox();
+    const signal = new AbortController().signal;
+    const lease = await manager.openTerminal(
+      "owner-a",
+      sandbox.sandbox_id,
+      { shell: "bash" },
+      signal,
+    );
+    await expect(
+      manager.openTerminal("owner-a", sandbox.sandbox_id, { shell: "sh" }, signal),
+    ).rejects.toMatchObject({ code: "BUSY" });
+
+    await lease.release();
+    await lease.release();
+    expect(runtime.terminals[0].closed).toBe(true);
+    expect(runtime.terminals[0].closeCalls).toBe(1);
+
+    const second = await manager.openTerminal(
+      "owner-a",
+      sandbox.sandbox_id,
+      { shell: "ash" },
+      signal,
+    );
+    await manager.destroy("owner-a", sandbox.sandbox_id);
+    expect(runtime.terminals[1].closed).toBe(true);
+    await expect(second.release()).resolves.toBeUndefined();
+  });
+
+  it("closes an attached terminal when the sandbox TTL expires", async () => {
+    const { runtime, clock, manager, sandbox } = await makeReadySandbox();
+    await manager.openTerminal(
+      "owner-a",
+      sandbox.sandbox_id,
+      { shell: "bash" },
+      new AbortController().signal,
+    );
+    clock.advance(900_001);
+    await manager.sweepExpired();
+    await flushPromises();
+    expect(runtime.terminals[0].closed).toBe(true);
+  });
+
+  it("accepts the pinned GSP/0.2 guest protocol", async () => {
+    const runtime = makeRuntimeAdapter();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy: makePolicy(),
+      clock: new ManualClock(),
+      idFactory: () => "6bf622f0-a9c1-4b38-81d4-077b2b93ef6b",
+    });
+    const created = await manager.create("owner-a", {});
+    runtime.readyGate.resolve(readyGuest());
+    await flushPromises();
+
+    expect((await manager.status("owner-a", created.sandbox_id)).sandbox.state).toBe("ready");
+  });
+
+  it("rejects the retired GSP/0.1 guest protocol", async () => {
+    const runtime = makeRuntimeAdapter();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy: makePolicy(),
+      clock: new ManualClock(),
+      idFactory: () => "6bf622f0-a9c1-4b38-81d4-077b2b93ef6b",
+    });
+    const created = await manager.create("owner-a", {});
+    runtime.readyGate.resolve({ ...readyGuest(), guest_protocol: "GSP/0.1" } as never);
+    await flushPromises();
+
+    expect((await manager.status("owner-a", created.sandbox_id)).sandbox.state).toBe("destroyed");
+  });
+
+  it("rejects a guest protocol version that is not explicitly supported", async () => {
+    const runtime = makeRuntimeAdapter();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy: makePolicy(),
+      clock: new ManualClock(),
+      idFactory: () => "6bf622f0-a9c1-4b38-81d4-077b2b93ef6b",
+    });
+    const created = await manager.create("owner-a", {});
+    runtime.readyGate.resolve({
+      ...readyGuest(),
+      guest_protocol: "GSP/0.9",
+    } as never);
+    await flushPromises();
+
+    expect((await manager.status("owner-a", created.sandbox_id)).sandbox.state).toBe("destroyed");
+  });
+
+  it("reserves capacity before runtime creation begins", async () => {
+    const createGate = makeRuntimeAdapter();
+    let createStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      createStarted = resolve;
+    });
+    const runtime = makeRuntimeAdapter({
+      create: async () => {
+        createStarted();
+        return createGate.instance;
+      },
+    });
+    const policy = makePolicy(1);
+    let nextId = 0;
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy,
+      clock: new ManualClock(),
+      idFactory: () =>
+        nextId++ === 0
+          ? "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"
+          : "d4722101-07a8-4de9-8b44-e456dceee293",
+    });
+
+    await manager.create("owner-a", {});
+    await started;
+    expect(policy.reservationCount).toBe(1);
+    expect(policy.reservedMemoryMiB).toBe(128);
+    await expect(manager.create("owner-a", {})).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
+  });
+
+  it("releases reservation after a create failure with confirmed cleanup", async () => {
+    const runtime = makeRuntimeAdapter({
+      create: async () => {
+        throw new Error("runtime did not start");
+      },
+    });
+    const policy = makePolicy();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy,
+      clock: new ManualClock(),
+      idFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    });
+
+    const created = await manager.create("owner-a", {});
+    await flushPromises();
+    expect((await manager.status("owner-a", created.sandbox_id)).sandbox.state).toBe("failed");
+    expect(policy.reservationCount).toBe(0);
+  });
+
+  it("expires a sandbox using the injected monotonic clock", async () => {
+    const runtime = makeRuntimeAdapter();
+    const clock = new ManualClock();
+    const policy = makePolicy();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy,
+      clock,
+      idFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    });
+    const created = await manager.create("owner-a", { ttl_ms: 1_000 });
+    runtime.readyGate.resolve(readyGuest());
+    await flushPromises();
+    clock.advance(1_001);
+
+    await manager.sweepExpired();
+    expect(policy.reservationCount).toBe(0);
+    await expect(manager.status("owner-a", created.sandbox_id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("implements only the normative sandbox state transitions", () => {
+    expect(canTransitionSandboxState("creating", "ready")).toBe(true);
+    expect(canTransitionSandboxState("creating", "failed")).toBe(true);
+    expect(canTransitionSandboxState("creating", "stopping")).toBe(true);
+    expect(canTransitionSandboxState("ready", "stopping")).toBe(true);
+    expect(canTransitionSandboxState("ready", "failed")).toBe(true);
+    expect(canTransitionSandboxState("failed", "stopping")).toBe(true);
+    expect(canTransitionSandboxState("stopping", "destroyed")).toBe(true);
+    expect(canTransitionSandboxState("stopping", "failed")).toBe(true);
+    expect(canTransitionSandboxState("destroyed", "ready")).toBe(false);
+    expect(canTransitionSandboxState("failed", "ready")).toBe(false);
+  });
+});

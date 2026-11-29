@@ -1,0 +1,44 @@
+[
+  { "tool": "sandbox_capabilities", "direction": "input", "value": { "extra": true } },
+  { "tool": "sandbox_create", "direction": "input", "value": { "memory_mib": 512 } },
+  {
+    "tool": "sandbox_destroy",
+    "direction": "output",
+    "value": {
+      "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "state": "destroyed",
+      "extra": true
+    }
+  },
+  {
+    "tool": "sandbox_exec",
+    "direction": "input",
+    "value": {
+      "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "command": "true",
+      "env": { "PATH": "/tmp" }
+    }
+  },
+  {
+    "tool": "sandbox_file_read",
+    "direction": "input",
+    "value": {
+      "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "path": "/workspace/../etc/passwd"
+    }
+  },
+  {
+    "tool": "sandbox_file_write",
+    "direction": "input",
+    "value": {
+      "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "path": "/workspace/blob.bin",
+      "data_b64": "AB=="
+    }
+  },
+  {
+    "tool": "sandbox_file_list",
+    "direction": "input",
+    "value": { "sandbox_id": "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb", "path": "/etc" }
+  }
+]

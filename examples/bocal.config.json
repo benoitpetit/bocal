@@ -1,0 +1,18 @@
+{
+  "data_directory": "/home/alice/.local/share/bocal",
+  "default_runtime": "unkernel",
+  "allowed_images": ["bocal-unkernel-aarch64-v1"],
+  "network": "none",
+  "max_sandboxes": 1,
+  "memory_mib_max": 256,
+  "ttl_ms_max": 900000,
+  "max_exec_ms": 10000,
+  "max_output_bytes": 65536,
+  "max_file_bytes": 1048576,
+  "allow_snapshots": false,
+  "allow_browser_workers": false,
+  "allowed_origins": ["https://images.example.invalid"],
+  "image_sources": {
+    "bocal-unkernel-aarch64-v1": "https://images.example.invalid/bocal/bocal-unkernel-aarch64-v1/"
+  }
+}

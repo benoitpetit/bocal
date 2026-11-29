@@ -1,0 +1,30 @@
+{
+  "name": "@bocal/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run test --exclude '**/*.mjs'",
+    "test:stdio": "node --test test/stdio.real.mjs"
+  },
+  "dependencies": {
+    "@bocal/core": "workspace:*",
+    "@bocal/protocol": "workspace:*",
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@bocal/runtime-mock": "workspace:*",
+    "@modelcontextprotocol/client": "2.4.0"
+  }
+}

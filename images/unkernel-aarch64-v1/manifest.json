@@ -1,0 +1,150 @@
+{
+  "id": "bocal-unkernel-aarch64-v1",
+  "image_digest": "827ae29975aff40de534845c2ffa654af488953c7c7fd3b7ec26b1381e3d988c",
+  "arch": "aarch64",
+  "runtime": "unkernel",
+  "runtime_version": "0.2.0-261128-df6d726",
+  "guest_protocol": "GSP/0.2",
+  "rootfs": {
+    "file": "bocal.erofs",
+    "size_bytes": 7696384,
+    "sha256": "ddefa2ef30d18927e2a8bede43e7386d4e9f1967cad51081c2607dcad4b17c37",
+    "source": "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.4-aarch64.tar.gz",
+    "version": "Alpine minirootfs 3.24.4 aarch64",
+    "license": "Mixed Alpine Linux rootfs; see docs/licenses/unkernel/THIRD-PARTY.md"
+  },
+  "source_commits": [
+    "df6d726178d9f37b141a8f3af5f355cc36590f67"
+  ],
+  "licenses": [
+    {
+      "component": "Unkernel Linux kernel and guest runtime",
+      "license": "GPL-2.0-only",
+      "source": "https://github.com/pithings/unkernel/tree/df6d726178d9f37b141a8f3af5f355cc36590f67"
+    },
+    {
+      "component": "Unkernel SDK and host-side package",
+      "license": "MIT",
+      "source": "https://github.com/pithings/unkernel/tree/df6d726178d9f37b141a8f3af5f355cc36590f67"
+    },
+    {
+      "component": "Alpine Linux minirootfs and BusyBox",
+      "license": "Mixed; see docs/licenses/unkernel/THIRD-PARTY.md",
+      "source": "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.4-aarch64.tar.gz"
+    },
+    {
+      "component": "GNU Bash and GNU Readline",
+      "license": "GPL-3.0-or-later",
+      "source": "https://pkgs.alpinelinux.org/package/v3.24/main/aarch64/bash"
+    },
+    {
+      "component": "Alpine ncurses runtime libraries",
+      "license": "X11",
+      "source": "https://pkgs.alpinelinux.org/package/v3.24/main/aarch64/ncurses-terminfo-base"
+    },
+    {
+      "component": "Bocal guest agent",
+      "license": "MIT",
+      "source": "guest/agent"
+    }
+  ],
+  "recipe": "images/unkernel-aarch64-v1/distro/build.sh; scripts/build-unkernel-image.sh",
+  "dependencies": [
+    {
+      "name": "unkernel",
+      "version": "0.2.0-261128-df6d726",
+      "sha256": "0ebeec77c56961336cf2714de33e24566aaf940d55ea3b19fa4b08f642c16dfd",
+      "license": "MIT AND GPL-2.0-only"
+    },
+    {
+      "name": "Alpine minirootfs",
+      "version": "3.24.4-aarch64",
+      "sha256": "4b14c18f7e90a063b61462ea1462a5732c154bf6adad594974fe6487cd98a8de",
+      "license": "Mixed; see docs/licenses/unkernel/THIRD-PARTY.md"
+    },
+    {
+      "name": "Alpine APK bash",
+      "version": "5.3.9-r1-aarch64",
+      "sha256": "95f4f976bdf2f4ca18ff41c32916eb6d7b12a0dae12504d55d04427460d6542f",
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "name": "Alpine APK readline",
+      "version": "8.3.3-r1-aarch64",
+      "sha256": "9f0ae0923c02b0d6aba62e9173542b65396ba3f0efefcbf087ea32f1120e7b34",
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "name": "Alpine APK libncursesw",
+      "version": "6.6_p20260516-r0-aarch64",
+      "sha256": "51a7aa4b3ec40b144d0801c0544e0a9f62e2a41d04b6067bb5e95786040741c6",
+      "license": "X11"
+    },
+    {
+      "name": "Alpine APK ncurses-terminfo-base",
+      "version": "6.6_p20260516-r0-aarch64",
+      "sha256": "e0c546b9461bdce206a90bc720cb69aa4628b5a5b8d908c3e5084e00f28f6a9d",
+      "license": "X11"
+    },
+    {
+      "name": "Zig",
+      "version": "0.16.0-x86_64-linux",
+      "sha256": "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00",
+      "license": "MIT"
+    },
+    {
+      "name": "erofs-utils",
+      "version": "1.9.4",
+      "sha256": "7d135aa2550326a5acf20f53c518aea5a8900015ce50700044e40f818c31dd80",
+      "license": "GPL-2.0-or-later"
+    },
+    {
+      "name": "lz4",
+      "version": "1.10.0",
+      "sha256": "537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "name": "zstd",
+      "version": "1.5.7",
+      "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+      "license": "BSD-3-Clause OR GPL-2.0-or-later"
+    },
+    {
+      "name": "Go",
+      "version": "1.27.4-linux-amd64",
+      "sha256": "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "github.com/mdlayher/vsock",
+      "version": "v1.4.0",
+      "sha256": "2c89d044052e63b6ace069117ee884f2a6523cc3321d3a7f8144e2d3df0b28b7",
+      "license": "MIT"
+    },
+    {
+      "name": "github.com/mdlayher/socket",
+      "version": "v0.8.0",
+      "sha256": "6e13014a2a6704f8b216b55071ce565415b90d44234b4b2c63be3ed057242efb",
+      "license": "MIT"
+    },
+    {
+      "name": "golang.org/x/sys",
+      "version": "v0.49.0",
+      "sha256": "e73a06591ca0d7016ce3ccb45c36a8ed7128468aecc1a357f94d815c760c6b31",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "golang.org/x/net",
+      "version": "v0.62.0",
+      "sha256": "50e869800f4921e910eb6550369f937c7187d130a7f7f78a26ef9b589a7071a6",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "golang.org/x/sync",
+      "version": "v0.24.0",
+      "sha256": "ca3fcf3ea8259e75891f7947e1a816a5b89402c542d45d8bbbd9e061b0c58019",
+      "license": "BSD-3-Clause"
+    }
+  ]
+}

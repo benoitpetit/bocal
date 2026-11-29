@@ -1,0 +1,262 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { accessSync, constants } from "node:fs";
+
+export const WORKER_HOST_LIMITS = {
+  memoryMax: "1024M",
+  memorySwapMax: "0",
+  cpuQuota: "100%",
+  tasksMax: "128",
+} as const;
+
+export const WORKER_IPC_FD = 3;
+
+export interface SystemdWorkerInvocationInput {
+  unitName: string;
+  systemdRunPath?: string;
+  nodePath: string;
+  envPath: string;
+  managerEnvironment: Record<string, string>;
+  workerEnvironment: Record<string, string>;
+}
+
+export interface SystemdWorkerInvocation {
+  execPath: string;
+  execArgv: string[];
+  env: Record<string, string>;
+}
+
+function validateCommand(command: string[]): void {
+  if (command.length === 0 || command.some((part) => part.length === 0 || part.includes("\0"))) {
+    throw new TypeError("Systemd worker command arguments must be non-empty strings without NUL.");
+  }
+}
+
+export function buildSystemdScopeArgs(unitName: string, command: string[]): string[] {
+  if (!/^[A-Za-z0-9_.:-]+\.scope$/.test(unitName)) {
+    throw new TypeError("Systemd worker scope name is invalid.");
+  }
+  validateCommand(command);
+
+  return [
+    "--user",
+    "--scope",
+    "--quiet",
+    `--unit=${unitName}`,
+    `--property=MemoryMax=${WORKER_HOST_LIMITS.memoryMax}`,
+    `--property=MemorySwapMax=${WORKER_HOST_LIMITS.memorySwapMax}`,
+    `--property=CPUQuota=${WORKER_HOST_LIMITS.cpuQuota}`,
+    `--property=TasksMax=${WORKER_HOST_LIMITS.tasksMax}`,
+    "--",
+    ...command,
+  ];
+}
+
+function environmentArguments(environment: Record<string, string>): string[] {
+  return Object.entries(environment).map(([name, value]) => {
+    if (
+      !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
+      name === "NODE_CHANNEL_FD" ||
+      value.includes("\0")
+    ) {
+      throw new TypeError(`Systemd worker environment entry is invalid: ${name}.`);
+    }
+    return `${name}=${value}`;
+  });
+}
+
+export function buildSystemdWorkerInvocation(
+  input: SystemdWorkerInvocationInput,
+): SystemdWorkerInvocation {
+  const systemdRunPath = input.systemdRunPath ?? "/usr/bin/systemd-run";
+  validateCommand([systemdRunPath, input.nodePath, input.envPath]);
+  const workerEnvironment = environmentArguments(input.workerEnvironment);
+  const managerEnvironment = environmentArguments(input.managerEnvironment);
+
+  return {
+    execPath: systemdRunPath,
+    execArgv: buildSystemdScopeArgs(input.unitName, [
+      input.envPath,
+      "-i",
+      ...workerEnvironment,
+      `NODE_CHANNEL_FD=${WORKER_IPC_FD}`,
+      input.nodePath,
+    ]),
+    env: Object.fromEntries(
+      managerEnvironment.map((entry) => {
+        const separator = entry.indexOf("=");
+        return [entry.slice(0, separator), entry.slice(separator + 1)];
+      }),
+    ),
+  };
+}
+
+export function systemdManagerEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
+  const environment: Record<string, string> = { PATH: "/usr/bin:/bin", LANG: "C", TZ: "UTC" };
+  for (const name of ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]) {
+    const value = source[name];
+    if (value) environment[name] = value;
+  }
+  return environment;
+}
+
+function executablePath(candidates: string[]): string | undefined {
+  for (const candidate of candidates) {
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // Continue with the next fixed system executable path.
+    }
+  }
+  return undefined;
+}
+
+export function systemdRunPath(): string | undefined {
+  return executablePath(["/usr/bin/systemd-run", "/bin/systemd-run"]);
+}
+
+export function systemEnvPath(): string | undefined {
+  return executablePath(["/usr/bin/env", "/bin/env"]);
+}
+
+export function systemctlPath(): string | undefined {
+  return executablePath(["/usr/bin/systemctl", "/bin/systemctl"]);
+}
+
+export function buildSystemdScopeStopArgs(unitName: string): string[] {
+  if (!/^bocal-unkernel-(?:worker|probe)-[a-f0-9-]{36}\.scope$/.test(unitName)) {
+    throw new TypeError("Systemd worker scope name is invalid.");
+  }
+  return ["--user", "stop", unitName];
+}
+
+interface CommandResult {
+  status: number | null;
+  stdout: string;
+  error?: Error;
+}
+
+function runCommand(
+  command: string,
+  args: string[],
+  environment: Record<string, string>,
+  timeoutMs: number,
+): Promise<CommandResult> {
+  return new Promise((resolvePromise) => {
+    let child: ChildProcess;
+    try {
+      child = spawn(command, args, {
+        env: environment,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch (error) {
+      resolvePromise({
+        status: null,
+        stdout: "",
+        error: error instanceof Error ? error : new Error("Could not start system command."),
+      });
+      return;
+    }
+
+    let stdout = "";
+    let capturedBytes = 0;
+    let settled = false;
+    const finish = (result: CommandResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolvePromise(result);
+    };
+
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish({ status: null, stdout, error: new Error("System command timed out.") });
+    }, timeoutMs);
+
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      if (capturedBytes >= 8_192) return;
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const kept = bytes.subarray(0, 8_192 - capturedBytes);
+      capturedBytes += kept.byteLength;
+      stdout += kept.toString("utf8");
+    });
+    child.once("error", (error) => finish({ status: null, stdout, error }));
+    child.once("close", (status) => finish({ status, stdout }));
+  });
+}
+
+async function systemdScopeIsUnloaded(
+  systemctl: string,
+  unitName: string,
+  managerEnvironment: Record<string, string>,
+): Promise<boolean> {
+  const result = await runCommand(
+    systemctl,
+    ["--user", "show", unitName, "-p", "LoadState", "-p", "ActiveState"],
+    managerEnvironment,
+    3_000,
+  );
+  if (result.error || result.status !== 0) return false;
+  const properties = new Map(
+    result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const separator = line.indexOf("=");
+        return [line.slice(0, separator), line.slice(separator + 1)];
+      }),
+  );
+  return (
+    properties.get("LoadState") === "not-found" && properties.get("ActiveState") === "inactive"
+  );
+}
+
+async function stopSystemdScope(
+  systemctl: string,
+  unitName: string,
+  managerEnvironment: Record<string, string>,
+): Promise<boolean> {
+  const result = await runCommand(
+    systemctl,
+    buildSystemdScopeStopArgs(unitName),
+    managerEnvironment,
+    5_000,
+  );
+  if (!result.error && result.status === 0) return true;
+  return await systemdScopeIsUnloaded(systemctl, unitName, managerEnvironment);
+}
+
+export function stopSystemdWorkerScope(
+  systemctl: string,
+  unitName: string,
+  managerEnvironment: Record<string, string>,
+): Promise<boolean> {
+  if (!unitName.startsWith("bocal-unkernel-worker-")) {
+    throw new TypeError("Systemd worker scope name is invalid.");
+  }
+  return stopSystemdScope(systemctl, unitName, managerEnvironment);
+}
+
+export async function probeSystemdResourceControls(
+  systemdRun: string,
+  systemctl: string,
+  managerEnvironment: Record<string, string>,
+): Promise<boolean> {
+  const truePath = executablePath(["/usr/bin/true", "/bin/true"]);
+  if (!truePath) return false;
+
+  const unitName = `bocal-unkernel-probe-${randomUUID()}.scope`;
+  const result = await runCommand(
+    systemdRun,
+    buildSystemdScopeArgs(unitName, [truePath]),
+    managerEnvironment,
+    3_000,
+  );
+  if (result.error || result.status !== 0) {
+    await stopSystemdScope(systemctl, unitName, managerEnvironment);
+    return false;
+  }
+
+  return await stopSystemdScope(systemctl, unitName, managerEnvironment);
+}

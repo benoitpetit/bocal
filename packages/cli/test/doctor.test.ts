@@ -1,0 +1,34 @@
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { inspectDoctor } from "../src/doctor.js";
+
+const scratchDirectories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    scratchDirectories
+      .splice(0)
+      .map((directory) => rm(directory, { recursive: true, force: true })),
+  );
+});
+
+describe("doctor", () => {
+  it("reports missing image prerequisites and never downloads or builds implicitly", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-"));
+    scratchDirectories.push(directory);
+
+    const report = await inspectDoctor({ dataDirectory: directory });
+    expect(report.checks.find((check) => check.name === "runtime")).toMatchObject({
+      status: "ok",
+      detail: expect.stringMatching(/unkernel.*aarch64/i),
+    });
+    expect(report.checks.find((check) => check.name === "image")?.status).toBe("missing");
+    expect(report.checks.find((check) => check.name === "image")?.detail).toMatch(
+      /bocal-unkernel-aarch64-v1.*aarch64/i,
+    );
+    expect(report.checks.find((check) => check.name === "guest_boot")?.status).toBe("not_run");
+    expect(await readdir(directory)).toEqual([]);
+  });
+});

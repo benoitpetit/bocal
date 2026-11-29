@@ -1,0 +1,99 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type BocalLogLevel,
+  createBocalServices,
+  createRemoteToolBackend,
+  daemonStatus,
+  LocalControlClient,
+  serveBocalStdio,
+  startDaemon,
+  stopDaemon,
+} from "@bocal/mcp";
+import { UnkernelRuntimeAdapter } from "@bocal/runtime-unkernel";
+import type { OperatorConfig } from "./config.js";
+import { verifyImage } from "./images.js";
+import { IMAGE_ID, PINNED_IMAGE_MANIFEST_SHA256 } from "./trusted-manifest.js";
+
+export function daemonEntryPath(): string {
+  return fileURLToPath(new URL("./daemon.js", import.meta.url));
+}
+
+export function operatorDaemonOptions(dataDirectory: string) {
+  return { dataDirectory, entryPath: daemonEntryPath() };
+}
+
+export function inspectOperatorDaemon(dataDirectory: string) {
+  return daemonStatus(operatorDaemonOptions(dataDirectory));
+}
+
+export function startOperatorDaemon(dataDirectory: string) {
+  return startDaemon(operatorDaemonOptions(dataDirectory));
+}
+
+export function stopOperatorDaemon(dataDirectory: string) {
+  return stopDaemon(operatorDaemonOptions(dataDirectory));
+}
+
+export function createOperatorServices(options: {
+  config: OperatorConfig;
+  dataDirectory: string;
+  logLevel?: BocalLogLevel;
+}) {
+  const adapter = new UnkernelRuntimeAdapter({
+    imageDirectory: join(options.dataDirectory, "images", "bocal-unkernel-aarch64-v1"),
+    expectedManifestSha256: PINNED_IMAGE_MANIFEST_SHA256,
+  });
+  const descriptor = adapter.describe();
+  const services = createBocalServices({
+    adapter,
+    ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),
+    policy: {
+      defaultRuntime: options.config.default_runtime,
+      defaultImage: options.config.allowed_images[0] ?? IMAGE_ID,
+      allowedRuntimes: [options.config.default_runtime],
+      allowedImages: options.config.allowed_images,
+      allowedCapabilities: descriptor.capabilities,
+      maxSandboxes: options.config.max_sandboxes,
+      maxMemoryMiB: options.config.memory_mib_max,
+      maxTtlMs: options.config.ttl_ms_max,
+      maxExecMs: options.config.max_exec_ms,
+      maxOutputBytes: options.config.max_output_bytes,
+      maxFileBytes: options.config.max_file_bytes,
+    },
+  });
+  return services;
+}
+
+export async function serveOperatorStdioThroughDaemon(dataDirectory: string): Promise<void> {
+  const status = await inspectOperatorDaemon(dataDirectory);
+  if (!status.active) await startOperatorDaemon(dataDirectory);
+  const client = new LocalControlClient({ dataDirectory });
+  try {
+    await serveBocalStdio({
+      backend: createRemoteToolBackend(client),
+      shutdown: async () => {
+        client.close();
+      },
+    });
+  } finally {
+    client.close();
+  }
+}
+
+export async function runOperatorServer(options: {
+  config: OperatorConfig;
+  dataDirectory: string;
+  logLevel?: BocalLogLevel;
+}) {
+  await verifyImage({
+    imageId: options.config.allowed_images[0] ?? "",
+    dataDirectory: options.dataDirectory,
+  });
+  const services = createOperatorServices(options);
+  try {
+    await serveBocalStdio({ services });
+  } finally {
+    await services.shutdown();
+  }
+}

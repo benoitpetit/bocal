@@ -1,0 +1,110 @@
+name: CI
+
+"on":
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      BOCAL_BUILD_JOBS: 2
+      BOCAL_REQUIRE_REAL_EGRESS_TEST: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        with:
+          version: 11.29.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Cache pinned Unkernel source and toolchains
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306
+        with:
+          path: |
+            .build/unkernel-source
+            .build/unkernel-toolchains
+            .build/legal/alpine-aports
+            .build/legal/upstream
+          key: unkernel-${{ hashFiles('images/unkernel-aarch64-v1/manifest.json', 'images/unkernel-aarch64-v1/distro/pins.sh', 'images/unkernel-aarch64-v1/distro/build.sh', 'images/unkernel-aarch64-v1/distro/rootfs/sbin/init', 'images/unkernel-aarch64-v1/alpine-packages.lock.json', 'images/unkernel-aarch64-v1/alpine-source-inputs.lock.json', 'scripts/build-unkernel-image.sh', 'scripts/build-unkernel-image.mjs', 'scripts/build-guest-arm64.mjs', 'guest/agent/go.mod', 'guest/agent/go.sum', 'packages/runtime-unkernel/package.json') }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build pinned Unkernel Linux guest image
+        run: pnpm build:image:unkernel
+
+      - name: Verify pinned Unkernel image and manifest
+        run: pnpm test:image:unkernel
+
+      - name: Verify Alpine package source lock
+        run: pnpm licenses:check-image-source-lock
+
+      - name: Generate guest image SBOM
+        run: pnpm sbom:record-guest
+
+      - name: Assemble corresponding image sources
+        run: pnpm licenses:prepare-image-source-bundle
+
+      - name: Verify Alpine source input lock
+        run: pnpm licenses:check-image-source-inputs
+
+      - name: Check formatting and lint
+        run: pnpm lint
+
+      - name: Typecheck workspace
+        run: pnpm typecheck
+
+      - name: Run unit and package policy tests
+        run: pnpm test
+
+      - name: Run guest Go tests
+        run: pnpm test:guest:unit
+
+      - name: Boot real Unkernel Linux guest
+        run: pnpm test:guest:unkernel:real
+
+      - name: Run GSP 0.2 runtime conformance tests
+        run: pnpm test:conformance:unkernel
+
+      - name: Run Unkernel Gate 3 resource tests
+        run: pnpm test:runtime-unkernel:gate3
+
+      - name: Verify Unkernel systemd worker limits
+        run: pnpm test:runtime-unkernel:systemd
+
+      - name: Run real MCP integration tests
+        run: pnpm test:mcp
+
+      - name: Run core security tests
+        run: pnpm test:security
+
+      - name: Audit Unkernel and guest third-party notices
+        run: pnpm test:third-party
+
+      - name: Stage local image distribution package
+        run: pnpm licenses:prepare-image-release
+
+      - name: Generate lockfile SBOM
+        run: pnpm sbom --sbom-format cyclonedx --lockfile-only --out /tmp/bocal-node.cdx.json
+
+      - name: Check CI policy
+        run: pnpm test:ci-policy

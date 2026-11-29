@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "image_id": "bocal-unkernel-aarch64-v1",
+  "image_digest": "827ae29975aff40de534845c2ffa654af488953c7c7fd3b7ec26b1381e3d988c",
+  "rootfs_sha256": "ddefa2ef30d18927e2a8bede43e7386d4e9f1967cad51081c2607dcad4b17c37",
+  "packages": [
+    {
+      "name": "alpine-baselayout",
+      "version": "3.7.2-r1",
+      "license": "GPL-2.0-only",
+      "source_url": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout",
+      "origin": "alpine-baselayout",
+      "build_timestamp": 1774381254,
+      "source_commit": "60a7585bbab2fa0f762504eb617dbca90216e31f"
+    },
+    {
+      "name": "alpine-baselayout-data",
+      "version": "3.7.2-r1",
+      "license": "GPL-2.0-only",
+      "source_url": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout",
+      "origin": "alpine-baselayout",
+      "build_timestamp": 1774381254,
+      "source_commit": "60a7585bbab2fa0f762504eb617dbca90216e31f"
+    },
+    {
+      "name": "alpine-keys",
+      "version": "2.6-r0",
+      "license": "MIT",
+      "source_url": "https://alpinelinux.org",
+      "origin": "alpine-keys",
+      "build_timestamp": 1758215632,
+      "source_commit": "b9f23becced4d7b3ccc0fa0f28530243ccd314a0"
+    },
+    {
+      "name": "alpine-release",
+      "version": "3.24.4-r0",
+      "license": "MIT",
+      "source_url": "https://alpinelinux.org",
+      "origin": "alpine-base",
+      "build_timestamp": 1793870222,
+      "source_commit": "105b835acd9971b9770fb61f5a1ddcc133c180dc"
+    },
+    {
+      "name": "apk-tools",
+      "version": "3.0.9-r0",
+      "license": "GPL-2.0-only",
+      "source_url": "https://gitlab.alpinelinux.org/alpine/apk-tools",
+      "origin": "apk-tools",
+      "build_timestamp": 1793779381,
+      "source_commit": "13685e8f2cf1c103cbba2fb9efcfcf19f4918df0"
+    },
+    {
+      "name": "bash",
+      "version": "5.3.9-r1",
+      "license": "GPL-3.0-or-later",
+      "source_url": "https://www.gnu.org/software/bash/bash.html",
+      "origin": "bash",
+      "build_timestamp": 1769380460,
+      "source_commit": "1522c3193610902d8493f9790a2755c11f21f26d"
+    },
+    {
+      "name": "busybox",
+      "version": "1.37.0-r31",
+      "license": "GPL-2.0-only",
+      "source_url": "https://busybox.net/",
+      "origin": "busybox",
+      "build_timestamp": 1768059508,
+      "source_commit": "c3ef5d10e6ef6528852c51f0564963e2f8c1be19"
+    },
+    {
+      "name": "busybox-binsh",
+      "version": "1.37.0-r31",
+      "license": "GPL-2.0-only",
+      "source_url": "https://busybox.net/",
+      "origin": "busybox",
+      "build_timestamp": 1768059508,
+      "source_commit": "c3ef5d10e6ef6528852c51f0564963e2f8c1be19"
+    },
+    {
+      "name": "ca-certificates-bundle",
+      "version": "20261020-r0",
+      "license": "MPL-2.0 AND MIT",
+      "source_url": "https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/",
+      "origin": "ca-certificates",
+      "build_timestamp": 1792510288,
+      "source_commit": "e78f5987166c6ffbe23f6472e2e8f040298fe2da"
+    },
+    {
+      "name": "libapk",
+      "version": "3.0.9-r0",
+      "license": "GPL-2.0-only",
+      "source_url": "https://gitlab.alpinelinux.org/alpine/apk-tools",
+      "origin": "apk-tools",
+      "build_timestamp": 1793779381,
+      "source_commit": "13685e8f2cf1c103cbba2fb9efcfcf19f4918df0"
+    },
+    {
+      "name": "libcrypto3",
+      "version": "3.5.9-r0",
+      "license": "Apache-2.0",
+      "source_url": "https://www.openssl.org/",
+      "origin": "openssl",
+      "build_timestamp": 1790752173,
+      "source_commit": "29b9ec24b1b5b39aeef51fa2a044210e2ec5258e"
+    },
+    {
+      "name": "libncursesw",
+      "version": "6.6_p20260516-r0",
+      "license": "X11",
+      "source_url": "https://invisible-island.net/ncurses/",
+      "origin": "ncurses",
+      "build_timestamp": 1779608199,
+      "source_commit": "2cee8a7328d061418336ad327b512d96bcd7bc5e"
+    },
+    {
+      "name": "libssl3",
+      "version": "3.5.9-r0",
+      "license": "Apache-2.0",
+      "source_url": "https://www.openssl.org/",
+      "origin": "openssl",
+      "build_timestamp": 1790752173,
+      "source_commit": "29b9ec24b1b5b39aeef51fa2a044210e2ec5258e"
+    },
+    {
+      "name": "musl",
+      "version": "1.2.6-r3",
+      "license": "MIT",
+      "source_url": "https://musl.libc.org/",
+      "origin": "musl",
+      "build_timestamp": 1792597816,
+      "source_commit": "8f79d39391b46d6dbf1800fb68b8212a21d5ee2e"
+    },
+    {
+      "name": "musl-utils",
+      "version": "1.2.6-r3",
+      "license": "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+      "source_url": "https://musl.libc.org/",
+      "origin": "musl",
+      "build_timestamp": 1792597816,
+      "source_commit": "8f79d39391b46d6dbf1800fb68b8212a21d5ee2e"
+    },
+    {
+      "name": "ncurses-terminfo-base",
+      "version": "6.6_p20260516-r0",
+      "license": "X11",
+      "source_url": "https://invisible-island.net/ncurses/",
+      "origin": "ncurses",
+      "build_timestamp": 1779608199,
+      "source_commit": "2cee8a7328d061418336ad327b512d96bcd7bc5e"
+    },
+    {
+      "name": "readline",
+      "version": "8.3.3-r1",
+      "license": "GPL-3.0-or-later",
+      "source_url": "https://tiswww.cwru.edu/php/chet/readline/rltop.html",
+      "origin": "readline",
+      "build_timestamp": 1769144791,
+      "source_commit": "a854c03acdac188901fb012f7acbee70a36e8041"
+    },
+    {
+      "name": "scanelf",
+      "version": "1.3.9-r1",
+      "license": "GPL-2.0-only",
+      "source_url": "https://wiki.gentoo.org/wiki/Hardened/PaX_Utilities",
+      "origin": "pax-utils",
+      "build_timestamp": 1774640350,
+      "source_commit": "c61801eeacb3ffcd9c2025b09e402153bb93fb39"
+    },
+    {
+      "name": "ssl_client",
+      "version": "1.37.0-r31",
+      "license": "GPL-2.0-only",
+      "source_url": "https://busybox.net/",
+      "origin": "busybox",
+      "build_timestamp": 1768059508,
+      "source_commit": "c3ef5d10e6ef6528852c51f0564963e2f8c1be19"
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2-r1",
+      "license": "Zlib",
+      "source_url": "https://zlib.net/",
+      "origin": "zlib",
+      "build_timestamp": 1791318860,
+      "source_commit": "0afa2da0e8c8051c6f8f64a7a388e5a259904245"
+    }
+  ],
+  "sources": [
+    {
+      "origin": "alpine-base",
+      "commit": "105b835acd9971b9770fb61f5a1ddcc133c180dc",
+      "packages": [
+        "alpine-release"
+      ]
+    },
+    {
+      "origin": "alpine-baselayout",
+      "commit": "60a7585bbab2fa0f762504eb617dbca90216e31f",
+      "packages": [
+        "alpine-baselayout",
+        "alpine-baselayout-data"
+      ]
+    },
+    {
+      "origin": "alpine-keys",
+      "commit": "b9f23becced4d7b3ccc0fa0f28530243ccd314a0",
+      "packages": [
+        "alpine-keys"
+      ]
+    },
+    {
+      "origin": "apk-tools",
+      "commit": "13685e8f2cf1c103cbba2fb9efcfcf19f4918df0",
+      "packages": [
+        "apk-tools",
+        "libapk"
+      ]
+    },
+    {
+      "origin": "bash",
+      "commit": "1522c3193610902d8493f9790a2755c11f21f26d",
+      "packages": [
+        "bash"
+      ]
+    },
+    {
+      "origin": "busybox",
+      "commit": "c3ef5d10e6ef6528852c51f0564963e2f8c1be19",
+      "packages": [
+        "busybox",
+        "busybox-binsh",
+        "ssl_client"
+      ]
+    },
+    {
+      "origin": "ca-certificates",
+      "commit": "e78f5987166c6ffbe23f6472e2e8f040298fe2da",
+      "packages": [
+        "ca-certificates-bundle"
+      ]
+    },
+    {
+      "origin": "musl",
+      "commit": "8f79d39391b46d6dbf1800fb68b8212a21d5ee2e",
+      "packages": [
+        "musl",
+        "musl-utils"
+      ]
+    },
+    {
+      "origin": "ncurses",
+      "commit": "2cee8a7328d061418336ad327b512d96bcd7bc5e",
+      "packages": [
+        "libncursesw",
+        "ncurses-terminfo-base"
+      ]
+    },
+    {
+      "origin": "openssl",
+      "commit": "29b9ec24b1b5b39aeef51fa2a044210e2ec5258e",
+      "packages": [
+        "libcrypto3",
+        "libssl3"
+      ]
+    },
+    {
+      "origin": "pax-utils",
+      "commit": "c61801eeacb3ffcd9c2025b09e402153bb93fb39",
+      "packages": [
+        "scanelf"
+      ]
+    },
+    {
+      "origin": "readline",
+      "commit": "a854c03acdac188901fb012f7acbee70a36e8041",
+      "packages": [
+        "readline"
+      ]
+    },
+    {
+      "origin": "zlib",
+      "commit": "0afa2da0e8c8051c6f8f64a7a388e5a259904245",
+      "packages": [
+        "zlib"
+      ]
+    }
+  ]
+}

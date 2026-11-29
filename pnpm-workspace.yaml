@@ -1,0 +1,10 @@
+packages:
+  - "packages/protocol"
+  - "packages/core"
+  - "packages/runtime-mock"
+  - "packages/runtime-unkernel"
+  - "packages/conformance"
+  - "packages/mcp"
+  - "packages/cli"
+minimumReleaseAgeExclude:
+  - unkernel@0.2.0-261128-df6d726

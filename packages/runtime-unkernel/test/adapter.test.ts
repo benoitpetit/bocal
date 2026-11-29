@@ -1,0 +1,144 @@
+import { randomUUID } from "node:crypto";
+import { RuntimeDescriptorSchema } from "@bocal/protocol";
+import { describe, expect, it, vi } from "vitest";
+import { UnkernelRuntimeAdapter } from "../src/adapter.js";
+import { UnkernelRuntimeInstance } from "../src/instance.js";
+import type { WorkerSupervisor } from "../src/supervisor.js";
+
+function options(adapter: UnkernelRuntimeAdapter, overrides: Record<string, unknown> = {}) {
+  return {
+    sandbox_id: randomUUID(),
+    runtime: "unkernel",
+    image: "bocal-unkernel-aarch64-v1",
+    memory_mib: 96,
+    ttl_ms: 60_000,
+    limits: adapter.describe().limits,
+    generation: 1,
+    ...overrides,
+  };
+}
+
+describe("Unkernel runtime adapter contract", () => {
+  it("describes the verified AArch64 Linux/WASM guest and GSP-supported operations", () => {
+    const adapter = new UnkernelRuntimeAdapter();
+    const descriptor = RuntimeDescriptorSchema.parse(adapter.describe());
+
+    expect(descriptor).toMatchObject({
+      id: "unkernel",
+      kind: "linux-wasm",
+      architectures: ["aarch64"],
+      images: ["bocal-unkernel-aarch64-v1"],
+      capabilities: [
+        "shell.exec",
+        "shell.cancel",
+        "fs.read",
+        "fs.write",
+        "fs.list",
+        "network.none",
+      ],
+      isolation: "wasm",
+    });
+  });
+
+  it.each([
+    ["unsupported runtime", { runtime: "other" }],
+    ["unknown image", { image: "untrusted-image" }],
+  ])("rejects %s before creating a worker", async (_label, overrides) => {
+    const adapter = new UnkernelRuntimeAdapter();
+    await expect(
+      adapter.create(options(adapter, overrides), new AbortController().signal),
+    ).rejects.toMatchObject({
+      code: "UNSUPPORTED_CAPABILITY",
+    });
+  });
+
+  it("rejects an aborted create and invalid image-directory configuration", async () => {
+    expect(() => new UnkernelRuntimeAdapter({ imageDirectory: "relative/path" })).toThrow(
+      /absolute/i,
+    );
+    const adapter = new UnkernelRuntimeAdapter();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(adapter.create(options(adapter), controller.signal)).rejects.toMatchObject({
+      code: "RUNTIME_LOST",
+    });
+  });
+
+  it("exposes one bounded read at a time and releases the terminal on close", async () => {
+    const adapter = new UnkernelRuntimeAdapter();
+    const writeTerminal = vi.fn(async () => undefined);
+    const resizeTerminal = vi.fn(async () => undefined);
+    const closeTerminal = vi.fn(async () => undefined);
+    const terminalId = randomUUID();
+    const supervisor = {
+      generation: 1,
+      pid: 123,
+      failure: undefined,
+      stderrTail: "",
+      start: async () => ({
+        guest_protocol: "GSP/0.2",
+        arch: "aarch64",
+        image_id: "bocal-unkernel-aarch64-v1",
+        image_digest: "a".repeat(64),
+        capabilities: [
+          "shell.exec",
+          "shell.cancel",
+          "fs.read",
+          "fs.write",
+          "fs.list",
+          "network.none",
+        ],
+      }),
+      openTerminal: async () => ({ terminal_id: terminalId, shell: "bash", cols: 80, rows: 24 }),
+      readTerminal: vi.fn(async () => ({
+        data: Uint8Array.from(Buffer.from("hello")),
+        ended: false as const,
+      })),
+      writeTerminal,
+      resizeTerminal,
+      closeTerminal,
+      exit: new Promise(() => undefined),
+      destroy: async () => "runtime_stopped",
+      onGspMessage: () => () => undefined,
+      sendGspRequest: async () => ({ ok: true }),
+      expectWorkerExit: () => undefined,
+    } as unknown as WorkerSupervisor;
+    const instance = new UnkernelRuntimeInstance(supervisor, options(adapter));
+    await instance.ready(new AbortController().signal);
+
+    const terminal = await instance.openTerminal({ shell: "bash" }, new AbortController().signal);
+    expect(terminal.id).toBe(terminalId);
+    const first = terminal.read();
+    await expect(terminal.read()).rejects.toMatchObject({ code: "BUSY" });
+    expect(Buffer.from((await first).data).toString("utf8")).toBe("hello");
+    await expect(terminal.write(new Uint8Array(4_097))).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+    });
+    const input = Uint8Array.from(Buffer.from("id -u\n"));
+    await terminal.write(input);
+    await terminal.resize(120, 40);
+    expect(writeTerminal).toHaveBeenCalledWith(terminalId, input);
+    expect(resizeTerminal).toHaveBeenCalledWith(terminalId, 120, 40);
+
+    await expect(terminal.close()).resolves.toBeUndefined();
+    await expect(terminal.close()).resolves.toBeUndefined();
+    expect(closeTerminal).toHaveBeenCalledTimes(1);
+    await expect(terminal.ended).resolves.toMatchObject({ type: "closed" });
+    await expect(terminal.read()).rejects.toMatchObject({ code: "RUNTIME_LOST" });
+  });
+
+  it("confirms worker exit when ready is aborted during process startup", async () => {
+    const adapter = new UnkernelRuntimeAdapter({
+      workerEntryForTests: "slow-worker.mjs",
+      hostResourceLimits: "disabled",
+    });
+    const instance = await adapter.create(options(adapter), new AbortController().signal);
+    const controller = new AbortController();
+    const ready = instance.ready(controller.signal);
+    setTimeout(() => controller.abort(), 30);
+
+    await expect(ready).rejects.toMatchObject({ name: "AbortError" });
+    await expect(instance.waitForWorkerExit()).resolves.toMatchObject({ signal: null });
+    await expect(instance.destroy()).resolves.toBe("runtime_stopped");
+  });
+});

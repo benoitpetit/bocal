@@ -1,0 +1,25 @@
+{
+  "name": "@bocal/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "generate": "pnpm run build && node scripts/generate-schemas.mjs",
+    "generate:check": "pnpm run build && node scripts/generate-schemas.mjs --check",
+    "test": "pnpm run build && node scripts/generate-schemas.mjs --check && vitest run test"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "zod": "4.6.7"
+  }
+}

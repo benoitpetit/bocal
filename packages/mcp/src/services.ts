@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+  type Clock,
+  DEFAULT_SANDBOX_LIMITS,
+  FileService,
+  IdempotencyStore,
+  JobManager,
+  type PolicyConfig,
+  PolicyEngine,
+  type RuntimeAdapter,
+  SandboxManager,
+  StructuredLogger,
+  SystemClock,
+} from "@bocal/core";
+import type { RuntimeDescriptor, ToolOutput } from "@bocal/protocol";
+import { RuntimeDescriptorSchema, UuidSchema, validateOutput } from "@bocal/protocol";
+import { SandboxListService } from "./list-cursors.js";
+
+export type BocalLogLevel = "silent" | "error" | "info" | "debug";
+
+export interface BocalServicesOptions {
+  adapter: RuntimeAdapter;
+  policy?: PolicyConfig;
+  clock?: Clock;
+  ownerIdFactory?: () => string;
+  logLevel?: BocalLogLevel;
+  logSink?: (line: string) => void;
+  sweepIntervalMs?: number;
+  shutdownTimeoutMs?: number;
+}
+
+export interface BocalServices {
+  readonly ownerId: string;
+  readonly sandboxes: SandboxManager;
+  readonly jobs: JobManager;
+  readonly files: FileService;
+  readonly sandboxList: SandboxListService;
+  capabilities(): ToolOutput<"sandbox_capabilities">;
+  shutdown(): Promise<void>;
+}
+
+function defaultPolicy(descriptor: RuntimeDescriptor): PolicyConfig {
+  const image = descriptor.images[0];
+  if (!image) throw new Error("The runtime has no allowlisted image.");
+  return {
+    defaultRuntime: descriptor.id,
+    defaultImage: image,
+    allowedRuntimes: [descriptor.id],
+    allowedImages: [...descriptor.images],
+    allowedCapabilities: [...descriptor.capabilities],
+    maxSandboxes: 1,
+    maxMemoryMiB: Math.min(256, descriptor.limits.memory_mib),
+    maxTtlMs: Math.min(3_600_000, descriptor.limits.ttl_ms),
+    maxExecMs: Math.min(DEFAULT_SANDBOX_LIMITS.max_exec_ms, descriptor.limits.max_exec_ms),
+    maxOutputBytes: Math.min(
+      DEFAULT_SANDBOX_LIMITS.max_output_bytes,
+      descriptor.limits.max_output_bytes,
+    ),
+    maxFileBytes: Math.min(DEFAULT_SANDBOX_LIMITS.max_file_bytes, descriptor.limits.max_file_bytes),
+  };
+}
+
+function isErrorEvent(event: string) {
+  return event === "policy.denied" || event === "job.failed";
+}
+
+function makeLogger(clock: Clock, level: BocalLogLevel, sink: (line: string) => void) {
+  return new StructuredLogger({
+    clock,
+    sink: (record) => {
+      if (level === "silent" || (level === "error" && !isErrorEvent(record.event))) return;
+      sink(`${JSON.stringify(record)}\n`);
+    },
+  });
+}
+
+function effectiveDescriptor(
+  descriptor: RuntimeDescriptor,
+  config: PolicyConfig,
+): RuntimeDescriptor[] {
+  if (!config.allowedRuntimes.includes(descriptor.id)) return [];
+  const images = descriptor.images.filter((image) => config.allowedImages.includes(image));
+  if (images.length === 0) return [];
+  const capabilities = descriptor.capabilities.filter((capability) =>
+    config.allowedCapabilities.includes(capability),
+  );
+  return [
+    RuntimeDescriptorSchema.parse({
+      ...descriptor,
+      images,
+      capabilities,
+      limits: {
+        ...descriptor.limits,
+        memory_mib: Math.min(descriptor.limits.memory_mib, config.maxMemoryMiB),
+        ttl_ms: Math.min(descriptor.limits.ttl_ms, config.maxTtlMs),
+        max_exec_ms: Math.min(
+          descriptor.limits.max_exec_ms,
+          config.maxExecMs ?? DEFAULT_SANDBOX_LIMITS.max_exec_ms,
+        ),
+        max_output_bytes: Math.min(
+          descriptor.limits.max_output_bytes,
+          config.maxOutputBytes ?? DEFAULT_SANDBOX_LIMITS.max_output_bytes,
+        ),
+        max_file_bytes: Math.min(
+          descriptor.limits.max_file_bytes,
+          config.maxFileBytes ?? DEFAULT_SANDBOX_LIMITS.max_file_bytes,
+        ),
+        workspace_bytes: Math.min(
+          descriptor.limits.workspace_bytes,
+          DEFAULT_SANDBOX_LIMITS.workspace_bytes,
+        ),
+        max_processes: Math.min(
+          descriptor.limits.max_processes,
+          DEFAULT_SANDBOX_LIMITS.max_processes,
+        ),
+      },
+    }),
+  ];
+}
+
+export function createBocalServices(options: BocalServicesOptions): BocalServices {
+  const clock = options.clock ?? new SystemClock();
+  const descriptor = RuntimeDescriptorSchema.parse(options.adapter.describe());
+  const policyConfig = options.policy ?? defaultPolicy(descriptor);
+  const ownerId = (options.ownerIdFactory ?? randomUUID)();
+  if (!UuidSchema.safeParse(ownerId).success) {
+    throw new TypeError("The local Bocal principal factory must return a UUID.");
+  }
+
+  const logger = makeLogger(
+    clock,
+    options.logLevel ?? "info",
+    options.logSink ?? ((line) => process.stderr.write(line)),
+  );
+  const idempotencyStore = new IdempotencyStore({ clock, maxEntries: 4096 });
+  const policy = new PolicyEngine(policyConfig);
+  const sandboxes = new SandboxManager({
+    adapter: options.adapter,
+    policy,
+    clock,
+    idempotencyStore,
+    logger,
+  });
+  const jobs = new JobManager({
+    sandboxes,
+    clock,
+    idempotencyStore,
+    logger,
+    maxJobsPerSandbox: 64,
+  });
+  const files = new FileService({ sandboxes, clock, idempotencyStore, logger });
+  const sandboxList = new SandboxListService(sandboxes, { clock });
+
+  const effectiveRuntimes = effectiveDescriptor(descriptor, policyConfig);
+  const capabilities = () =>
+    validateOutput("sandbox_capabilities", {
+      spec_version: "0.1.0",
+      runtimes: effectiveRuntimes,
+      default_runtime:
+        effectiveRuntimes.length > 0 && policyConfig.defaultRuntime === descriptor.id
+          ? policyConfig.defaultRuntime
+          : null,
+    });
+
+  const sweepIntervalMs = options.sweepIntervalMs ?? 1000;
+  if (!Number.isInteger(sweepIntervalMs) || sweepIntervalMs < 10 || sweepIntervalMs > 60_000) {
+    throw new RangeError("Sandbox expiry sweep interval is outside the supported bounds.");
+  }
+  const sweepTimer = setInterval(() => {
+    void sandboxes.sweepExpired().catch(() => {
+      if (options.logLevel !== "silent") process.stderr.write('{"event":"sandbox.sweep_failed"}\n');
+    });
+  }, sweepIntervalMs);
+  sweepTimer.unref();
+
+  let shutdownPromise: Promise<void> | undefined;
+  const shutdownTimeoutMs = options.shutdownTimeoutMs ?? 180_000;
+  if (
+    !Number.isInteger(shutdownTimeoutMs) ||
+    shutdownTimeoutMs < 1000 ||
+    shutdownTimeoutMs > 300_000
+  ) {
+    clearInterval(sweepTimer);
+    throw new RangeError("Sandbox shutdown deadline is outside the supported bounds.");
+  }
+
+  const shutdown = () => {
+    if (shutdownPromise) return shutdownPromise;
+    clearInterval(sweepTimer);
+    shutdownPromise = (async () => {
+      const deadline = Date.now() + shutdownTimeoutMs;
+      while (true) {
+        const current = await sandboxes.list(ownerId);
+        await Promise.all(
+          current
+            .filter((sandbox) => sandbox.state !== "destroyed")
+            .map((sandbox) => sandboxes.destroy(ownerId, sandbox.sandbox_id)),
+        );
+        const remaining = await sandboxes.list(ownerId);
+        if (remaining.every((sandbox) => sandbox.state === "destroyed")) return;
+        if (Date.now() >= deadline) {
+          throw new Error("Bocal shutdown could not confirm that every worker stopped.");
+        }
+        await delay(25);
+      }
+    })();
+    return shutdownPromise;
+  };
+
+  return { ownerId, sandboxes, jobs, files, sandboxList, capabilities, shutdown };
+}

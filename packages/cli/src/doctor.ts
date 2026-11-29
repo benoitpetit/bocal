@@ -1,0 +1,156 @@
+import { constants } from "node:fs";
+import { freemem } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
+import { UnkernelRuntimeAdapter } from "@bocal/runtime-unkernel";
+import type { OperatorConfig } from "./config.js";
+import { listImages } from "./images.js";
+import { createOperatorServices } from "./server.js";
+
+export type DoctorStatus =
+  | "ok"
+  | "warning"
+  | "missing"
+  | "invalid"
+  | "not_run"
+  | "failed"
+  | "unsupported";
+
+export interface DoctorCheck {
+  name: string;
+  status: DoctorStatus;
+  detail: string;
+}
+
+function runtimeChecks(config: OperatorConfig) {
+  const nodeMajor = Number.parseInt(process.versions.node.split(".")[0] ?? "0", 10);
+  const memoryBytes = freemem();
+  const requestedMemoryBytes = config.memory_mib_max * 1024 * 1024;
+  const descriptor = new UnkernelRuntimeAdapter().describe();
+  const networkNone = config.network === "none" && descriptor.capabilities.includes("network.none");
+  const secureFsAvailable =
+    typeof constants.O_NOFOLLOW === "number" &&
+    typeof constants.O_DIRECTORY === "number" &&
+    typeof constants.O_NONBLOCK === "number";
+
+  return [
+    {
+      name: "runtime",
+      status: "ok",
+      detail: `${descriptor.id} ${descriptor.version}; guest architecture ${descriptor.architectures.join(", ")}.`,
+    },
+    {
+      name: "node",
+      status: nodeMajor >= 24 ? "ok" : "unsupported",
+      detail:
+        nodeMajor >= 24 ? `Node.js ${process.versions.node}` : "Node.js 24 or newer is required.",
+    },
+    {
+      name: "memory",
+      status: memoryBytes >= requestedMemoryBytes ? "ok" : "warning",
+      detail: `Available memory is ${memoryBytes} bytes; the configured guest maximum is ${requestedMemoryBytes} bytes. This is indicative only.`,
+    },
+    {
+      name: "network",
+      status: networkNone ? "ok" : "failed",
+      detail: networkNone
+        ? "The Unkernel guest profile exposes network:none."
+        : "The runtime network policy could not be confirmed as disabled.",
+    },
+    {
+      name: "filesystem_protections",
+      status: secureFsAvailable ? "ok" : "unsupported",
+      detail: secureFsAvailable
+        ? "O_NOFOLLOW, O_DIRECTORY, and O_NONBLOCK are available."
+        : "The host lacks filesystem flags required for private cache handling.",
+    },
+  ] satisfies DoctorCheck[];
+}
+
+async function checkGuestBoot(options: {
+  config: OperatorConfig;
+  dataDirectory: string;
+}): Promise<DoctorCheck> {
+  const services = createOperatorServices({
+    config: options.config,
+    dataDirectory: options.dataDirectory,
+    logLevel: "silent",
+  });
+  let sandboxId: string | undefined;
+  let bootStatus: DoctorCheck = {
+    name: "guest_boot",
+    status: "failed",
+    detail: "The guest did not become ready.",
+  };
+  try {
+    const sandbox = await services.sandboxes.create(services.ownerId, {});
+    sandboxId = sandbox.sandbox_id;
+    const deadline = Date.now() + 90_000;
+    while (Date.now() < deadline) {
+      const current = await services.sandboxes.status(services.ownerId, sandbox.sandbox_id);
+      if (current.sandbox.state === "ready") {
+        bootStatus = {
+          name: "guest_boot",
+          status: "ok",
+          detail: "The verified AArch64 Linux guest booted and completed GSP/0.2 over vsock.",
+        };
+        break;
+      }
+      if (current.sandbox.state === "failed" || current.sandbox.state === "destroyed") {
+        bootStatus = {
+          name: "guest_boot",
+          status: "failed",
+          detail: "The verified Unkernel guest failed to reach the ready state.",
+        };
+        break;
+      }
+      await delay(100);
+    }
+  } catch {
+    bootStatus = {
+      name: "guest_boot",
+      status: "failed",
+      detail: "The verified Unkernel guest could not start or its vsock handshake failed.",
+    };
+  } finally {
+    try {
+      if (sandboxId) await services.sandboxes.destroy(services.ownerId, sandboxId);
+      await services.shutdown();
+    } catch {
+      bootStatus = {
+        name: "guest_boot",
+        status: "failed",
+        detail: "The guest diagnostic could not confirm worker shutdown.",
+      };
+    }
+  }
+  return bootStatus;
+}
+
+export async function inspectDoctor(options: { config?: OperatorConfig; dataDirectory: string }) {
+  const config = options.config ?? (await import("./config.js")).defaultOperatorConfig();
+  const runtime = runtimeChecks(config);
+  const [image] = await listImages({ dataDirectory: options.dataDirectory });
+  const imageCheck: DoctorCheck = {
+    name: "image",
+    status: image?.status === "verified" ? "ok" : (image?.status ?? "missing"),
+    detail:
+      image?.status === "verified"
+        ? `The pinned ${image.id} image (${image.arch}, ${image.runtime}) and local asset passed integrity checks.`
+        : image?.status === "invalid"
+          ? `The cached ${image?.id} image failed its pinned integrity checks.`
+          : `The pinned ${image?.id} (${image?.arch}) image is not installed. Run 'bocal image fetch ${image?.id}' when the official release is available, or build it locally; doctor never downloads or builds implicitly.`,
+  };
+  const guestBoot =
+    image?.status === "verified"
+      ? await checkGuestBoot({ config, dataDirectory: options.dataDirectory })
+      : {
+          name: "guest_boot",
+          status: "not_run" as const,
+          detail: `Install ${image?.id} with 'bocal image fetch ${image?.id}' or build it locally; doctor never downloads or builds implicitly.`,
+        };
+  const checks = [...runtime, imageCheck, guestBoot];
+  return {
+    ready: checks.every((check) => check.status === "ok" || check.status === "warning"),
+    checks,
+  };
+}

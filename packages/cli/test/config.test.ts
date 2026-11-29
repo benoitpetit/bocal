@@ -1,0 +1,160 @@
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  defaultDataDirectory,
+  defaultOperatorConfig,
+  ensurePrivateDirectory,
+  loadOperatorConfig,
+  parseOperatorConfig,
+  resolveDataDirectory,
+} from "../src/config.js";
+
+const scratchDirectories: string[] = [];
+
+async function scratch() {
+  const directory = await mkdtemp(join(tmpdir(), "bocal-cli-config-"));
+  scratchDirectories.push(directory);
+  return directory;
+}
+
+afterEach(async () => {
+  await Promise.all(
+    scratchDirectories
+      .splice(0)
+      .map((directory) => rm(directory, { recursive: true, force: true })),
+  );
+});
+
+const operatorConfig = {
+  default_runtime: "unkernel",
+  allowed_images: ["bocal-unkernel-aarch64-v1"],
+  network: "none",
+  max_sandboxes: 1,
+  memory_mib_max: 256,
+  ttl_ms_max: 3_600_000,
+  max_exec_ms: 60_000,
+  max_output_bytes: 262_144,
+  max_file_bytes: 4_194_304,
+  allow_snapshots: false,
+  allow_browser_workers: false,
+  allowed_origins: [],
+  image_sources: {},
+};
+
+describe("operator configuration", () => {
+  it("keeps the checked-in example within the current fail-closed config schema", async () => {
+    const example = JSON.parse(
+      await readFile(new URL("../../../examples/bocal.config.json", import.meta.url), "utf8"),
+    );
+    const config = parseOperatorConfig(example);
+
+    expect(config).toMatchObject({
+      default_runtime: "unkernel",
+      allowed_images: ["bocal-unkernel-aarch64-v1"],
+      network: "none",
+      allow_snapshots: false,
+      allow_browser_workers: false,
+      allowed_origins: ["https://images.example.invalid"],
+      image_sources: {
+        "bocal-unkernel-aarch64-v1":
+          "https://images.example.invalid/bocal/bocal-unkernel-aarch64-v1/",
+      },
+    });
+  });
+
+  it("defaults to the bounded Unkernel profile and rejects v86 or unknown fields", () => {
+    expect(parseOperatorConfig(operatorConfig)).toMatchObject({
+      default_runtime: "unkernel",
+      allowed_images: ["bocal-unkernel-aarch64-v1"],
+      network: "none",
+      max_sandboxes: 1,
+    });
+    expect(defaultOperatorConfig()).toMatchObject({
+      default_runtime: "unkernel",
+      allowed_images: ["bocal-unkernel-aarch64-v1"],
+      allowed_origins: ["https://github.com"],
+      image_sources: {
+        "bocal-unkernel-aarch64-v1":
+          "https://github.com/benoitpetit/bocal/releases/download/bocal-unkernel-aarch64-v1/",
+      },
+    });
+    expect(() =>
+      parseOperatorConfig({
+        ...operatorConfig,
+        default_runtime: "v86",
+        allowed_images: ["buildroot-i686-v1"],
+      }),
+    ).toThrow();
+    expect(() => parseOperatorConfig({ ...operatorConfig, api_key: "secret" })).toThrow();
+    expect(() => parseOperatorConfig({ ...operatorConfig, network: "allowlist" })).toThrow();
+  });
+
+  it("uses per-platform private data directory defaults", () => {
+    expect(defaultDataDirectory({ platform: "linux", homeDirectory: "/home/ben", env: {} })).toBe(
+      "/home/ben/.local/share/bocal",
+    );
+    expect(
+      defaultDataDirectory({
+        platform: "linux",
+        homeDirectory: "/home/ben",
+        env: { XDG_DATA_HOME: "/srv/private-data" },
+      }),
+    ).toBe("/srv/private-data/bocal");
+    expect(defaultDataDirectory({ platform: "darwin", homeDirectory: "/Users/ben", env: {} })).toBe(
+      "/Users/ben/Library/Application Support/Bocal",
+    );
+    expect(
+      defaultDataDirectory({
+        platform: "win32",
+        homeDirectory: "C:\\Users\\ben",
+        env: { LOCALAPPDATA: "C:\\Users\\ben\\AppData\\Local" },
+      }),
+    ).toBe("C:\\Users\\ben\\AppData\\Local\\Bocal");
+  });
+
+  it("loads bounded JSON without following a config symlink", async () => {
+    const directory = await scratch();
+    const target = join(directory, "operator.json");
+    const link = join(directory, "config-link.json");
+    await writeFile(target, JSON.stringify(operatorConfig), { mode: 0o600 });
+    await symlink(target, link);
+
+    await expect(loadOperatorConfig(target)).resolves.toMatchObject({
+      default_runtime: "unkernel",
+    });
+    await expect(loadOperatorConfig(link)).rejects.toThrow();
+  });
+
+  it("rejects a config larger than the bounded read size", async () => {
+    const directory = await scratch();
+    const path = join(directory, "large.json");
+    await writeFile(path, `${JSON.stringify(operatorConfig)}${" ".repeat(65 * 1024)}`, {
+      mode: 0o600,
+    });
+    await expect(loadOperatorConfig(path)).rejects.toThrow(/bounded|size limit/i);
+  });
+
+  it("lets an explicit CLI data directory override the config value", () => {
+    expect(
+      resolveDataDirectory({
+        configuredDataDirectory: "/config/data",
+        cliDataDirectory: "/cli/data",
+        defaultDirectory: "/default/data",
+      }),
+    ).toBe("/cli/data");
+  });
+
+  it("creates owner-only data directories and refuses a symlink directory", async () => {
+    const directory = await scratch();
+    const privatePath = join(directory, "private-data");
+    await expect(ensurePrivateDirectory(privatePath)).resolves.toBe(privatePath);
+    const info = await (await import("node:fs/promises")).stat(privatePath);
+    expect(info.mode & 0o777).toBe(0o700);
+
+    const linkPath = join(directory, "directory-link");
+    await symlink(privatePath, linkPath);
+    await expect(ensurePrivateDirectory(linkPath)).rejects.toThrow();
+  });
+});

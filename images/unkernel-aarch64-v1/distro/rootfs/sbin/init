@@ -1,0 +1,38 @@
+#!/bin/busybox sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Bocal contributors
+# Minimal PID 1 for the isolated Bocal guest.
+
+set -eu
+umask 077
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+
+# Add the upstream guest's cgroup2 mounts, device nodes and basic system setup.
+/usr/lib/kw/rc
+
+# Unkernel's pinned terminal server exposes the guest PTY API on vsock:1022.
+# Keep it separate from Bocal's GSP listener on vsock:5000.
+/usr/bin/kwbox tty serve >/dev/null 2>&1 &
+
+# The agent requires a private cgroup2 subtree with pids enforcement enabled.
+printf '+pids\n' > /sys/fs/cgroup/cgroup.subtree_control
+mkdir -p /sys/fs/cgroup/bocal
+printf '+pids\n' > /sys/fs/cgroup/bocal/cgroup.subtree_control
+mkdir -p /sys/fs/cgroup/bocal/jobs
+printf '+pids\n' > /sys/fs/cgroup/bocal/jobs/cgroup.subtree_control
+chmod 0700 /sys/fs/cgroup/bocal/jobs
+
+# Commands run as bocal:1000. The private controls remain root-only.
+mkdir -p /workspace
+mount -t tmpfs -o size=64m,nr_inodes=4096,nosuid,nodev,mode=0755 tmpfs /workspace
+chown 1000:1000 /workspace
+chmod 0755 /workspace
+mkdir -p /workspace/.bocal-control/staging
+chown 0:0 /workspace/.bocal-control /workspace/.bocal-control/staging
+chmod 0700 /workspace/.bocal-control /workspace/.bocal-control/staging
+mkdir -p /tmp/bocal-home
+chown 1000:1000 /tmp/bocal-home
+chmod 0700 /tmp/bocal-home
+
+exec /usr/bin/bocal-guestd

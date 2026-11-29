@@ -1,0 +1,338 @@
+import { MockRuntimeAdapter } from "@bocal/runtime-mock";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  createBocalMcpServer,
+  createBocalServices,
+  createServiceToolBackend,
+} from "../src/index.js";
+
+const servicesForCleanup: Array<ReturnType<typeof createBocalServices>> = [];
+
+afterEach(async () => {
+  await Promise.all(servicesForCleanup.splice(0).map((services) => services.shutdown()));
+});
+
+async function connectTools(options: { defaultPolicy?: boolean } = {}) {
+  const executedCommands: string[] = [];
+  const runtime = new MockRuntimeAdapter({
+    exec: async (input) => {
+      executedCommands.push(input.command);
+      return {
+        job_id: input.job_id,
+        exit_code: input.command === "exit-seven" ? 7 : 0,
+        signal: null,
+        duration_ms: 1,
+        stdout_b64: Buffer.from("guest-out").toString("base64"),
+        stderr_b64: Buffer.from("guest-err").toString("base64"),
+        stdout_bytes: 9,
+        stderr_bytes: 9,
+        stdout_truncated: false,
+        stderr_truncated: false,
+        termination: "normal",
+      };
+    },
+  });
+  const services = createBocalServices({
+    adapter: runtime,
+    ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    ...(!options.defaultPolicy
+      ? {
+          policy: {
+            defaultRuntime: "mock",
+            defaultImage: "bocal-unkernel-aarch64-v1",
+            allowedRuntimes: ["mock"],
+            allowedImages: ["bocal-unkernel-aarch64-v1"],
+            allowedCapabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list"],
+            maxSandboxes: 2,
+            maxMemoryMiB: 256,
+            maxTtlMs: 3_600_000,
+          },
+        }
+      : {}),
+    sweepIntervalMs: 60_000,
+  });
+  servicesForCleanup.push(services);
+  const server = createBocalMcpServer(createServiceToolBackend(services));
+  const client = new Client({ name: "bocal-tests", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  return { runtime, services, server, client, executedCommands };
+}
+
+function structured<T>(result: {
+  structuredContent?: unknown;
+  content: Array<{ type: string; text?: string }>;
+}) {
+  expect(result.structuredContent).toBeDefined();
+  const data = result.structuredContent as T;
+  const text = result.content.find((item) => item.type === "text")?.text;
+  expect(text).toBe(JSON.stringify(data));
+  return data;
+}
+
+function toolErrorCode(result: {
+  isError?: boolean;
+  content: Array<{ type: string; text?: string }>;
+}) {
+  expect(result.isError).toBe(true);
+  const text = result.content.find((item) => item.type === "text")?.text;
+  expect(text).toBeDefined();
+  return JSON.parse(text ?? "{}").error.code as string;
+}
+
+function expectMcpSchemaRejection(result: {
+  isError?: boolean;
+  content: Array<{ type: string; text?: string }>;
+}) {
+  expect(result.isError).toBe(true);
+  const text = result.content.find((item) => item.type === "text")?.text;
+  expect(text).toMatch(/input validation (?:failed|error)/i);
+}
+
+async function waitForJob(
+  client: Client,
+  sandboxId: string,
+  jobId: string,
+): Promise<{ state: string; result: { exit_code: number | null } | null }> {
+  const deadline = Date.now() + 2_000;
+  while (Date.now() < deadline) {
+    const result = await client.callTool({
+      name: "sandbox_job_status",
+      arguments: { sandbox_id: sandboxId, job_id: jobId },
+    });
+    const status = structured<{ state: string; result: { exit_code: number | null } | null }>(
+      result,
+    );
+    if (status.state !== "running" && status.state !== "queued") return status;
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  throw new Error("Mock job did not reach a terminal state.");
+}
+
+describe("Bocal MCP tools", () => {
+  it("advertises operator configured execution and file limits", async () => {
+    const adapter = new MockRuntimeAdapter();
+    const services = createBocalServices({
+      adapter,
+      policy: {
+        defaultRuntime: "mock",
+        defaultImage: "bocal-unkernel-aarch64-v1",
+        allowedRuntimes: ["mock"],
+        allowedImages: ["bocal-unkernel-aarch64-v1"],
+        allowedCapabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list"],
+        maxSandboxes: 1,
+        maxMemoryMiB: 256,
+        maxTtlMs: 900_000,
+        maxExecMs: 12_000,
+        maxOutputBytes: 70_000,
+        maxFileBytes: 2_000_000,
+      },
+      sweepIntervalMs: 60_000,
+    });
+    servicesForCleanup.push(services);
+
+    expect(services.capabilities().runtimes[0]?.limits).toMatchObject({
+      max_exec_ms: 12_000,
+      max_output_bytes: 70_000,
+      max_file_bytes: 2_000_000,
+    });
+  });
+
+  it("advertises the limits enforced by default-created sandboxes", async () => {
+    const { services, client } = await connectTools({ defaultPolicy: true });
+    const capabilities = structured<{
+      runtimes: Array<{ limits: Record<string, number> }>;
+    }>(await client.callTool({ name: "sandbox_capabilities", arguments: {} }));
+    const sandbox = structured<{
+      sandbox: { limits: Record<string, number> };
+    }>(
+      await client.callTool({
+        name: "sandbox_create",
+        arguments: { memory_mib: 256, ttl_ms: 3_600_000 },
+      }),
+    ).sandbox;
+
+    expect(capabilities.runtimes[0]?.limits).toEqual(sandbox.limits);
+    await client.close();
+    await services.shutdown();
+  });
+
+  it("rejects oversized shell and file payloads without guest side effects", async () => {
+    const { client, executedCommands } = await connectTools();
+    const sandbox = structured<{ sandbox: { sandbox_id: string } }>(
+      await client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    const oversizedCommand = await client.callTool({
+      name: "sandbox_exec",
+      arguments: { sandbox_id: sandbox.sandbox_id, command: "x".repeat(16_385) },
+    });
+    expectMcpSchemaRejection(oversizedCommand);
+    expect(executedCommands).toEqual([]);
+
+    const oversizedFile = await client.callTool({
+      name: "sandbox_file_write",
+      arguments: {
+        sandbox_id: sandbox.sandbox_id,
+        path: "/workspace/oversized.bin",
+        data_b64: Buffer.alloc(4_194_305).toString("base64"),
+      },
+    });
+    expect(toolErrorCode(oversizedFile)).toBe("QUOTA_EXCEEDED");
+    expect(executedCommands).toEqual([]);
+
+    const absentFile = await client.callTool({
+      name: "sandbox_file_read",
+      arguments: { sandbox_id: sandbox.sandbox_id, path: "/workspace/oversized.bin" },
+    });
+    expect(toolErrorCode(absentFile)).toBe("FILE_NOT_FOUND");
+    await client.close();
+  });
+
+  it("registers all 11 shared schemas and maps their calls to the core services", async () => {
+    const { runtime, services, client } = await connectTools();
+    const listed = await client.listTools();
+    const tools = new Map(listed.tools.map((tool) => [tool.name, tool]));
+
+    expect([...tools.keys()].sort()).toEqual([
+      "sandbox_capabilities",
+      "sandbox_create",
+      "sandbox_destroy",
+      "sandbox_exec",
+      "sandbox_file_list",
+      "sandbox_file_read",
+      "sandbox_file_write",
+      "sandbox_job_cancel",
+      "sandbox_job_status",
+      "sandbox_list",
+      "sandbox_status",
+    ]);
+    expect(tools.get("sandbox_file_read")?.annotations?.readOnlyHint).toBe(true);
+    expect(tools.get("sandbox_exec")?.annotations?.readOnlyHint).toBe(false);
+
+    const caps = structured<{ runtimes: Array<{ id: string; capabilities: string[] }> }>(
+      await client.callTool({ name: "sandbox_capabilities", arguments: {} }),
+    );
+    expect(caps.runtimes[0]?.id).toBe("mock");
+    expect(caps.runtimes[0]?.capabilities).not.toContain("network.allowlist");
+
+    const invalid = await client.callTool({
+      name: "sandbox_create",
+      arguments: { image: "bocal-unkernel-aarch64-v1", extra: "not-in-the-contract" },
+    });
+    expect(invalid.isError).toBe(true);
+    expect(runtime.instances).toHaveLength(0);
+
+    const first = structured<{ sandbox: { sandbox_id: string; state: string } }>(
+      await client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    const second = structured<{ sandbox: { sandbox_id: string } }>(
+      await client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    expect(first.state).toBe("creating");
+    const firstStatus = structured<{ sandbox: { state: string }; active_job_id: string | null }>(
+      await client.callTool({
+        name: "sandbox_status",
+        arguments: { sandbox_id: first.sandbox_id },
+      }),
+    );
+    expect(firstStatus.sandbox.state).toBe("ready");
+
+    const page = structured<{
+      sandboxes: Array<{ sandbox_id: string }>;
+      next_cursor: string | null;
+    }>(await client.callTool({ name: "sandbox_list", arguments: { limit: 1 } }));
+    expect(page.sandboxes).toHaveLength(1);
+    expect(page.next_cursor).toBeTruthy();
+    const next = structured<{
+      sandboxes: Array<{ sandbox_id: string }>;
+      next_cursor: string | null;
+    }>(
+      await client.callTool({
+        name: "sandbox_list",
+        arguments: { limit: 1, cursor: page.next_cursor },
+      }),
+    );
+    expect(next.sandboxes).toHaveLength(1);
+    expect(next.next_cursor).toBeNull();
+
+    const write = structured<{ size_bytes: number; sha256: string }>(
+      await client.callTool({
+        name: "sandbox_file_write",
+        arguments: {
+          sandbox_id: first.sandbox_id,
+          path: "/workspace/hello.txt",
+          data_b64: "aGVsbG8=",
+        },
+      }),
+    );
+    expect(write.size_bytes).toBe(5);
+    const read = structured<{ data_b64: string; sha256: string }>(
+      await client.callTool({
+        name: "sandbox_file_read",
+        arguments: { sandbox_id: first.sandbox_id, path: "/workspace/hello.txt" },
+      }),
+    );
+    expect(read.data_b64).toBe("aGVsbG8=");
+    expect(read.sha256).toBe(write.sha256);
+    expect(
+      structured<{ entries: Array<{ name: string }>; next_cursor: string | null }>(
+        await client.callTool({
+          name: "sandbox_file_list",
+          arguments: { sandbox_id: first.sandbox_id, path: "/workspace" },
+        }),
+      ).entries.map((entry) => entry.name),
+    ).toContain("hello.txt");
+
+    const started = structured<{ job_id: string; state: string }>(
+      await client.callTool({
+        name: "sandbox_exec",
+        arguments: { sandbox_id: first.sandbox_id, command: "exit-seven" },
+      }),
+    );
+    expect(started.state).toBe("running");
+    const job = await waitForJob(client, first.sandbox_id, started.job_id);
+    expect(job.state).toBe("succeeded");
+    expect(job.result?.exit_code).toBe(7);
+    const cancelled = structured<{ state: string; cancel_requested: boolean }>(
+      await client.callTool({
+        name: "sandbox_job_cancel",
+        arguments: { sandbox_id: first.sandbox_id, job_id: started.job_id },
+      }),
+    );
+    expect(cancelled.state).toBe("succeeded");
+    expect(cancelled.cancel_requested).toBe(false);
+
+    structured<{ state: string }>(
+      await client.callTool({
+        name: "sandbox_destroy",
+        arguments: { sandbox_id: first.sandbox_id },
+      }),
+    );
+    structured<{ state: string }>(
+      await client.callTool({
+        name: "sandbox_destroy",
+        arguments: { sandbox_id: second.sandbox_id },
+      }),
+    );
+    await client.close();
+    await services.shutdown();
+  });
+
+  it("binds sandbox-list continuation tokens to the owning process principal", async () => {
+    const { client, services } = await connectTools();
+    const one = await client.callTool({ name: "sandbox_create", arguments: {} });
+    expect(one.isError).toBeFalsy();
+    await client.callTool({ name: "sandbox_create", arguments: {} });
+    const page = structured<{ next_cursor: string | null }>(
+      await client.callTool({ name: "sandbox_list", arguments: { limit: 1 } }),
+    );
+    await expect(
+      services.sandboxList.list("another-principal", {
+        cursor: page.next_cursor ?? undefined,
+        limit: 1,
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+});
