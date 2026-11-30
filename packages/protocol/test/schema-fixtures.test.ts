@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const protocol = await import("../src/index.js");
-const schemasDirectory = fileURLToPath(new URL("../../../schemas/v0.1/", import.meta.url));
+const schemasDirectory = fileURLToPath(new URL("../../../schemas/v0.2/", import.meta.url));
 const fixturesDirectory = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
 const expectedTools = [
@@ -27,11 +27,14 @@ const expectedTools = [
   "sandbox_file_delete",
   "sandbox_file_rename",
   "sandbox_file_append",
+  "sandbox_snapshot_create",
+  "sandbox_snapshot_restore",
+  "sandbox_network_request",
 ];
 
 describe("Bocal 0.1 contract schemas", () => {
   it("exports the fixed contract version and all twenty tool names", () => {
-    expect(protocol.SPEC_VERSION).toBe("0.1.0");
+    expect(protocol.SPEC_VERSION).toBe("0.2.0");
     expect(protocol.TOOL_NAMES).toEqual(expectedTools);
   });
 

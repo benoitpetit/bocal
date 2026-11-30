@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "content_type": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "body_b64": {
+      "type": "string",
+      "maxLength": 1398104,
+      "x-bocal-base64-canonical": true,
+      "x-bocal-max-decoded-bytes": 1048576
+    }
+  },
+  "required": [
+    "status",
+    "content_type",
+    "body_b64"
+  ],
+  "additionalProperties": false
+}

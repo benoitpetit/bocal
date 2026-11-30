@@ -14,11 +14,20 @@ import {
   StructuredLogger,
   SystemClock,
 } from "@bocal/core";
-import type { HostIsolation, RuntimeDescriptor, ToolOutput } from "@bocal/protocol";
-import { RuntimeDescriptorSchema, UuidSchema, validateOutput } from "@bocal/protocol";
+import {
+  type HostIsolation,
+  type RuntimeDescriptor,
+  RuntimeDescriptorSchema,
+  SPEC_VERSION,
+  type ToolOutput,
+  UuidSchema,
+  validateOutput,
+} from "@bocal/protocol";
 import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
 import { SandboxListService } from "./list-cursors.js";
+import { createNetworkService, type NetworkService } from "./network-service.js";
 import type { RecoveryRecord } from "./recovery.js";
+import { createSnapshotService, type SnapshotService } from "./snapshot-service.js";
 import { type AgentTerminalService, createTerminalService } from "./terminal-service.js";
 
 export type BocalLogLevel = "silent" | "error" | "info" | "debug";
@@ -33,6 +42,7 @@ export interface BocalServicesOptions {
   recoveryRecords?: RecoveryRecord[];
   stateSink?: SandboxStateSink;
   allowAgentTerminal?: boolean;
+  networkAllowlist?: readonly string[];
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
   shutdownTimeoutMs?: number;
@@ -46,6 +56,8 @@ export interface BocalServices {
   readonly sandboxList: SandboxListService;
   readonly terminals: AgentTerminalService;
   readonly mutations: FileMutationService;
+  readonly snapshots: SnapshotService;
+  readonly network: NetworkService;
   capabilities(): ToolOutput<"sandbox_capabilities">;
   shutdown(): Promise<void>;
 }
@@ -186,9 +198,11 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
   const mutations = createFileMutationService(jobs);
+  const snapshots = createSnapshotService(files, mutations);
+  const network = createNetworkService(options.networkAllowlist ?? []);
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
-      spec_version: "0.1.0",
+      spec_version: SPEC_VERSION,
       runtimes: effectiveRuntimes,
       default_runtime:
         effectiveRuntimes.length > 0 && policyConfig.defaultRuntime === descriptor.id
@@ -250,6 +264,8 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     sandboxList,
     terminals,
     mutations,
+    snapshots,
+    network,
     capabilities,
     shutdown,
   };

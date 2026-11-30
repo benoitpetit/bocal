@@ -3,6 +3,7 @@
   "default_runtime": "unkernel",
   "allowed_images": ["bocal-unkernel-aarch64-v1"],
   "network": "none",
+  "network_allowlist": [],
   "host_isolation": "best-effort",
   "max_sandboxes": 1,
   "max_concurrent_jobs": 1,

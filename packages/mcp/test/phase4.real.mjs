@@ -124,7 +124,7 @@ function stableJson(value) {
 
 async function toolSchemaInventory(client) {
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 20);
+  assert.equal(tools.length, 23);
   return tools
     .map(({ name, inputSchema, outputSchema }) => ({ name, inputSchema, outputSchema }))
     .sort((left, right) => left.name.localeCompare(right.name));

@@ -9,7 +9,10 @@ runtime in a child Node.js process. Security tests demonstrate behavior for
 the tested image and host; they do not prove that hostile guest code cannot
 escape the runtime.
 
-The guest has no network stack and receives no host filesystem mount. On Linux,
+The guest has no network stack and receives no host filesystem mount. Optional
+host-side HTTPS egress is available only through an operator allowlist; DNS and
+IP checks reject loopback, link-local, private, metadata and IPv6-equivalent
+targets, redirects are denied and responses are bounded. On Linux,
 the worker can additionally be launched inside a hardened scope: a dedicated
 `unshare` bootstrap creates user, mount, PID, network, UTS and IPC namespaces,
 hides the operator's home directory, exposes only the read-only checkout and

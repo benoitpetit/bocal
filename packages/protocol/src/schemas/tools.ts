@@ -9,6 +9,8 @@ import {
   JobStateSchema,
   RuntimeDescriptorSchema,
   SandboxSchema,
+  Sha256Schema,
+  SPEC_VERSION,
   UuidSchema,
   utf8String,
 } from "./common.js";
@@ -43,7 +45,7 @@ export const ToolSchemas = {
   sandbox_capabilities: {
     input: EmptyInputSchema,
     output: z.strictObject({
-      spec_version: z.literal("0.1.0"),
+      spec_version: z.literal(SPEC_VERSION),
       runtimes: z.array(RuntimeDescriptorSchema).max(32),
       default_runtime: RuntimeIdSchema.nullable(),
       host_isolation: HostIsolationSchema.optional(),
@@ -220,6 +222,35 @@ export const ToolSchemas = {
     }),
     output: z.strictObject({ exit_code: z.number().int().min(0).max(255) }),
   },
+  sandbox_snapshot_create: {
+    input: z.strictObject({ sandbox_id: UuidSchema }),
+    output: z.strictObject({
+      snapshot_id: UuidSchema,
+      file_count: z.number().int().min(0).max(4096),
+      total_bytes: z.number().int().min(0),
+      sha256: Sha256Schema,
+    }),
+  },
+  sandbox_snapshot_restore: {
+    input: z.strictObject({ snapshot_id: UuidSchema, sandbox_id: UuidSchema }),
+    output: z.strictObject({
+      file_count: z.number().int().min(0).max(4096),
+      total_bytes: z.number().int().min(0),
+    }),
+  },
+  sandbox_network_request: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      url: z.string().max(2048),
+      method: z.enum(["GET", "HEAD"]).optional().meta({ default: "GET" }),
+      timeout_ms: z.number().int().min(1).max(30_000).optional().meta({ default: 10_000 }),
+    }),
+    output: z.strictObject({
+      status: z.number().int().min(100).max(599),
+      content_type: z.string().max(256),
+      body_b64: canonicalBase64Schema(1_048_576),
+    }),
+  },
 } as const;
 
 export type ToolName = keyof typeof ToolSchemas;
@@ -247,4 +278,7 @@ export const TOOL_NAMES = [
   "sandbox_file_delete",
   "sandbox_file_rename",
   "sandbox_file_append",
+  "sandbox_snapshot_create",
+  "sandbox_snapshot_restore",
+  "sandbox_network_request",
 ] as const satisfies readonly ToolName[];

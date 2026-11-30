@@ -34,6 +34,9 @@ const descriptions: Record<ToolName, string> = {
   sandbox_file_delete: "Delete a guest workspace path.",
   sandbox_file_rename: "Rename a guest workspace path.",
   sandbox_file_append: "Append bytes to a guest workspace file.",
+  sandbox_snapshot_create: "Create a bounded workspace snapshot.",
+  sandbox_snapshot_restore: "Restore a workspace snapshot into a sandbox.",
+  sandbox_network_request: "Perform an operator-allowlisted HTTPS request from the host proxy.",
 };
 
 const annotations: Record<
@@ -186,6 +189,27 @@ const annotations: Record<
     idempotentHint: false,
     openWorldHint: false,
   },
+  sandbox_snapshot_create: {
+    title: "Create workspace snapshot",
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  sandbox_snapshot_restore: {
+    title: "Restore workspace snapshot",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  sandbox_network_request: {
+    title: "Allowlisted HTTPS request",
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true,
+  },
 };
 
 type ToolHandlers = { [Name in ToolName]: (input: ToolInput<Name>) => Promise<ToolOutput<Name>> };
@@ -253,6 +277,12 @@ export function createServiceToolBackend(
     sandbox_file_delete: async (input) => services.mutations.delete(services.ownerId, input),
     sandbox_file_rename: async (input) => services.mutations.rename(services.ownerId, input),
     sandbox_file_append: async (input) => services.mutations.append(services.ownerId, input),
+    sandbox_snapshot_create: async (input) =>
+      services.snapshots.create(services.ownerId, input.sandbox_id),
+    sandbox_snapshot_restore: async (input) =>
+      services.snapshots.restore(services.ownerId, input.snapshot_id, input.sandbox_id),
+    sandbox_network_request: async (input) =>
+      services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000),
   };
 
   return {

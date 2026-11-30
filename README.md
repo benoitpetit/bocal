@@ -39,7 +39,9 @@ Configure your MCP client to start Bocal over stdio:
 The local daemon owns sandbox lifetimes, so a sandbox remains available when
 an MCP client disconnects. An optional loopback HTTP transport is available with
 `bocal serve --http --port 3000` and `BOCAL_HTTP_TOKEN`; it requires a bearer
-token, a loopback Host header and JSON POST bodies.
+token, a loopback Host header and JSON POST bodies. The experimental
+`@bocal/browser-worker` package boots the pinned Unkernel WebAssembly kernel in
+a browser worker using browser-side GSP framing.
 
 ## Manage sandboxes
 

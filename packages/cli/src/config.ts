@@ -46,7 +46,11 @@ const OperatorConfigSchema = z
     data_directory: z.string().min(1).max(4096).optional(),
     default_runtime: z.literal("unkernel").default("unkernel"),
     allowed_images: z.array(z.literal(IMAGE_ID)).min(1).max(1).default([IMAGE_ID]),
-    network: z.literal("none").default("none"),
+    network: z.enum(["none", "allowlist"]).default("none"),
+    network_allowlist: z
+      .array(z.string().max(2048).refine(isCanonicalHttpsOrigin))
+      .max(32)
+      .default([]),
     host_isolation: z.enum(["best-effort", "required", "disabled"]).default("best-effort"),
     max_sandboxes: z.number().int().min(1).max(2).default(1),
     max_concurrent_jobs: z.number().int().min(1).max(2).default(1),
@@ -67,6 +71,13 @@ const OperatorConfigSchema = z
       .default({ [IMAGE_ID]: OFFICIAL_IMAGE_SOURCE }),
   })
   .superRefine((config, context) => {
+    if (config.network === "none" && config.network_allowlist.length > 0) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "network_allowlist requires network: allowlist",
+        path: ["network_allowlist"],
+      });
+    }
     if (config.data_directory !== undefined && !isAbsolute(config.data_directory)) {
       context.addIssue({
         code: "custom",

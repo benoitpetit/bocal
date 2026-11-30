@@ -51,7 +51,7 @@ function fakeTerminal() {
 
 function backend(overrides: Partial<LocalControlBackend> = {}): LocalControlBackend {
   return {
-    callTool: async () => ({ spec_version: "0.1.0", runtimes: [], default_runtime: null }),
+    callTool: async () => ({ spec_version: "0.2.0", runtimes: [], default_runtime: null }),
     openTerminal: async (_sandboxId: string, _shell: "bash" | "sh" | "ash") => {
       const { terminal } = fakeTerminal();
       return { terminal, release: async () => terminal.close() };
@@ -77,7 +77,7 @@ describe("private local control socket", () => {
     const client = new LocalControlClient({ dataDirectory: directory });
     try {
       const result = await client.callTool("sandbox_capabilities", {});
-      expect(result).toMatchObject({ spec_version: "0.1.0" });
+      expect(result).toMatchObject({ spec_version: "0.2.0" });
       await expect(client.callTool("unknown_tool" as never, {})).rejects.toMatchObject({
         code: "INVALID_ARGUMENT",
       });

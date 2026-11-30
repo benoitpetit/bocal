@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const SPEC_VERSION = "0.1.0" as const;
+export const SPEC_VERSION = "0.2.0" as const;
 export const GSP_V02_VERSION = "GSP/0.2" as const;
 export const SUPPORTED_GSP_VERSIONS = [GSP_V02_VERSION] as const;
 export type SupportedGspVersion = (typeof SUPPORTED_GSP_VERSIONS)[number];

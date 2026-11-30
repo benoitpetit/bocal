@@ -99,7 +99,21 @@ describe("operator configuration", () => {
       }),
     ).toThrow();
     expect(() => parseOperatorConfig({ ...operatorConfig, api_key: "secret" })).toThrow();
-    expect(() => parseOperatorConfig({ ...operatorConfig, network: "allowlist" })).toThrow();
+    expect(() => parseOperatorConfig({ ...operatorConfig, network: "bad" })).toThrow();
+  });
+
+  it("requires allowlist mode before setting a network allowlist", () => {
+    expect(defaultOperatorConfig().network).toBe("none");
+    expect(
+      parseOperatorConfig({
+        ...operatorConfig,
+        network: "allowlist",
+        network_allowlist: ["https://example.com"],
+      }).network_allowlist,
+    ).toEqual(["https://example.com"]);
+    expect(() =>
+      parseOperatorConfig({ ...operatorConfig, network_allowlist: ["https://example.com"] }),
+    ).toThrow();
   });
 
   it("keeps agent terminal access disabled by default", () => {

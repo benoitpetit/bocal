@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { SCHEMA_DOCUMENTS } from "../dist/index.js";
 
 const packageDirectory = dirname(fileURLToPath(import.meta.url));
-const outputDirectory = resolve(packageDirectory, "../../../schemas/v0.1");
+const outputDirectory = resolve(packageDirectory, "../../../schemas/v0.2");
 const checkOnly = process.argv.includes("--check");
 const differences = [];
 
@@ -28,5 +28,5 @@ if (differences.length > 0) {
 } else if (checkOnly) {
   process.stdout.write(`Verified ${Object.keys(SCHEMA_DOCUMENTS).length} generated schemas.\n`);
 } else {
-  process.stdout.write(`Generated ${Object.keys(SCHEMA_DOCUMENTS).length} schemas in schemas/v0.1.\n`);
+  process.stdout.write(`Generated ${Object.keys(SCHEMA_DOCUMENTS).length} schemas in schemas/v0.2.\n`);
 }

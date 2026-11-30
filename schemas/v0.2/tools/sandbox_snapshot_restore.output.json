@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "file_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4096
+    },
+    "total_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "file_count",
+    "total_bytes"
+  ],
+  "additionalProperties": false
+}
