@@ -1,17 +1,28 @@
 import { Buffer } from "node:buffer";
 import { type ChildProcess, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type GspV02Message, GspV02RequestSchema } from "@bocal/protocol";
 import {
+  buildWorkerSandboxInvocation,
+  type HostIsolationMode,
+  type HostIsolationStatus,
+  normalizeHostIsolationMode,
+  resolveHostIsolation,
+} from "./host-isolation.js";
+import {
   buildSystemdWorkerInvocation,
   probeSystemdResourceControls,
+  probeWorkerSandbox,
   stopSystemdWorkerScope,
   systemctlPath,
   systemdManagerEnvironment,
   systemdRunPath,
   systemEnvPath,
+  unsharePath,
+  workerShellPath,
 } from "./host-resources.js";
 import {
   type IpcGuestInfo,
@@ -54,6 +65,7 @@ export function isRootWorkerUser(effectiveUid: number | undefined): boolean {
 }
 
 let cachedSystemdResourceControls: Promise<boolean> | undefined;
+let cachedHostIsolation: Promise<boolean> | undefined;
 let fallbackWarningWritten = false;
 
 function getSystemdResourceControlAvailability(
@@ -69,6 +81,15 @@ function getSystemdResourceControlAvailability(
     );
   }
   return cachedSystemdResourceControls;
+}
+
+function getHostIsolationAvailability(
+  managerEnvironment: Record<string, string>,
+): Promise<boolean> {
+  if (!cachedHostIsolation) {
+    cachedHostIsolation = probeWorkerSandbox(managerEnvironment);
+  }
+  return cachedHostIsolation;
 }
 
 export type WorkerExit = { code: number | null; signal: NodeJS.Signals | null };
@@ -98,6 +119,8 @@ export interface WorkerSupervisorOptions {
   expectedManifestSha256?: string;
   /** Linux per-worker cgroup limits; auto uses them only when systemd confirms support. */
   hostResourceLimits?: "auto" | "required" | "disabled";
+  /** Requires the hardened systemd worker scope when set to required. */
+  hostIsolation?: HostIsolationMode;
 }
 
 export class WorkerSupervisorError extends Error {
@@ -148,6 +171,7 @@ export class WorkerSupervisor {
   private readonly imageDirectory: string | undefined;
   private readonly expectedManifestSha256: string | undefined;
   private readonly hostResourceLimits: "auto" | "required" | "disabled";
+  private readonly hostIsolation: HostIsolationMode;
   private child?: ChildProcess;
   private spawnPromise: Promise<void> | undefined;
   private closePromise?: Promise<WorkerExit>;
@@ -163,6 +187,7 @@ export class WorkerSupervisor {
   private readonly ipcByGspId = new Map<string, string>();
   private readonly gspListeners = new Set<(message: GspV02Message) => void>();
   private workerResourceControl: WorkerHostResourceControl = "none";
+  private workerHostIsolation: HostIsolationStatus = "disabled";
   private workerResourceScope: string | undefined;
   private workerScopeCleanupConfirmed = true;
   private workerManagerEnvironment: Record<string, string> | undefined;
@@ -207,6 +232,7 @@ export class WorkerSupervisor {
     ) {
       throw new TypeError("Worker host resource mode must be auto, required, or disabled.");
     }
+    this.hostIsolation = normalizeHostIsolationMode(options.hostIsolation);
     this.generation = generation;
     this.workerEntryForTests = options.workerEntryForTests;
     this.bootTimeoutMs = options.bootTimeoutMsForTests ?? BOOT_TIMEOUT_MS;
@@ -216,6 +242,18 @@ export class WorkerSupervisor {
     this.imageDirectory = options.imageDirectory;
     this.expectedManifestSha256 = options.expectedManifestSha256;
     this.hostResourceLimits = options.hostResourceLimits ?? "auto";
+  }
+
+  get hostIsolationMode(): HostIsolationMode {
+    return this.hostIsolation;
+  }
+
+  get hostIsolationStatus(): HostIsolationStatus {
+    return this.workerHostIsolation;
+  }
+
+  get hostIsolationScope(): string | undefined {
+    return this.workerResourceScope;
   }
 
   get pid(): number | undefined {
@@ -457,7 +495,7 @@ export class WorkerSupervisor {
       ? resolve(packageRoot, "test", "fixtures", this.workerEntryForTests)
       : resolve(moduleDirectory, "worker.js");
 
-    const workerEnvironment = {
+    const workerEnvironment: Record<string, string> = {
       PATH: "/usr/bin:/bin",
       LANG: "C",
       TZ: "UTC",
@@ -472,6 +510,15 @@ export class WorkerSupervisor {
 
     if (this.hostResourceLimits !== "disabled") {
       if (process.platform !== "linux") {
+        const resolution = resolveHostIsolation({
+          platform: process.platform,
+          resourceMode: this.hostResourceLimits,
+          mode: this.hostIsolation,
+          systemdAvailable: false,
+          isolationAvailable: false,
+        });
+        if (resolution.error) throw new WorkerSupervisorError(resolution.error);
+        this.workerHostIsolation = resolution.status;
         if (this.hostResourceLimits === "required") {
           throw new WorkerSupervisorError(
             "Required Linux systemd cgroup resource controls are unavailable on this platform.",
@@ -488,21 +535,60 @@ export class WorkerSupervisor {
         const envPath = systemEnvPath();
         const systemctl = systemctlPath();
         const managerEnvironment = systemdManagerEnvironment(process.env);
-        const available =
+        const resourceControlsAvailable =
           systemdPath !== undefined &&
           envPath !== undefined &&
           systemctl !== undefined &&
           (await getSystemdResourceControlAvailability(systemdPath, systemctl, managerEnvironment));
+        const isolationAvailable = resourceControlsAvailable
+          ? await getHostIsolationAvailability(managerEnvironment)
+          : false;
+        const resolution = resolveHostIsolation({
+          platform: process.platform,
+          resourceMode: this.hostResourceLimits,
+          mode: this.hostIsolation,
+          systemdAvailable: resourceControlsAvailable,
+          isolationAvailable,
+        });
+        if (resolution.error) throw new WorkerSupervisorError(resolution.error);
+        this.workerHostIsolation = resolution.status;
 
-        if (available && systemdPath && envPath && systemctl) {
+        if (resourceControlsAvailable && systemdPath && envPath && systemctl) {
+          let workerNodePath = process.execPath;
+          let workerArgs: string[] = [];
+          if (resolution.enabled) {
+            const unshare = unsharePath();
+            const bash = workerShellPath();
+            if (!unshare || !bash) {
+              throw new WorkerSupervisorError(
+                "Required host isolation is unavailable because unshare or bash is missing.",
+              );
+            }
+            const repositoryRoot = resolve(packageRoot, "../..");
+            const sandbox = buildWorkerSandboxInvocation({
+              unsharePath: unshare,
+              bashPath: bash,
+              nodePath: process.execPath,
+              packageRoot,
+              repositoryRoot,
+              imageDirectory: resolve(
+                this.imageDirectory ?? resolve(repositoryRoot, ".build/unkernel-image/distro"),
+              ),
+              homeDirectory: homedir(),
+            });
+            workerNodePath = sandbox.execPath;
+            workerArgs = sandbox.execArgv;
+            workerEnvironment.TMPDIR = "/tmp/bocal-worker";
+          }
           const unitName = `bocal-unkernel-worker-${randomUUID()}.scope`;
           const invocation = buildSystemdWorkerInvocation({
             unitName,
             systemdRunPath: systemdPath,
-            nodePath: process.execPath,
+            nodePath: workerNodePath,
             envPath,
             managerEnvironment,
             workerEnvironment,
+            workerArgs,
           });
           executable = invocation.execPath;
           execArgv = invocation.execArgv;
@@ -522,6 +608,16 @@ export class WorkerSupervisor {
           fallbackWarningWritten = true;
         }
       }
+    } else {
+      const resolution = resolveHostIsolation({
+        platform: process.platform,
+        resourceMode: "disabled",
+        mode: this.hostIsolation,
+        systemdAvailable: false,
+        isolationAvailable: false,
+      });
+      if (resolution.error) throw new WorkerSupervisorError(resolution.error);
+      this.workerHostIsolation = resolution.status;
     }
 
     if (signal?.aborted) throw abortError();

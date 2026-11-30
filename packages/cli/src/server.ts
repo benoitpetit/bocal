@@ -10,7 +10,12 @@ import {
   startDaemon,
   stopDaemon,
 } from "@bocal/mcp";
-import { UnkernelRuntimeAdapter } from "@bocal/runtime-unkernel";
+import type { HostIsolation } from "@bocal/protocol";
+import {
+  describeHostIsolation,
+  systemdManagerEnvironment,
+  UnkernelRuntimeAdapter,
+} from "@bocal/runtime-unkernel";
 import type { OperatorConfig } from "./config.js";
 import { verifyImage } from "./images.js";
 import { IMAGE_ID, PINNED_IMAGE_MANIFEST_SHA256 } from "./trusted-manifest.js";
@@ -35,19 +40,29 @@ export function stopOperatorDaemon(dataDirectory: string) {
   return stopDaemon(operatorDaemonOptions(dataDirectory));
 }
 
+export function describeOperatorHostIsolation(config: OperatorConfig): Promise<HostIsolation> {
+  return describeHostIsolation(config.host_isolation, {
+    resourceMode: "auto",
+    managerEnvironment: systemdManagerEnvironment(process.env),
+  });
+}
+
 export function createOperatorServices(options: {
   config: OperatorConfig;
   dataDirectory: string;
   logLevel?: BocalLogLevel;
+  hostIsolation?: HostIsolation;
 }) {
   const adapter = new UnkernelRuntimeAdapter({
     imageDirectory: join(options.dataDirectory, "images", "bocal-unkernel-aarch64-v1"),
     expectedManifestSha256: PINNED_IMAGE_MANIFEST_SHA256,
+    hostIsolation: options.config.host_isolation,
   });
   const descriptor = adapter.describe();
   const services = createBocalServices({
     adapter,
     ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),
+    ...(options.hostIsolation ? { hostIsolation: options.hostIsolation } : {}),
     policy: {
       defaultRuntime: options.config.default_runtime,
       defaultImage: options.config.allowed_images[0] ?? IMAGE_ID,
@@ -90,7 +105,8 @@ export async function runOperatorServer(options: {
     imageId: options.config.allowed_images[0] ?? "",
     dataDirectory: options.dataDirectory,
   });
-  const services = createOperatorServices(options);
+  const hostIsolation = await describeOperatorHostIsolation(options.config);
+  const services = createOperatorServices({ ...options, hostIsolation });
   try {
     await serveBocalStdio({ services });
   } finally {

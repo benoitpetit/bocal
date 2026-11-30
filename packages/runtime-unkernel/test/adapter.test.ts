@@ -52,6 +52,17 @@ describe("Unkernel runtime adapter contract", () => {
     });
   });
 
+  it("propagates the required host isolation mode to the worker supervisor", async () => {
+    const adapter = new UnkernelRuntimeAdapter({
+      hostResourceLimits: "disabled",
+      hostIsolation: "required",
+    });
+    const instance = await adapter.create(options(adapter), new AbortController().signal);
+
+    expect(instance.hostIsolationMode).toBe("required");
+    await expect(instance.ready(new AbortController().signal)).rejects.toThrow(/cgroup/i);
+  });
+
   it("rejects an aborted create and invalid image-directory configuration", async () => {
     expect(() => new UnkernelRuntimeAdapter({ imageDirectory: "relative/path" })).toThrow(
       /absolute/i,

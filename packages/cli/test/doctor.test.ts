@@ -15,6 +15,24 @@ afterEach(async () => {
 });
 
 describe("doctor", () => {
+  it("reports the effective host isolation mode", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-"));
+    scratchDirectories.push(directory);
+
+    const report = await inspectDoctor({
+      dataDirectory: directory,
+      hostIsolationReport: {
+        mode: "required",
+        status: "active",
+        detail: "Hardened systemd worker scope is active.",
+      },
+    });
+    expect(report.checks.find((check) => check.name === "host_isolation")).toMatchObject({
+      status: "ok",
+      detail: "Hardened systemd worker scope is active.",
+    });
+  });
+
   it("reports missing image prerequisites and never downloads or builds implicitly", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-"));
     scratchDirectories.push(directory);

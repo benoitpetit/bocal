@@ -149,6 +149,39 @@
           "type": "null"
         }
       ]
+    },
+    "host_isolation": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "best-effort",
+            "required",
+            "disabled"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "disabled",
+            "best-effort",
+            "active",
+            "unavailable"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 1024,
+          "x-bocal-max-utf8-bytes": 1024
+        }
+      },
+      "required": [
+        "mode",
+        "status",
+        "detail"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

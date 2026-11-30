@@ -56,8 +56,11 @@ operations.
 ## Security
 
 Bocal is experimental and single-user. It is not designed as a boundary for
-hostile workloads or multi-tenant use. Read the [security policy](SECURITY.md)
-before using it with untrusted work.
+hostile workloads or multi-tenant use. On Linux, operators can set
+`host_isolation` to `"required"` to fail closed when the hardened worker
+namespaces and cgroup controls are unavailable. `bocal doctor` and
+`sandbox_capabilities` report the effective mode. Read the
+[security policy](SECURITY.md) before using it with untrusted work.
 
 ## Build from source
 

@@ -47,6 +47,7 @@ const OperatorConfigSchema = z
     default_runtime: z.literal("unkernel").default("unkernel"),
     allowed_images: z.array(z.literal(IMAGE_ID)).min(1).max(1).default([IMAGE_ID]),
     network: z.literal("none").default("none"),
+    host_isolation: z.enum(["best-effort", "required", "disabled"]).default("best-effort"),
     max_sandboxes: z.number().int().min(1).max(2).default(1),
     memory_mib_max: z.number().int().min(1).max(256).default(256),
     ttl_ms_max: z.number().int().min(1).max(3_600_000).default(900_000),

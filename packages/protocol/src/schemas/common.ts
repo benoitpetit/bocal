@@ -61,6 +61,13 @@ export const IsolationSchema = z.enum([
   "wasm",
 ]);
 
+export const HostIsolationSchema = z.strictObject({
+  mode: z.enum(["best-effort", "required", "disabled"]),
+  status: z.enum(["disabled", "best-effort", "active", "unavailable"]),
+  detail: utf8String(1024),
+});
+export type HostIsolation = z.infer<typeof HostIsolationSchema>;
+
 export const UuidSchema = z.uuid();
 export const Sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 export const Rfc3339UtcSchema = z.iso.datetime();

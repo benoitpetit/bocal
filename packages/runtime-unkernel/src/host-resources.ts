@@ -1,12 +1,22 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants } from "node:fs";
+import { homedir } from "node:os";
+import {
+  buildWorkerSandboxInvocation,
+  type HostIsolationMode,
+  type HostIsolationReport,
+  resolveHostIsolation,
+} from "./host-isolation.js";
 
 export const WORKER_HOST_LIMITS = {
   memoryMax: "1024M",
   memorySwapMax: "0",
   cpuQuota: "100%",
   tasksMax: "128",
+  noFile: "64",
+  nProc: "128",
+  core: "0",
 } as const;
 
 export const WORKER_IPC_FD = 3;
@@ -18,6 +28,7 @@ export interface SystemdWorkerInvocationInput {
   envPath: string;
   managerEnvironment: Record<string, string>;
   workerEnvironment: Record<string, string>;
+  workerArgs?: string[];
 }
 
 export interface SystemdWorkerInvocation {
@@ -81,6 +92,7 @@ export function buildSystemdWorkerInvocation(
       ...workerEnvironment,
       `NODE_CHANNEL_FD=${WORKER_IPC_FD}`,
       input.nodePath,
+      ...(input.workerArgs ?? []),
     ]),
     env: Object.fromEntries(
       managerEnvironment.map((entry) => {
@@ -122,6 +134,14 @@ export function systemEnvPath(): string | undefined {
 
 export function systemctlPath(): string | undefined {
   return executablePath(["/usr/bin/systemctl", "/bin/systemctl"]);
+}
+
+export function unsharePath(): string | undefined {
+  return executablePath(["/usr/bin/unshare", "/bin/unshare"]);
+}
+
+export function workerShellPath(): string | undefined {
+  return executablePath(["/bin/bash", "/usr/bin/bash"]);
 }
 
 export function buildSystemdScopeStopArgs(unitName: string): string[] {
@@ -259,4 +279,80 @@ export async function probeSystemdResourceControls(
   }
 
   return await stopSystemdScope(systemctl, unitName, managerEnvironment);
+}
+
+export async function probeWorkerSandbox(
+  managerEnvironment: Record<string, string>,
+): Promise<boolean> {
+  const unshare = unsharePath();
+  const bash = workerShellPath();
+  const truePath = executablePath(["/usr/bin/true", "/bin/true"]);
+  if (!unshare || !bash || !truePath) return false;
+
+  const repositoryRoot = process.cwd();
+  const invocation = buildWorkerSandboxInvocation({
+    unsharePath: unshare,
+    bashPath: bash,
+    nodePath: truePath,
+    packageRoot: repositoryRoot,
+    repositoryRoot,
+    imageDirectory: "/tmp",
+    homeDirectory: homedir(),
+  });
+  const result = await runCommand(
+    invocation.execPath,
+    [...invocation.execArgv, "probe"],
+    managerEnvironment,
+    10_000,
+  );
+  return result.error === undefined && result.status === 0;
+}
+
+export interface DescribeHostIsolationInput {
+  platform?: NodeJS.Platform;
+  systemdRunPath?: string;
+  systemctlPath?: string;
+  managerEnvironment: Record<string, string>;
+  resourceMode?: "auto" | "required" | "disabled";
+  resourceControlsAvailable?: boolean;
+  isolationAvailable?: boolean;
+}
+
+export async function describeHostIsolation(
+  mode: HostIsolationMode,
+  input: DescribeHostIsolationInput,
+): Promise<HostIsolationReport> {
+  const resourceMode = input.resourceMode ?? "auto";
+  const platform = input.platform ?? process.platform;
+  const systemdRun = input.systemdRunPath ?? systemdRunPath();
+  const systemctl = input.systemctlPath ?? systemctlPath();
+  const resourceControlsAvailable =
+    input.resourceControlsAvailable ??
+    (systemdRun !== undefined &&
+      systemctl !== undefined &&
+      systemEnvPath() !== undefined &&
+      (await probeSystemdResourceControls(systemdRun, systemctl, input.managerEnvironment)));
+  const isolationAvailable =
+    input.isolationAvailable ??
+    (resourceControlsAvailable && systemdRun !== undefined && systemctl !== undefined
+      ? await probeWorkerSandbox(input.managerEnvironment)
+      : false);
+
+  const resolution = resolveHostIsolation({
+    platform,
+    resourceMode,
+    mode,
+    systemdAvailable: resourceControlsAvailable,
+    isolationAvailable,
+  });
+  const detail =
+    resolution.status === "active"
+      ? "Hardened systemd worker scope is active."
+      : (resolution.error ??
+        (resolution.status === "best-effort"
+          ? "Hardened host isolation is unavailable; cgroup limits remain active."
+          : resolution.status === "disabled"
+            ? "Host isolation is disabled because cgroup resource controls are disabled."
+            : "Hardened host isolation is unavailable on this host."));
+  return { mode, status: resolution.status, detail };
 }

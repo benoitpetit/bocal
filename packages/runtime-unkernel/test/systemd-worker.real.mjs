@@ -64,7 +64,10 @@ if (process.platform !== "linux" || process.arch !== "x64") {
     if (!available) {
       process.stdout.write("NOT_RUN C13 host quotas: the user systemd manager rejected the bounded scope probe.\n");
     } else {
-      const adapter = new UnkernelRuntimeAdapter({ hostResourceLimits: "required" });
+      const adapter = new UnkernelRuntimeAdapter({
+        hostResourceLimits: "required",
+        hostIsolation: "disabled",
+      });
       const instance = await adapter.create(
         {
           sandbox_id: randomUUID(),
@@ -118,6 +121,7 @@ if (process.platform !== "linux" || process.arch !== "x64") {
         descendantSupervisor = new WorkerSupervisor(81, {
           workerEntryForTests: "systemd-descendant-worker.mjs",
           hostResourceLimits: "required",
+          hostIsolation: "disabled",
         });
         await descendantSupervisor.start(96);
         assert.equal(descendantSupervisor.hostResourceControl, "systemd-cgroup");

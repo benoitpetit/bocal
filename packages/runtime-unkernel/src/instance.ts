@@ -290,6 +290,24 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     return this.supervisor.pid;
   }
 
+  /** Host-isolation diagnostics for local gate tests and doctor reporting. */
+  get hostIsolationMode() {
+    return this.supervisor.hostIsolationMode;
+  }
+
+  /** Effective host-isolation status after the worker scope probe. */
+  get hostIsolationStatus() {
+    return this.supervisor.hostIsolationStatus;
+  }
+
+  get hostIsolationScope() {
+    return this.supervisor.hostIsolationScope;
+  }
+
+  get workerStderr(): string {
+    return this.supervisor.stderrTail;
+  }
+
   /** Resolves only after Node reports the worker process close event. */
   waitForWorkerExit(): Promise<WorkerExit> {
     return this.supervisor.exit;

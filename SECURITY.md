@@ -9,12 +9,14 @@ runtime in a child Node.js process. Security tests demonstrate behavior for
 the tested image and host; they do not prove that hostile guest code cannot
 escape the runtime.
 
-The guest has no network stack and receives no host filesystem mount. The
-worker still runs as the Bocal server's host user, with that user's filesystem
-and network permissions. There is no separate host UID, filesystem or network
-namespace, or seccomp filter. An escape from the worker can use permissions
-available to the server account. Use a low-privilege host account for
-untrusted workloads.
+The guest has no network stack and receives no host filesystem mount. On Linux,
+the worker can additionally be launched inside a hardened scope: a dedicated
+`unshare` bootstrap creates user, mount, PID, network, UTS and IPC namespaces,
+hides the operator's home directory, exposes only the read-only checkout and
+pinned image, mounts a private tmpfs for worker temporaries, and applies file
+descriptor, process and core-dump rlimits. No seccomp filter is installed and
+there is no separate host UID: an escape can still use permissions available to
+the server account. Use a low-privilege host account for untrusted workloads.
 
 Linux per-worker systemd resource limits are applied only when a real manager
 probe succeeds. The active profile is `MemoryMax=1024M`, `MemorySwapMax=0`,
@@ -23,6 +25,21 @@ those host quotas if the manager is unavailable. A separate local systemd
 test observed those controls. The MCP benchmark process did not receive them;
 its report marks host quotas unavailable. These cgroups are resource controls,
 not a host security boundary.
+
+## Host isolation modes
+
+The operator config field `host_isolation` accepts:
+
+- `"best-effort"` (default): use the hardened worker scope when the host probe
+  accepts it; otherwise continue with cgroup limits only.
+- `"required"`: fail closed before starting a worker if Linux namespaces,
+  systemd cgroup controls or the probe are unavailable.
+- `"disabled"`: keep the legacy worker launch with cgroup limits only.
+
+`bocal doctor` reports the effective mode and `sandbox_capabilities` returns
+it as `host_isolation`. The real-guest check is
+`pnpm test:host-isolation:real`; it reports `NOT_RUN` when the host cannot
+provide the hardened scope.
 
 ## Supported versions
 
@@ -45,7 +62,8 @@ details in a public issue.
 - Bocal is not hardened for multi-tenant or hostile-code workloads.
 - Resource quotas are host-dependent. They are reported as active only after
   systemd confirms the worker scope; other host platforms are untested.
-- The worker has no separate host identity, namespaces or syscall filter.
+- The worker has no separate host identity or syscall filter; Linux namespaces
+  are best-effort and still not a certified boundary.
 - Guest egress denial, bounded workspace behavior, cancellation and cleanup
   have real-guest tests, but tests cannot rule out runtime escapes.
 - The first image release must include its corresponding-source archive,

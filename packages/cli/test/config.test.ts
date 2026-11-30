@@ -64,6 +64,17 @@ describe("operator configuration", () => {
     });
   });
 
+  it("accepts and defaults the operator host isolation mode", () => {
+    expect(defaultOperatorConfig().host_isolation).toBe("best-effort");
+    expect(parseOperatorConfig({ ...operatorConfig, host_isolation: "required" })).toMatchObject({
+      host_isolation: "required",
+    });
+    expect(parseOperatorConfig({ ...operatorConfig, host_isolation: "disabled" })).toMatchObject({
+      host_isolation: "disabled",
+    });
+    expect(() => parseOperatorConfig({ ...operatorConfig, host_isolation: "strict" })).toThrow();
+  });
+
   it("defaults to the bounded Unkernel profile and rejects v86 or unknown fields", () => {
     expect(parseOperatorConfig(operatorConfig)).toMatchObject({
       default_runtime: "unkernel",

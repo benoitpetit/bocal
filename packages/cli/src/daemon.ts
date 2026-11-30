@@ -4,7 +4,7 @@ import {
   platformDefaultDataDirectory,
   resolveDataDirectory,
 } from "./config.js";
-import { createOperatorServices } from "./server.js";
+import { createOperatorServices, describeOperatorHostIsolation } from "./server.js";
 
 const dataDirectoryEnv = process.env.BOCAL_DAEMON_DATA_DIRECTORY;
 if (!dataDirectoryEnv) {
@@ -20,5 +20,11 @@ const dataDirectory = resolveDataDirectory({
   cliDataDirectory: dataDirectoryEnv,
   defaultDirectory: platformDefaultDataDirectory(),
 });
-const services = createOperatorServices({ config, dataDirectory, logLevel: "info" });
+const hostIsolation = await describeOperatorHostIsolation(config);
+const services = createOperatorServices({
+  config,
+  dataDirectory,
+  logLevel: "info",
+  hostIsolation,
+});
 await runDaemon({ dataDirectory, backend: createServiceBackend(services) });

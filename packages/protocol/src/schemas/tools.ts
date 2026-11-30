@@ -5,6 +5,7 @@ import {
   ErrorInfoSchema,
   ExecResultSchema,
   guestPathSchema,
+  HostIsolationSchema,
   JobStateSchema,
   RuntimeDescriptorSchema,
   SandboxSchema,
@@ -39,6 +40,7 @@ export const ToolSchemas = {
       spec_version: z.literal("0.1.0"),
       runtimes: z.array(RuntimeDescriptorSchema).max(32),
       default_runtime: RuntimeIdSchema.nullable(),
+      host_isolation: HostIsolationSchema.optional(),
     }),
   },
   sandbox_create: {

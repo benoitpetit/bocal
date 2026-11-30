@@ -12,6 +12,7 @@ import {
   UNKERNEL_IMAGE_ID,
   UNKERNEL_RUNTIME_VERSION,
 } from "./assets.js";
+import { type HostIsolationMode, normalizeHostIsolationMode } from "./host-isolation.js";
 import { UnkernelRuntimeInstance } from "./instance.js";
 import { WorkerSupervisor } from "./supervisor.js";
 
@@ -49,11 +50,14 @@ export interface UnkernelRuntimeAdapterOptions {
   sigtermWaitMsForTests?: number;
   sigkillWaitMsForTests?: number;
   hostResourceLimits?: "auto" | "required" | "disabled";
+  /** Requires the hardened systemd worker scope when set to required. */
+  hostIsolation?: HostIsolationMode;
 }
 
 export class UnkernelRuntimeAdapter implements RuntimeAdapter {
   private readonly imageDirectory: string;
   private readonly expectedManifestSha256: string;
+  private readonly hostIsolation: HostIsolationMode;
 
   constructor(private readonly options: UnkernelRuntimeAdapterOptions = {}) {
     const imageDirectory = options.imageDirectory ?? DEFAULT_IMAGE_DIRECTORY;
@@ -66,6 +70,7 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
     }
     this.imageDirectory = imageDirectory;
     this.expectedManifestSha256 = manifestDigest;
+    this.hostIsolation = normalizeHostIsolationMode(options.hostIsolation);
   }
 
   describe(): RuntimeDescriptor {
@@ -138,6 +143,7 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
       ...(this.options.hostResourceLimits
         ? { hostResourceLimits: this.options.hostResourceLimits }
         : {}),
+      hostIsolation: this.hostIsolation,
       ...(this.options.bootTimeoutMsForTests
         ? { bootTimeoutMsForTests: this.options.bootTimeoutMsForTests }
         : {}),

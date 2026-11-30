@@ -13,7 +13,16 @@ afterEach(async () => {
   await Promise.all(servicesForCleanup.splice(0).map((services) => services.shutdown()));
 });
 
-async function connectTools(options: { defaultPolicy?: boolean } = {}) {
+async function connectTools(
+  options: {
+    defaultPolicy?: boolean;
+    hostIsolation?: {
+      mode: "best-effort" | "required" | "disabled";
+      status: "disabled" | "best-effort" | "active" | "unavailable";
+      detail: string;
+    };
+  } = {},
+) {
   const executedCommands: string[] = [];
   const runtime = new MockRuntimeAdapter({
     exec: async (input) => {
@@ -50,6 +59,7 @@ async function connectTools(options: { defaultPolicy?: boolean } = {}) {
           },
         }
       : {}),
+    ...(options.hostIsolation ? { hostIsolation: options.hostIsolation } : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -137,6 +147,25 @@ describe("Bocal MCP tools", () => {
       max_exec_ms: 12_000,
       max_output_bytes: 70_000,
       max_file_bytes: 2_000_000,
+    });
+  });
+
+  it("advertises the effective host isolation mode in capabilities", async () => {
+    const { client } = await connectTools({
+      hostIsolation: {
+        mode: "required",
+        status: "active",
+        detail: "Hardened systemd worker scope is active.",
+      },
+    });
+    const capabilities = structured<{
+      host_isolation?: { mode: string; status: string; detail: string };
+    }>(await client.callTool({ name: "sandbox_capabilities", arguments: {} }));
+
+    expect(capabilities.host_isolation).toEqual({
+      mode: "required",
+      status: "active",
+      detail: "Hardened systemd worker scope is active.",
     });
   });
 

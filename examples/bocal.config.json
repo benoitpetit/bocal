@@ -3,6 +3,7 @@
   "default_runtime": "unkernel",
   "allowed_images": ["bocal-unkernel-aarch64-v1"],
   "network": "none",
+  "host_isolation": "best-effort",
   "max_sandboxes": 1,
   "memory_mib_max": 256,
   "ttl_ms_max": 900000,

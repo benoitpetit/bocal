@@ -13,7 +13,7 @@ import {
   StructuredLogger,
   SystemClock,
 } from "@bocal/core";
-import type { RuntimeDescriptor, ToolOutput } from "@bocal/protocol";
+import type { HostIsolation, RuntimeDescriptor, ToolOutput } from "@bocal/protocol";
 import { RuntimeDescriptorSchema, UuidSchema, validateOutput } from "@bocal/protocol";
 import { SandboxListService } from "./list-cursors.js";
 
@@ -25,6 +25,7 @@ export interface BocalServicesOptions {
   clock?: Clock;
   ownerIdFactory?: () => string;
   logLevel?: BocalLogLevel;
+  hostIsolation?: HostIsolation;
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
   shutdownTimeoutMs?: number;
@@ -161,6 +162,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
         effectiveRuntimes.length > 0 && policyConfig.defaultRuntime === descriptor.id
           ? policyConfig.defaultRuntime
           : null,
+      ...(options.hostIsolation ? { host_isolation: options.hostIsolation } : {}),
     });
 
   const sweepIntervalMs = options.sweepIntervalMs ?? 1000;

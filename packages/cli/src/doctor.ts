@@ -1,10 +1,11 @@
 import { constants } from "node:fs";
 import { freemem } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
+import type { HostIsolation } from "@bocal/protocol";
 import { UnkernelRuntimeAdapter } from "@bocal/runtime-unkernel";
 import type { OperatorConfig } from "./config.js";
 import { listImages } from "./images.js";
-import { createOperatorServices } from "./server.js";
+import { createOperatorServices, describeOperatorHostIsolation } from "./server.js";
 
 export type DoctorStatus =
   | "ok"
@@ -66,14 +67,32 @@ function runtimeChecks(config: OperatorConfig) {
   ] satisfies DoctorCheck[];
 }
 
+function hostIsolationCheck(report: HostIsolation): DoctorCheck {
+  const status: DoctorStatus =
+    report.status === "active"
+      ? "ok"
+      : report.status === "best-effort"
+        ? "warning"
+        : report.status === "unavailable" && report.mode === "required"
+          ? "failed"
+          : "warning";
+  return {
+    name: "host_isolation",
+    status,
+    detail: report.detail,
+  };
+}
+
 async function checkGuestBoot(options: {
   config: OperatorConfig;
   dataDirectory: string;
+  hostIsolation: HostIsolation;
 }): Promise<DoctorCheck> {
   const services = createOperatorServices({
     config: options.config,
     dataDirectory: options.dataDirectory,
     logLevel: "silent",
+    hostIsolation: options.hostIsolation,
   });
   let sandboxId: string | undefined;
   let bootStatus: DoctorCheck = {
@@ -126,9 +145,15 @@ async function checkGuestBoot(options: {
   return bootStatus;
 }
 
-export async function inspectDoctor(options: { config?: OperatorConfig; dataDirectory: string }) {
+export async function inspectDoctor(options: {
+  config?: OperatorConfig;
+  dataDirectory: string;
+  hostIsolationReport?: HostIsolation;
+}) {
   const config = options.config ?? (await import("./config.js")).defaultOperatorConfig();
-  const runtime = runtimeChecks(config);
+  const hostIsolation =
+    options.hostIsolationReport ?? (await describeOperatorHostIsolation(config));
+  const runtime = [...runtimeChecks(config), hostIsolationCheck(hostIsolation)];
   const [image] = await listImages({ dataDirectory: options.dataDirectory });
   const imageCheck: DoctorCheck = {
     name: "image",
@@ -142,7 +167,7 @@ export async function inspectDoctor(options: { config?: OperatorConfig; dataDire
   };
   const guestBoot =
     image?.status === "verified"
-      ? await checkGuestBoot({ config, dataDirectory: options.dataDirectory })
+      ? await checkGuestBoot({ config, dataDirectory: options.dataDirectory, hostIsolation })
       : {
           name: "guest_boot",
           status: "not_run" as const,
