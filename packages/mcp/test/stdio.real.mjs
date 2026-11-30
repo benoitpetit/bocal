@@ -55,7 +55,7 @@ for (const protocol of [
       await client.connect(transport);
       assert.equal(client.getProtocolEra(), protocol.era);
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 11);
+      assert.equal(tools.length, 16);
 
       const capabilities = await client.callTool({
         name: "sandbox_capabilities",
