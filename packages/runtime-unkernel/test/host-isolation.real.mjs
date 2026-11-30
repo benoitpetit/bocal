@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import {
   describeHostIsolation,
+  parseSubidFile,
   probeWorkerSandbox,
   systemdManagerEnvironment,
   systemdRunPath,
   systemctlPath,
   UnkernelRuntimeAdapter,
+  WorkerSupervisor,
 } from "../dist/index.js";
 
 if (process.platform !== "linux" || process.arch !== "x64") {
@@ -72,8 +76,39 @@ if (process.platform !== "linux" || process.arch !== "x64") {
         assert.match(properties, /^MemoryMax=1073741824$/m);
         assert.match(properties, /^CPUQuotaPerSecUSec=1s$/m);
         assert.match(properties, /^TasksMax=128$/m);
+
+        const identitySupervisor = new WorkerSupervisor(97, {
+          workerEntryForTests: "identity-worker.mjs",
+          hostIsolation: "required",
+        });
+        try {
+          await identitySupervisor.start(96);
+          const deadline = Date.now() + 5_000;
+          let marker;
+          while (Date.now() < deadline) {
+            marker = identitySupervisor.stderrTail
+              .split("\n")
+              .find((line) => line.startsWith("BOCAL_WORKER_UID:"));
+            if (marker) break;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          assert.ok(marker, `worker did not report its UID: ${identitySupervisor.stderrTail}`);
+          const workerUid = Number(marker.slice("BOCAL_WORKER_UID:".length));
+          const subuids = parseSubidFile(
+            readFileSync("/etc/subuid", "utf8"),
+            userInfo().username,
+          );
+          assert.ok(subuids, "no subordinate UID range for the operator");
+          // Inside the namespace the worker is UID 1; the uid_map maps that
+          // to the operator's first subordinate UID on the host.
+          assert.equal(workerUid, 1);
+          assert.notEqual(subuids.start, process.getuid());
+        } finally {
+          await identitySupervisor.destroy();
+        }
+
         process.stdout.write(
-          "HOST_ISOLATION_ACTIVE scope=confirmed namespaces=unshared rlimits=applied guest=ready\n",
+          "HOST_ISOLATION_ACTIVE scope=confirmed namespaces=unshared rlimits=applied distinct_uid=confirmed guest=ready\n",
         );
       } finally {
         await instance.destroy();

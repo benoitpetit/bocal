@@ -33,6 +33,35 @@ describe("allowlisted structured logging", () => {
     expect(JSON.stringify(entries)).not.toContain("secret-");
   });
 
+  it("records bounded host isolation and resource limit events", () => {
+    const entries: unknown[] = [];
+    const logger = new StructuredLogger({
+      clock: new ManualClock(),
+      sink: (entry) => entries.push(entry),
+    });
+    logger.log("host.isolation", { mode: "required", status: "active" });
+    logger.log("worker.resource_limit", {
+      reason: "cgroup-limit",
+      scope: "bocal-unkernel-worker-1.scope",
+      command: "secret",
+    });
+
+    expect(entries).toEqual([
+      {
+        timestamp: "2026-11-27T10:00:00.000Z",
+        event: "host.isolation",
+        mode: "required",
+        status: "active",
+      },
+      {
+        timestamp: "2026-11-27T10:00:00.000Z",
+        event: "worker.resource_limit",
+        reason: "cgroup-limit",
+        scope: "bocal-unkernel-worker-1.scope",
+      },
+    ]);
+  });
+
   it("rejects unknown event names and ignores unsupported fields", () => {
     const entries: unknown[] = [];
     const logger = new StructuredLogger({

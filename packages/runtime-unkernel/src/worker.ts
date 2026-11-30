@@ -361,7 +361,11 @@ async function handleBoot(request: Extract<IpcRequest, { op: "boot" }>): Promise
   try {
     const imageDirectory = process.env.BOCAL_IMAGE_DIRECTORY ?? DEFAULT_IMAGE_DIRECTORY;
     const expectedDigest = process.env.BOCAL_EXPECTED_IMAGE_MANIFEST_SHA256;
-    const image = await loadVerifiedImage(imageDirectory, expectedDigest);
+    const image = await loadVerifiedImage(
+      imageDirectory,
+      expectedDigest,
+      process.env.BOCAL_TRUSTED_MANIFEST_PATH,
+    );
     if (!process.connected) throw new Error("Worker boot was cancelled.");
     const imagePath = await materializeVerifiedImage(image.rootfsBytes);
     const vm = await withDeadline(

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildWorkerSandboxInvocation,
   normalizeHostIsolationMode,
+  parseSubidFile,
   resolveHostIsolation,
+  resourceLimitExitReason,
 } from "../src/host-isolation.js";
 import {
   buildSystemdScopeArgs,
@@ -45,10 +47,17 @@ describe("worker host isolation", () => {
       bashPath: "/bin/bash",
       setprivPath: "/usr/bin/setpriv",
       seccompFilterPath: "/tmp/bocal-seccomp-test.bpf",
+      workerIdentity: {
+        hostUid: 1000,
+        hostGid: 1000,
+        workerUid: 100000,
+        workerGid: 100000,
+      },
       nodePath: "/usr/bin/node",
       packageRoot: "/home/ben/workspace/bocal/packages/runtime-unkernel",
       repositoryRoot: "/home/ben/workspace/bocal",
       imageDirectory: "/home/ben/workspace/bocal/.build/unkernel-image/distro",
+      trustedManifestPath: "/home/ben/workspace/bocal/images/unkernel-aarch64-v1/manifest.json",
       homeDirectory: "/home/ben",
     });
 
@@ -56,7 +65,6 @@ describe("worker host isolation", () => {
     expect(invocation.execArgv).toEqual(
       expect.arrayContaining([
         "--user",
-        "--map-root-user",
         "--mount",
         "--pid",
         "--fork",
@@ -71,7 +79,39 @@ describe("worker host isolation", () => {
     expect(script).toContain("ulimit -c 0");
     expect(script).toContain("--no-new-privs");
     expect(script).toContain("--seccomp-filter '/tmp/bocal-seccomp-test.bpf'");
+    expect(invocation.execArgv).toEqual(
+      expect.arrayContaining([
+        "--map-users",
+        "0:1000:1",
+        "--map-users",
+        "1:100000:1",
+        "--map-groups",
+        "0:1000:1",
+        "--map-groups",
+        "1:100000:1",
+      ]),
+    );
+    expect(script).toContain("--reuid 1 --regid 1 --clear-groups");
+    expect(script).toContain("chown -R 1:1 /tmp/bocal-image");
+    expect(script).toContain("/tmp/bocal-trusted/manifest.json");
     expect(invocation.execArgv.at(-1)).toBe("/usr/bin/node");
+  });
+
+  it("recognizes a SIGKILL under cgroup control as a likely resource limit", () => {
+    expect(resourceLimitExitReason({ code: null, signal: "SIGKILL" }, "systemd-cgroup")).toBe(
+      "cgroup-limit",
+    );
+    expect(resourceLimitExitReason({ code: null, signal: "SIGTERM" }, "systemd-cgroup")).toBe(
+      undefined,
+    );
+    expect(resourceLimitExitReason({ code: null, signal: "SIGKILL" }, "none")).toBe(undefined);
+  });
+
+  it("parses the first subordinate UID/GID range for the current operator", () => {
+    const content = "# comment\nalice:100000:65536\nbob:200000:65536\n";
+    expect(parseSubidFile(content, "bob")).toEqual({ start: 200000, count: 65536 });
+    expect(parseSubidFile(content, "carol")).toBeUndefined();
+    expect(parseSubidFile("alice:not-a-number:65536\n", "alice")).toBeUndefined();
   });
 
   it("accepts only the two host isolation modes", () => {

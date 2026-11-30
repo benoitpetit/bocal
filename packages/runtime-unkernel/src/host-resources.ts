@@ -1,12 +1,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { accessSync, constants, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import {
   buildWorkerSandboxInvocation,
   type HostIsolationMode,
   type HostIsolationReport,
+  readWorkerIdentity,
   resolveHostIsolation,
 } from "./host-isolation.js";
 import { buildSeccompFilter } from "./seccomp.js";
@@ -294,9 +295,15 @@ export async function probeWorkerSandbox(
   const bash = workerShellPath();
   const setpriv = setprivPath();
   const truePath = executablePath(["/usr/bin/true", "/bin/true"]);
-  if (!unshare || !bash || !setpriv || !truePath || process.arch !== "x64") return false;
+  const identity = readWorkerIdentity(userInfo().username);
+  if (!unshare || !bash || !setpriv || !truePath || !identity || process.arch !== "x64") {
+    return false;
+  }
 
   const filterPath = join(tmpdir(), `bocal-seccomp-probe-${randomUUID()}.bpf`);
+  const imageDirectory = join(tmpdir(), `bocal-image-probe-${randomUUID()}`);
+  mkdirSync(imageDirectory, { recursive: true, mode: 0o700 });
+  writeFileSync(join(imageDirectory, "probe"), "ok", { mode: 0o600 });
   writeFileSync(filterPath, buildSeccompFilter("x64"), { mode: 0o600 });
   try {
     const repositoryRoot = process.cwd();
@@ -305,10 +312,12 @@ export async function probeWorkerSandbox(
       bashPath: bash,
       setprivPath: setpriv,
       seccompFilterPath: filterPath,
+      workerIdentity: identity,
       nodePath: truePath,
       packageRoot: repositoryRoot,
       repositoryRoot,
-      imageDirectory: "/tmp",
+      imageDirectory,
+      trustedManifestPath: join(repositoryRoot, "images/unkernel-aarch64-v1/manifest.json"),
       homeDirectory: homedir(),
     });
     const result = await runCommand(
@@ -320,6 +329,7 @@ export async function probeWorkerSandbox(
     return result.error === undefined && result.status === 0;
   } finally {
     rmSync(filterPath, { force: true });
+    rmSync(imageDirectory, { recursive: true, force: true });
   }
 }
 

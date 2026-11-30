@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export type HostIsolationMode = "best-effort" | "required" | "disabled";
@@ -12,15 +13,71 @@ export interface HostIsolationReport {
 
 const HOST_ISOLATION_MODES = new Set<string>(["best-effort", "required", "disabled"]);
 
+export interface SubidRange {
+  start: number;
+  count: number;
+}
+
+export function parseSubidFile(content: string, username: string): SubidRange | undefined {
+  for (const line of content.split("\n")) {
+    const [name, rawStart, rawCount] = line.split(":");
+    if (name !== username || rawStart === undefined || rawCount === undefined) continue;
+    const start = Number(rawStart);
+    const count = Number(rawCount);
+    if (
+      !Number.isSafeInteger(start) ||
+      start < 1 ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      start + count > 4_294_967_295
+    ) {
+      return undefined;
+    }
+    return { start, count };
+  }
+  return undefined;
+}
+
+export function readSubidRange(path: string, username: string): SubidRange | undefined {
+  try {
+    return parseSubidFile(readFileSync(path, "utf8"), username);
+  } catch {
+    return undefined;
+  }
+}
+
+export interface WorkerIdentity {
+  hostUid: number;
+  hostGid: number;
+  workerUid: number;
+  workerGid: number;
+}
+
+export function readWorkerIdentity(
+  username: string,
+  subuidPath = "/etc/subuid",
+  subgidPath = "/etc/subgid",
+): WorkerIdentity | undefined {
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  if (uid === undefined || gid === undefined || uid === 0 || gid === 0) return undefined;
+  const subuids = readSubidRange(subuidPath, username);
+  const subgids = readSubidRange(subgidPath, username);
+  if (!subuids || !subgids) return undefined;
+  return { hostUid: uid, hostGid: gid, workerUid: subuids.start, workerGid: subgids.start };
+}
+
 export interface WorkerSandboxInvocationInput {
   unsharePath: string;
   bashPath: string;
   setprivPath: string;
   seccompFilterPath: string;
+  workerIdentity: WorkerIdentity;
   nodePath: string;
   packageRoot: string;
   repositoryRoot: string;
   imageDirectory: string;
+  trustedManifestPath: string;
   homeDirectory?: string;
 }
 
@@ -61,6 +118,7 @@ export function buildWorkerSandboxInvocation(
     "mount -t proc proc /proc",
     "mkdir -p /tmp/bocal-worker",
     "mount -t tmpfs tmpfs /tmp/bocal-worker",
+    "chmod 1777 /tmp/bocal-worker",
     "ulimit -n 64",
     "ulimit -u 128",
     "ulimit -c 0",
@@ -68,14 +126,20 @@ export function buildWorkerSandboxInvocation(
     ...mountReadOnly("/lib", "/lib"),
     ...mountReadOnly("/lib64", "/lib64"),
     ...mountReadOnly("/etc", "/etc"),
-    "mkdir -p /tmp/bocal-repo /tmp/bocal-image /tmp/bocal-node",
+    "mkdir -p /tmp/bocal-repo /tmp/bocal-image /tmp/bocal-node /tmp/bocal-trusted",
     ...mountReadOnly(input.repositoryRoot, "/tmp/bocal-repo"),
     ...mountReadOnly(nodeDirectory, "/tmp/bocal-node"),
   ];
 
-  if (homeDirectory && input.imageDirectory.startsWith(`${homeDirectory}/`)) {
-    lines.push(...mountReadOnly(input.imageDirectory, "/tmp/bocal-image"));
-  }
+  lines.push("mkdir -p /tmp/bocal-image");
+  lines.push("mount -t tmpfs tmpfs /tmp/bocal-image");
+  lines.push(`/usr/bin/cp -a ${shellQuote(input.imageDirectory)}/. /tmp/bocal-image/`);
+  lines.push("chown -R 1:1 /tmp/bocal-image");
+  lines.push("mount -t tmpfs tmpfs /tmp/bocal-trusted");
+  lines.push(
+    `/usr/bin/cp -a ${shellQuote(input.trustedManifestPath)} /tmp/bocal-trusted/manifest.json`,
+  );
+  lines.push("chown -R 1:1 /tmp/bocal-trusted");
   if (homeDirectory && input.repositoryRoot.startsWith(`${homeDirectory}/`)) {
     lines.push(`mount -t tmpfs tmpfs ${shellQuote(homeDirectory)}`);
     lines.push(`mkdir -p ${shellQuote(input.repositoryRoot)}`);
@@ -87,24 +151,22 @@ export function buildWorkerSandboxInvocation(
     lines.push(`mount --bind /tmp/bocal-node ${shellQuote(nodeDirectory)}`);
     lines.push(`mount -o remount,bind,ro ${shellQuote(nodeDirectory)}`);
   }
-  if (
-    homeDirectory &&
-    input.imageDirectory.startsWith(`${homeDirectory}/`) &&
-    !input.imageDirectory.startsWith(`${input.repositoryRoot}/`)
-  ) {
-    lines.push(`mkdir -p ${shellQuote(input.imageDirectory)}`);
-    lines.push(`mount --bind /tmp/bocal-image ${shellQuote(input.imageDirectory)}`);
-    lines.push(`mount -o remount,bind,ro ${shellQuote(input.imageDirectory)}`);
-  }
   lines.push(
-    `${shellQuote(input.setprivPath)} --no-new-privs --seccomp-filter ${shellQuote(input.seccompFilterPath)} -- "$1" "$2"`,
+    `${shellQuote(input.setprivPath)} --no-new-privs --reuid 1 --regid 1 --clear-groups --seccomp-filter ${shellQuote(input.seccompFilterPath)} -- "$1" "$2"`,
   );
 
   return {
     execPath: input.unsharePath,
     execArgv: [
       "--user",
-      "--map-root-user",
+      "--map-users",
+      `0:${input.workerIdentity.hostUid}:1`,
+      "--map-users",
+      `1:${input.workerIdentity.workerUid}:1`,
+      "--map-groups",
+      `0:${input.workerIdentity.hostGid}:1`,
+      "--map-groups",
+      `1:${input.workerIdentity.workerGid}:1`,
       "--mount",
       "--pid",
       "--fork",
@@ -122,6 +184,16 @@ export function buildWorkerSandboxInvocation(
       input.nodePath,
     ],
   };
+}
+
+export type WorkerExitLike = { code: number | null; signal: string | null };
+
+export function resourceLimitExitReason(
+  exit: WorkerExitLike,
+  control: "none" | "systemd-cgroup",
+): "cgroup-limit" | undefined {
+  if (control === "systemd-cgroup" && exit.signal === "SIGKILL") return "cgroup-limit";
+  return undefined;
 }
 
 export function normalizeHostIsolationMode(value: unknown): HostIsolationMode {

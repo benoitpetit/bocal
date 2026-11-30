@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { type ChildProcess, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type GspV02Message, GspV02RequestSchema } from "@bocal/protocol";
@@ -11,7 +11,9 @@ import {
   type HostIsolationMode,
   type HostIsolationStatus,
   normalizeHostIsolationMode,
+  readWorkerIdentity,
   resolveHostIsolation,
+  resourceLimitExitReason,
 } from "./host-isolation.js";
 import {
   buildSystemdWorkerInvocation,
@@ -58,6 +60,7 @@ const WORKER_TEST_FIXTURES = new Set([
   "stuck-worker.mjs",
   "systemd-descendant-worker.mjs",
   "terminal-worker.mjs",
+  "identity-worker.mjs",
 ]);
 const HOST_RESOURCE_MODES = new Set(["auto", "required", "disabled"]);
 
@@ -564,7 +567,8 @@ export class WorkerSupervisor {
             const unshare = unsharePath();
             const bash = workerShellPath();
             const setpriv = setprivPath();
-            if (!unshare || !bash || !setpriv || process.arch !== "x64") {
+            const identity = readWorkerIdentity(userInfo().username);
+            if (!unshare || !bash || !setpriv || !identity || process.arch !== "x64") {
               throw new WorkerSupervisorError(
                 "Required host isolation is unavailable on this host.",
               );
@@ -578,17 +582,24 @@ export class WorkerSupervisor {
               bashPath: bash,
               setprivPath: setpriv,
               seccompFilterPath: filterPath,
+              workerIdentity: identity,
               nodePath: process.execPath,
               packageRoot,
               repositoryRoot,
               imageDirectory: resolve(
                 this.imageDirectory ?? resolve(repositoryRoot, ".build/unkernel-image/distro"),
               ),
+              trustedManifestPath: resolve(
+                repositoryRoot,
+                "images/unkernel-aarch64-v1/manifest.json",
+              ),
               homeDirectory: homedir(),
             });
             workerNodePath = sandbox.execPath;
             workerArgs = sandbox.execArgv;
             workerEnvironment.TMPDIR = "/tmp/bocal-worker";
+            workerEnvironment.BOCAL_IMAGE_DIRECTORY = "/tmp/bocal-image";
+            workerEnvironment.BOCAL_TRUSTED_MANIFEST_PATH = "/tmp/bocal-trusted/manifest.json";
           }
           const unitName = `bocal-unkernel-worker-${randomUUID()}.scope`;
           const invocation = buildSystemdWorkerInvocation({
@@ -885,6 +896,17 @@ export class WorkerSupervisor {
     this.closeHandling = true;
     if (!this.destroyRequested && !this.firstFailure) {
       this.firstFailure = `Worker exited unexpectedly (code=${exit.code}, signal=${exit.signal}).`;
+      const reason = resourceLimitExitReason(exit, this.workerResourceControl);
+      if (reason) {
+        process.stderr.write(
+          `${JSON.stringify({
+            timestamp: new Date().toISOString(),
+            event: "worker.resource_limit",
+            reason,
+            scope: this.workerResourceScope ?? null,
+          })}\n`,
+        );
+      }
     }
     const closeError = new WorkerSupervisorError(
       this.firstFailure ?? "Worker process closed before responding.",
