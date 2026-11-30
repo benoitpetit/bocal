@@ -1,134 +1,197 @@
-# Capacités et outils MCP
+# Capabilities and MCP tools
 
-Cette page décrit ce que Bocal peut faire, ce que le serveur MCP expose et ce que l'opérateur autorise. Pour la syntaxe de la CLI, voir [cli.md](cli.md).
+This page describes what Bocal can do, what the MCP server exposes and what the
+operator authorizes. For CLI syntax, see [cli.md](cli.md).
 
-## Profils de capacités
+## Capability profiles
 
-| Profil | État | Contenu |
+| Profile | State | Content |
 | --- | --- | --- |
-| **Core Shell 0.1** | cible d'implémentation courante | Environnement Linux identifiable, cycle de vie, commandes non interactives, annulation bornée, fichiers, état, limites et absence de réseau invité. La conformité formelle au profil n'est pas revendiquée. |
-| **Snapshots 0.1** | implémenté, workspace seul | Sauvegarde et restauration cohérentes de `/workspace`, sans état VM ni mémoire noyau. |
-| **Interactive 0.1** | extension locale implémentée | PTY opérateur sur le runtime épinglé, sur un canal distinct du RPC. Le PTY contrôlé par un agent dépend de `allow_agent_terminal`, désactivé par défaut. |
-| **Browser Worker 0.1** | expérimental | Package `@bocal/browser-worker` : noyau Unkernel WebAssembly dans un Web Worker avec framing GSP côté navigateur. |
-| **Network 0.1** | implémenté, proxy hôte | Egress HTTPS optionnel via un proxy hôte avec liste blanche, protections DNS/IP contre le SSRF, redirections interdites et réponses bornées. L'invité reste sans réseau. |
-| **WASI execution** | futur | Profil séparé, sans prétendre fournir un noyau Linux complet. |
+| **Core Shell 0.1** | current implementation target | Identifiable Linux environment, lifecycle, non-interactive commands, bounded cancellation, files, state, limits and verified absence of guest network. Formal conformance to the profile is not claimed. |
+| **Snapshots 0.1** | implemented, workspace only | Consistent save and restore of `/workspace` only, without VM state or kernel memory. |
+| **Interactive 0.1** | local extension implemented | Operator PTY on the pinned runtime, on a channel separate from RPC. An agent-controlled PTY depends on `allow_agent_terminal`, disabled by default. |
+| **Browser Worker 0.1** | experimental | Package `@bocal/browser-worker`: Unkernel WebAssembly kernel in a Web Worker with GSP framing on the browser side. |
+| **Network 0.1** | implemented, host proxy | Optional egress HTTPS through a host proxy with an allowlist, DNS/IP protections against SSRF, forbidden redirects and bounded responses. The guest remains networkless. |
+| **WASI execution** | future | Separate profile, without pretending to provide a full Linux kernel. |
 
-Un agent ne peut demander que les capacités autorisées par l'opérateur. Il n'existe aucun outil pour modifier cette politique.
+An agent can only request capabilities authorized by the operator. There is no
+tool to modify that policy.
 
-## Runtime et image
+## Runtime and image
 
-Le runtime de référence est `unkernel`. L'image épinglée est `bocal-unkernel-aarch64-v1` (Alpine Linux AArch64). Le manifeste, l'image rootfs et la racine de confiance de la CLI sont comparés par SHA-256 avant chaque démarrage. Aucune image arbitraire ni URL fournie par un agent n'est acceptée.
+The reference runtime is `unkernel`. The pinned image is
+`bocal-unkernel-aarch64-v1` (Alpine Linux AArch64). The manifest, the rootfs
+image and the CLI trust root are compared by SHA-256 before every boot. No
+arbitrary image or URL provided by an agent is accepted.
 
-Le serveur ne contient aucun modèle et ne lance pas de boucle agentique. Chaque sandbox s'exécute dans un processus worker Node distinct, isolé par IPC strict mais pas par identité hôte.
+The server contains no model and runs no agent loop. Each sandbox runs in a
+separate Node worker process, isolated by strict IPC but not by host identity.
 
-## Outils MCP
+## MCP tools
 
-Le contrat est versionné `0.2.0`. Les 23 outils sont annoncés par `tools/list` avec leurs `inputSchema` et `outputSchema`. Un succès renvoie un objet dans `structuredContent` et une version JSON compacte dans `content`. Les annotations (`readOnlyHint`, `destructiveHint`, etc.) sont indicatives et ne remplacent pas une autorisation.
+The contract is versioned `0.2.0`. The 23 tools are announced by `tools/list`
+with their `inputSchema` and `outputSchema`. A success returns an object in
+`structuredContent` and a compact JSON version in `content`. Annotations
+(`readOnlyHint`, `destructiveHint`, etc.) are indicative and do not replace
+authorization.
 
-Tous les identifiants sont des UUID générés par le serveur. Les paramètres sont requis sauf ceux marqués « optionnel ». `request_id` est un UUID optionnel d'idempotence pour les opérations mutantes : même clé et même entrée donnent le même résultat logique, même clé avec une entrée différente donne `CONFLICT`. Les clés sont conservées 60 minutes maximum.
+All identifiers are server-generated UUIDs. Parameters are required unless
+marked optional. `request_id` is an optional idempotence UUID for mutating
+operations: the same key with the same input gives the same logical result; the
+same key with a different input returns `CONFLICT`. Keys are kept for at most
+60 minutes.
 
-### Cycle de vie et information
+### Lifecycle and information
 
-| Outil | Entrée | Résultat |
+| Tool | Input | Result |
 | --- | --- | --- |
-| `sandbox_capabilities` | `{}` | `{spec_version, runtimes, default_runtime, host_isolation?}` : runtimes, images, capacités, limites et isolation effectifs. |
-| `sandbox_create` | `runtime?`, `image?`, `memory_mib?`, `ttl_ms?`, `request_id?` | `{sandbox}` en état `creating`. Démarrage asynchrone. Défauts : `unkernel`, image épinglée, 128 MiB, 900000 ms. |
-| `sandbox_list` | `cursor?`, `limit?` (1–50, défaut 20) | `{sandboxes, next_cursor}`. |
+| `sandbox_capabilities` | `{}` | `{spec_version, runtimes, default_runtime, host_isolation?}`: effective runtimes, images, capabilities, limits and isolation. |
+| `sandbox_create` | `runtime?`, `image?`, `memory_mib?`, `ttl_ms?`, `request_id?` | `{sandbox}` in state `creating`. Asynchronous boot. Defaults: `unkernel`, pinned image, 128 MiB, 900000 ms. |
+| `sandbox_list` | `cursor?`, `limit?` (1-50, default 20) | `{sandboxes, next_cursor}`. |
 | `sandbox_status` | `sandbox_id` | `{sandbox, active_job_id, last_error}`. |
-| `sandbox_destroy` | `sandbox_id`, `request_id?` | `{sandbox_id, state}` avec `stopping` ou `destroyed`. Annule le job actif ; répétable. |
+| `sandbox_destroy` | `sandbox_id`, `request_id?` | `{sandbox_id, state}` with `stopping` or `destroyed`. Cancels the active job; repeatable. |
 
-Les états d'un sandbox sont `creating`, `ready`, `stopping`, `destroyed` et `failed`. `ready` exige le handshake GSP/0.2 et une identité invité correspondant au manifeste vérifié.
+Sandbox states are `creating`, `ready`, `stopping`, `destroyed` and `failed`.
+`ready` requires the GSP/0.2 handshake and a guest identity matching the
+verified manifest.
 
-### Commandes et jobs
+### Commands and jobs
 
-| Outil | Entrée | Résultat |
+| Tool | Input | Result |
 | --- | --- | --- |
-| `sandbox_exec` | `sandbox_id`, `command`, `cwd?`, `env?`, `timeout_ms?`, `request_id?` | `{job_id, state}` avec `queued` ou `running`. |
-| `sandbox_job_status` | `sandbox_id`, `job_id` | `{job_id, state, result, error}`. Polling recommandé : 0,5 à 2 s. |
-| `sandbox_job_cancel` | `sandbox_id`, `job_id`, `request_id?` | `{job_id, state, cancel_requested}`. Idempotent et borné. |
+| `sandbox_exec` | `sandbox_id`, `command`, `cwd?`, `env?`, `timeout_ms?`, `request_id?` | `{job_id, state}` with `queued` or `running`. |
+| `sandbox_job_status` | `sandbox_id`, `job_id` | `{job_id, state, result, error}`. Recommended polling: 0.5 to 2 s. |
+| `sandbox_job_cancel` | `sandbox_id`, `job_id`, `request_id?` | `{job_id, state, cancel_requested}`. Idempotent and bounded. |
 
-`command` est exécutée avec `/bin/sh -c` **dans l'invité uniquement**, sans interpolation par le shell hôte, avec stdin fermé et sans TTY. Elle est limitée à 16 KiB UTF-8. `cwd` vaut `/workspace` par défaut et doit rester sous cette racine. `env` accepte au plus 32 variables, avec des noms `[A-Za-z_][A-Za-z0-9_]{0,63}` et un total de 16 KiB ; il n'hérite pas des secrets du serveur. Un `timeout_ms` supérieur à `limits.max_exec_ms` est refusé avec `QUOTA_EXCEEDED`, jamais réduit.
+`command` is executed with `/bin/sh -c` **in the guest only**, without
+interpolation by the host shell, with stdin closed and no TTY. It is limited to
+16 KiB UTF-8. `cwd` defaults to `/workspace` and must stay under that root.
+`env` accepts at most 32 variables, with names `[A-Za-z_][A-Za-z0-9_]{0,63}`
+and a total of 16 KiB; it does not inherit server secrets. A `timeout_ms`
+above `limits.max_exec_ms` is refused with `QUOTA_EXCEEDED`, never reduced.
 
-Le résultat d'un job contient `exit_code`, `signal`, `duration_ms`, `stdout_b64`, `stderr_b64`, `stdout_bytes`, `stderr_bytes`, les indicateurs de troncature et le mode de terminaison. stdout et stderr sont drainés simultanément ; seuls les premiers octets sont conservés, le reste est compté. L'encodage est le base64 canonique RFC 4648 avec padding.
+A job result contains `exit_code`, `signal`, `duration_ms`, `stdout_b64`,
+`stderr_b64`, `stdout_bytes`, `stderr_bytes`, truncation flags and the
+termination mode. stdout and stderr are drained simultaneously; only the first
+bytes are kept, the rest are counted. Encoding is canonical base64 RFC 4648
+with padding.
 
-Les états d'un job sont `queued`, `running`, `succeeded`, `failed`, `cancelled` et `timed_out`. Un seul job actif par sandbox : une nouvelle demande reçoit `BUSY` plutôt qu'une file illimitée. Les écritures de fichiers et les opérations fichier mutantes sont refusées pendant un job actif.
+Job states are `queued`, `running`, `succeeded`, `failed`, `cancelled` and
+`timed_out`. One active job per sandbox: a new request receives `BUSY` instead
+of an unlimited queue. File writes and mutating file operations are refused
+while a job is active.
 
-### Fichiers
+### Files
 
-| Outil | Entrée | Résultat |
+| Tool | Input | Result |
 | --- | --- | --- |
-| `sandbox_file_read` | `sandbox_id`, `path` | `{path, data_b64, size_bytes, sha256}`. Fichier régulier entier. |
-| `sandbox_file_write` | `sandbox_id`, `path`, `data_b64`, `overwrite?`, `request_id?` | `{path, size_bytes, sha256}`. Création atomique ; `overwrite` vaut `false` par défaut. |
-| `sandbox_file_list` | `sandbox_id`, `path?`, `cursor?`, `limit?` (1–100, défaut 20) | `{entries, next_cursor}` avec `name`, `type` (`file`, `dir`, `other`) et `size_bytes`. |
-| `sandbox_file_mkdir` | `sandbox_id`, `path` | `{exit_code}`. Équivalent de `mkdir -p` dans l'invité. |
-| `sandbox_file_delete` | `sandbox_id`, `path`, `recursive?` | `{exit_code}`. Équivalent de `rm -f` ou `rm -rf`. |
-| `sandbox_file_rename` | `sandbox_id`, `path`, `new_path` | `{exit_code}`. Équivalent de `mv`. |
-| `sandbox_file_append` | `sandbox_id`, `path`, `data_b64` | `{exit_code}`. Ajout d'octets décodés à un fichier. |
+| `sandbox_file_read` | `sandbox_id`, `path` | `{path, data_b64, size_bytes, sha256}`. Whole regular file. |
+| `sandbox_file_write` | `sandbox_id`, `path`, `data_b64`, `overwrite?`, `request_id?` | `{path, size_bytes, sha256}`. Atomic creation; `overwrite` defaults to `false`. |
+| `sandbox_file_list` | `sandbox_id`, `path?`, `cursor?`, `limit?` (1-100, default 20) | `{entries, next_cursor}` with `name`, `type` (`file`, `dir`, `other`) and `size_bytes`. |
+| `sandbox_file_mkdir` | `sandbox_id`, `path` | `{exit_code}`. Equivalent of `mkdir -p` in the guest. |
+| `sandbox_file_delete` | `sandbox_id`, `path`, `recursive?` | `{exit_code}`. Equivalent of `rm -f` or `rm -rf`. |
+| `sandbox_file_rename` | `sandbox_id`, `path`, `new_path` | `{exit_code}`. Equivalent of `mv`. |
+| `sandbox_file_append` | `sandbox_id`, `path`, `data_b64` | `{exit_code}`. Appends decoded bytes to a file. |
 
-Les chemins font au plus 1024 octets UTF-8, sont absolus et canoniques, et sont confinés à `/workspace`. Les composants vides, `..`, les caractères NUL et les chemins Windows sont refusés. Les liens symboliques sont refusés ; les hardlinks sont interdits pour l'écriture et la lecture externe. Les devices, sockets et FIFO ne sont pas suivis. La pagination est triée par octets UTF-8, avec un curseur opaque lié au principal, au sandbox, au chemin et à la génération ; une modification du répertoire renvoie `CONFLICT`.
+Paths are at most 1024 UTF-8 bytes, absolute and canonical, confined to
+`/workspace`. Empty components, `..`, NUL characters and Windows paths are
+refused. Symlinks are refused; hardlinks are forbidden for writes and external
+reads. Devices, sockets and FIFOs are not followed. Pagination is sorted by
+UTF-8 bytes, with an opaque cursor tied to the principal, the sandbox, the path
+and the generation; modifying the directory returns `CONFLICT`.
 
-### Terminal interactif
+### Interactive terminal
 
-| Outil | Entrée | Résultat |
+| Tool | Input | Result |
 | --- | --- | --- |
-| `sandbox_terminal_open` | `sandbox_id`, `shell?` (`bash`, `sh`, `ash`) | `{terminal_id, shell, cols, rows}`. Nécessite `allow_agent_terminal: true`. |
-| `sandbox_terminal_write` | `terminal_id`, `data_b64` (≤ 4 KiB) | `{}`. |
-| `sandbox_terminal_read` | `terminal_id` | `{data_b64, ended}` avec un événement `exit`, `signal`, `closed` ou `lost`. |
-| `sandbox_terminal_resize` | `terminal_id`, `cols`, `rows` (1–1000) | `{}`. |
-| `sandbox_terminal_close` | `terminal_id` | `{}`. Libère le lease. |
+| `sandbox_terminal_open` | `sandbox_id`, `shell?` (`bash`, `sh`, `ash`) | `{terminal_id, shell, cols, rows}`. Requires `allow_agent_terminal: true`. |
+| `sandbox_terminal_write` | `terminal_id`, `data_b64` (<= 4 KiB) | `{}`. |
+| `sandbox_terminal_read` | `terminal_id` | `{data_b64, ended}` with an `exit`, `signal`, `closed` or `lost` event. |
+| `sandbox_terminal_resize` | `terminal_id`, `cols`, `rows` (1-1000) | `{}`. |
+| `sandbox_terminal_close` | `terminal_id` | `{}`. Releases the lease. |
 
-L'accès PTY par un agent est une option opérateur, désactivée par défaut. Le shell opérateur local de la CLI reste disponible indépendamment de cette option. Les données de console sont des données non fiables.
+Agent PTY access is an operator option, disabled by default. The local
+operator shell of the CLI remains available independently of this option.
+Console data is untrusted data.
 
-### Snapshots et réseau
+### Snapshots and network
 
-| Outil | Entrée | Résultat |
+| Tool | Input | Result |
 | --- | --- | --- |
 | `sandbox_snapshot_create` | `sandbox_id` | `{snapshot_id, file_count, total_bytes, sha256}`. |
 | `sandbox_snapshot_restore` | `snapshot_id`, `sandbox_id` | `{file_count, total_bytes}`. |
-| `sandbox_network_request` | `sandbox_id`, `url`, `method?` (`GET`, `HEAD`), `timeout_ms?` (≤ 30000) | `{status, content_type, body_b64}` (≤ 1 MiB). |
+| `sandbox_network_request` | `sandbox_id`, `url`, `method?` (`GET`, `HEAD`), `timeout_ms?` (<= 30000) | `{status, content_type, body_b64}` (<= 1 MiB). |
 
-Les snapshots ne couvrent que `/workspace` : ni état VM, ni mémoire noyau, ni portabilité entre moteurs, versions ou images. `allow_snapshots` est désactivé par défaut ; les outils renvoient `UNSUPPORTED_CAPABILITY` tant que l'opérateur ne l'active pas, et la capacité `snapshot` n'apparaît alors pas dans `sandbox_capabilities`.
+Snapshots cover only `/workspace`: no VM state, no kernel memory, no portability
+across engines, versions or images. `allow_snapshots` is disabled by default;
+the tools return `UNSUPPORTED_CAPABILITY` until the operator enables it, and the
+`snapshot` capability does not appear in `sandbox_capabilities`.
 
-Le réseau de l'invité reste désactivé. `sandbox_network_request` est un proxy **hôte** : seules les origines HTTPS de `network_allowlist` sont acceptées, sans identifiants, sans redirections, et après vérification DNS/IP bloquant les adresses privées, loopback, link-local et multicast. Cette capacité nécessite `network: "allowlist"`.
+The guest network remains disabled. `sandbox_network_request` is a **host**
+proxy: only HTTPS origins from `network_allowlist` are accepted, without
+credentials, without redirects, after DNS/IP checks that reject private,
+loopback, link-local and multicast addresses. This capability requires
+`network: "allowlist"`.
 
-## Limites
+## Limits
 
-Les valeurs effectives sont renvoyées par `sandbox_capabilities` et par le sandbox. Une demande qui dépasse la politique est refusée avec `QUOTA_EXCEEDED`.
+Effective values are returned by `sandbox_capabilities` and by the sandbox. A
+request exceeding policy is refused with `QUOTA_EXCEEDED`.
 
-| Limite | Défaut | Plafond |
+| Limit | Default | Cap |
 | --- | --- | --- |
-| Sandbox simultanés | 1 | 2 |
-| Jobs simultanés | 1 | 2 |
-| RAM invitée | 128 MiB (cible) | 256 MiB |
-| TTL d'un sandbox | 15 min | 60 min |
-| Démarrage d'un invité | 90 s | 180 s |
-| Commande | 10 s | 60 s |
-| stdout / stderr | 64 KiB chacun | 256 KiB chacun |
-| Fichier transféré | 1 MiB | 4 MiB |
+| Concurrent sandboxes | 1 | 2 |
+| Concurrent jobs | 1 | 2 |
+| Guest RAM | 128 MiB (target) | 256 MiB |
+| Sandbox TTL | 15 min | 60 min |
+| Guest boot | 90 s | 180 s |
+| Command | 10 s | 60 s |
+| stdout / stderr | 64 KiB each | 256 KiB each |
+| Transferred file | 1 MiB | 4 MiB |
 | Workspace | 32 MiB | 64 MiB |
-| Processus invités | 32 | 64 |
-| Jobs conservés | 64 par sandbox | 128 par sandbox |
-| Requête MCP locale | 2 MiB | 8 MiB |
+| Guest processes | 32 | 64 |
+| Retained jobs | 64 per sandbox | 128 per sandbox |
+| Local MCP request | 2 MiB | 8 MiB |
 
-Ces valeurs sont des cibles de configuration, pas des benchmarks. Une capacité dont la limite ne peut pas être garantie est refusée ou explicitement marquée non conforme au profil.
+These are configuration targets, not benchmarks. A capability whose limit cannot
+be guaranteed is refused or explicitly marked non-conforming to its profile.
 
-## Sécurité et isolation
+## Security and isolation
 
-Bocal est expérimental et mono-utilisateur. Il n'est pas conçu comme une frontière pour des charges hostiles, ni pour un usage multi-locataire.
+Bocal is experimental and single-user. It is not designed as a boundary for
+hostile workloads or multi-tenant use.
 
-- `host_isolation` peut valoir `best-effort` (défaut), `required` ou `disabled`. Avec `required`, le démarrage échoue si les namespaces durcis et les contrôles cgroups sont indisponibles.
-- `bocal doctor` et `sandbox_capabilities` rapportent le mode effectif, sans certifier une sécurité absolue.
-- Le contrôle d'accès obligatoire (AppArmor ou SELinux) est rapporté à titre indicatif par `doctor`.
-- Les répertoires privés sont en `0700` et les fichiers en `0600`. Il n'y a pas de télémétrie par défaut.
-- Les journaux structurés sur `stderr` contiennent des IDs, durées, codes d'erreur, actions et compteurs ; pas de commandes, de contenus de fichiers ni d'environnement par défaut.
-- Le transport HTTP local écoute uniquement sur `127.0.0.1`, exige un token bearer et valide `Host` et `Origin`. Il n'est pas exposé sur Internet dans la version courante.
+- `host_isolation` may be `best-effort` (default), `required` or `disabled`.
+  With `required`, startup fails if hardened worker namespaces and cgroup
+  controls are unavailable.
+- `bocal doctor` and `sandbox_capabilities` report the effective mode, without
+  certifying absolute security.
+- Mandatory access control (AppArmor or SELinux) is reported indicatively by
+  `doctor`.
+- Private directories are mode `0700` and files `0600`. There is no telemetry by
+  default.
+- Structured logs on `stderr` contain IDs, durations, error codes, actions and
+  counters; no commands, file contents or environment by default.
+- The local HTTP transport listens only on `127.0.0.1`, requires a bearer
+  token and validates `Host` and `Origin`. It is not exposed on the Internet in
+  the current version.
 
-Voir [SECURITY.md](../SECURITY.md) pour la politique complète.
+See [SECURITY.md](../SECURITY.md) for the full policy.
 
-## Erreurs
+## Errors
 
-Une erreur d'outil utilise `isError: true` avec un objet `{code, message, retryable, details?}`. Les détails sont bornés et ne contiennent ni stack trace ni chemin hôte.
+A tool error uses `isError: true` with an object
+`{code, message, retryable, details?}`. Details are bounded and contain no
+stack trace or host path.
 
-Codes stables : `INVALID_ARGUMENT`, `NOT_FOUND` (y compris ressource d'un autre principal), `PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`, `QUOTA_EXCEEDED`, `NOT_READY`, `BUSY`, `CONFLICT`, `FILE_NOT_FOUND`, `FILE_EXISTS`, `PATH_DENIED`, `OUTPUT_TOO_LARGE`, `TIMEOUT`, `RUNTIME_UNAVAILABLE`, `RUNTIME_LOST`, `INTERNAL`.
+Stable codes: `INVALID_ARGUMENT`, `NOT_FOUND` (including a resource owned by
+another principal), `PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`,
+`QUOTA_EXCEEDED`, `NOT_READY`, `BUSY`, `CONFLICT`, `FILE_NOT_FOUND`,
+`FILE_EXISTS`, `PATH_DENIED`, `OUTPUT_TOO_LARGE`, `TIMEOUT`,
+`RUNTIME_UNAVAILABLE`, `RUNTIME_LOST`, `INTERNAL`.
 
-`NOT_READY` et `BUSY` peuvent être retryables ; les refus de politique ne le sont pas. Une mutation non idempotente à l'issue incertaine ne doit pas être réessayée automatiquement. Pour les erreurs asynchrones de démarrage ou d'exécution, consultez `last_error` du sandbox ou `error` du job. Les IDs ne sont pas des secrets d'accès : les autorisations sont vérifiées à chaque appel.
+`NOT_READY` and `BUSY` may be retryable; policy refusals are not. A
+non-idempotent mutation with an uncertain outcome must not be retried
+automatically. For asynchronous boot or execution errors, consult the
+sandbox's `last_error` or the job's `error`. IDs are not access secrets:
+authorization is checked on every call.

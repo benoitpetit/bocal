@@ -1,38 +1,46 @@
-# Bocal — guide utilisateur
+# Bocal — user guide
 
-Bocal donne à un client MCP des espaces de travail Linux jetables qui s'exécutent localement sur ta machine. Tu peux les piloter avec la CLI `bocal` ou connecter un client MCP au serveur local.
+Bocal gives an MCP client disposable Linux workspaces that run locally on your
+machine. You can drive them with the `bocal` CLI or connect an MCP client to the
+local server.
 
-Le runtime utilise un noyau Unkernel avec un invité Alpine Linux AArch64, exécuté dans un worker Node distinct. La plateforme vérifiée est **Linux x86_64 avec Node.js 24 ou plus récent**. Aucun Docker, KVM, compte cloud ni clé d'API LLM n'est nécessaire.
+The runtime uses an Unkernel kernel with an Alpine Linux AArch64 guest, running
+in a separate Node worker. The verified host platform is **Linux x86_64 with
+Node.js 24 or newer**. No Docker, KVM, cloud account or LLM API key is
+required.
 
-> **Expérimental et mono-utilisateur.** Bocal n'est pas conçu comme une frontière pour des charges hostiles ou un usage multi-locataire. Consulte [SECURITY.md](../SECURITY.md) avant de l'utiliser avec du contenu non fiable.
+> **Experimental and single-user.** Bocal is not designed as a boundary for
+> hostile workloads or multi-tenant use. Read [SECURITY.md](../SECURITY.md)
+> before using it with untrusted content.
 
-## Sommaire
+## Contents
 
-- [Prérequis](#prérequis)
-- [Installer Bocal](#installer-bocal)
-- [Vérifier l'installation](#vérifier-linstallation)
-- [Créer un premier sandbox](#créer-un-premier-sandbox)
-- [Connecter un client MCP](#connecter-un-client-mcp)
-- [Commandes et capacités](#commandes-et-capacités)
+- [Prerequisites](#prerequisites)
+- [Install Bocal](#install-bocal)
+- [Verify the installation](#verify-the-installation)
+- [Create a first sandbox](#create-a-first-sandbox)
+- [Connect an MCP client](#connect-an-mcp-client)
+- [Commands and capabilities](#commands-and-capabilities)
 - [Configuration](#configuration)
-- [Durée de vie et données](#durée-de-vie-et-données)
-- [Pour aller plus loin](#pour-aller-plus-loin)
+- [Lifetime and data](#lifetime-and-data)
+- [Further reading](#further-reading)
 
-## Prérequis
+## Prerequisites
 
-| Besoin | Détail |
+| Requirement | Detail |
 | --- | --- |
-| Système | Linux x86_64 (plateforme vérifiée) |
-| Node.js | 24 ou plus récent |
-| pnpm | 11.29.0, uniquement pour une installation depuis les sources |
-| Droits | ne pas exécuter la CLI en `root` : elle refuse de démarrer |
-| Réseau | aucun service externe nécessaire pour exécuter un sandbox |
+| System | Linux x86_64 (verified platform) |
+| Node.js | 24 or newer |
+| pnpm | 11.29.0, only when building from source |
+| Rights | do not run the CLI as `root`: it refuses to start |
+| Network | no external service needed to run a sandbox |
 
-Les autres architectures hôtes, macOS, Windows et Android ne sont pas prises en charge. L'invitation à ne pas lancer Bocal en root s'applique aussi au daemon et au serveur MCP.
+Other host architectures, macOS, Windows and Android are not supported. The
+refusal to run as root also applies to the daemon and the MCP server.
 
-## Installer Bocal
+## Install Bocal
 
-### Installation publiée
+### Published package (once available)
 
 ```sh
 npm install --global bocal
@@ -40,40 +48,49 @@ bocal image fetch bocal-unkernel-aarch64-v1
 bocal doctor
 ```
 
-> **État de la release :** le paquet npm et l'image ne sont pas encore publiés. Ces commandes décrivent l'installation une fois la release disponible ; la procédure de préparation est dans [release.md](release.md). En attendant, utilise l'installation depuis un checkout ci-dessous.
+> **Release status:** the npm package and the guest image are not published yet.
+> These commands describe the install once the release is available; the
+> publication checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md). Until then,
+> use the checkout install below.
 
-L'image `bocal-unkernel-aarch64-v1` est distribuée séparément via une
-[release GitHub](https://github.com/benoitpetit/bocal/releases/latest). Elle n'est pas téléchargée implicitement : c'est toi qui décides quand la récupérer avec `bocal image fetch <id>`.
+The image `bocal-unkernel-aarch64-v1` is distributed separately through a
+[GitHub release](https://github.com/benoitpetit/bocal/releases/latest). It is
+never downloaded implicitly: you decide when to fetch it with
+`bocal image fetch <id>`.
 
-### Depuis un checkout local
+### From a local checkout
 
 ```sh
 pnpm setup:local
 ```
 
-Cette commande construit ou vérifie l'image épinglée, installe le lien `~/.local/bin/bocal` vers le lanceur du checkout, puis exécute `bocal doctor`. Elle est idempotente et ne modifie ni le `PATH` ni les fichiers de profil shell. Voir [CONTRIBUTING.md](../CONTRIBUTING.md) pour les commandes de développement.
+This builds or verifies the pinned image, installs the `~/.local/bin/bocal` link
+to the checkout launcher idempotently, then runs `bocal doctor`. It does not
+modify `PATH` or shell profile files. See [CONTRIBUTING.md](../CONTRIBUTING.md)
+for development commands.
 
-Le répertoire de données privé est créé en mode `0700`. Par défaut il se trouve sous `$XDG_DATA_HOME/bocal` (ou `~/.local/share/bocal`) sur Linux. Tu peux le déplacer avec `--data-dir <chemin absolu>` ou avec la clé `data_directory` du fichier de configuration.
+The private data directory is created in mode `0700`. By default it is under
+`$XDG_DATA_HOME/bocal` (or `~/.local/share/bocal`) on Linux. You can move it
+with `--data-dir <absolute path>` or with the `data_directory` key of the
+configuration file.
 
-## Vérifier l'installation
+## Verify the installation
 
 ```sh
 bocal doctor
 ```
 
-`doctor` affiche un rapport JSON et retourne un code de sortie `0` uniquement si toutes les vérifications sont `ok` ou `warning`. Il contrôle notamment :
+`doctor` prints a JSON report and returns exit code `0` only if every check is
+`ok` or `warning`. It verifies Node.js, filesystem protections
+(`O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`), network policy, host isolation,
+mandatory access control, the pinned image and the actual boot of a guest with
+the GSP/0.2 handshake. It never downloads or builds an image. A missing or
+invalid image is reported, and the boot test is then marked `not_run`.
 
-- la version de Node.js ;
-- la disponibilité des protections système de fichiers (`O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`) ;
-- le mode réseau et l'isolation de l'hôte (namespaces, cgroups, MAC) ;
-- la présence et l'intégrité de l'image épinglée ;
-- le démarrage réel d'un invité et le handshake GSP/0.2 sur vsock.
+## Create a first sandbox
 
-`doctor` ne télécharge et ne construit jamais d'image. Une image absente ou invalide est signalée, et le test de démarrage est alors marqué `not_run`.
-
-## Créer un premier sandbox
-
-Le daemon local détient les sandbox en mémoire. La CLI et le serveur MCP en sont des clients : déconnecter un client MCP ne détruit pas les sandbox.
+The local daemon owns sandboxes in memory. The CLI and the MCP server are its
+clients: disconnecting an MCP client does not destroy sandboxes.
 
 ```sh
 bocal daemon start
@@ -85,16 +102,21 @@ bocal sandbox shell <sandbox-id>
 bocal sandbox destroy <sandbox-id>
 ```
 
-- `sandbox create` répond rapidement avec un sandbox en état `creating` ; le démarrage est asynchrone.
-- `sandbox exec` lance une commande non interactive dans l'invité. Sans `--wait`, tu reçois un `job_id` à interroger avec `sandbox job <id> status <job-id>`.
-- `sandbox shell` ouvre un PTY interactif. Un seul shell par sandbox à la fois ; pendant la session, les jobs et les écritures de fichiers sont refusés, mais la lecture de fichiers et le statut restent disponibles. Le shell par défaut est `bash` (`--shell bash|sh|ash`).
-- `sandbox destroy` annule le job actif, arrête le worker et libère les ressources.
+- `sandbox create` returns quickly with a sandbox in state `creating`; boot is
+  asynchronous.
+- `sandbox exec` runs a non-interactive command in the guest. Without `--wait`
+  you receive a `job_id` to poll with `sandbox job <id> status <job-id>`.
+- `sandbox shell` opens an interactive PTY. One shell per sandbox at a time;
+  while it is open, jobs and file writes are refused but file reads and status
+  remain available. The default shell is `bash` (`--shell bash|sh|ash`).
+- `sandbox destroy` cancels the active job, stops the worker and releases
+  resources.
 
-La référence complète, avec toutes les options, est dans [cli.md](cli.md).
+The complete reference, with all options, is in [cli.md](cli.md).
 
-## Connecter un client MCP
+## Connect an MCP client
 
-Configure ton client pour lancer Bocal sur stdio :
+Configure your client to launch Bocal over stdio:
 
 ```json
 {
@@ -107,7 +129,7 @@ Configure ton client pour lancer Bocal sur stdio :
 }
 ```
 
-Pour un client qui attend du TOML :
+For a client expecting TOML:
 
 ```toml
 [mcp_servers.bocal]
@@ -115,53 +137,68 @@ command = "bocal"
 args = ["serve", "--stdio"]
 ```
 
-`stdout` est réservé à JSON-RPC ; les journaux vont sur `stderr`. La compatibilité avec un client particulier n'est pas garantie : seuls les tests SDK programmatiques sont documentés.
+`stdout` is reserved for JSON-RPC; logs go to `stderr`. Compatibility with a
+given client is not guaranteed: only programmatic SDK tests are documented.
 
-Un transport HTTP local optionnel existe avec `bocal serve --http --port 3000`. Il exige la variable d'environnement `BOCAL_HTTP_TOKEN` (au moins 16 caractères), un en-tête `Host` en boucle locale, des origines autorisées et des corps JSON en POST. Ne l'expose pas sur Internet.
+An optional local HTTP transport is available with
+`bocal serve --http --port 3000`. It requires the environment variable
+`BOCAL_HTTP_TOKEN` (at least 16 characters), a loopback `Host` header, allowed
+origins and JSON POST bodies. Do not expose it to the Internet.
 
-## Commandes et capacités
+## Commands and capabilities
 
-- [Référence CLI](cli.md) — toutes les commandes, options et exemples.
-- [Capacités et outils MCP](capabilities.md) — profils, outils `sandbox_*`, configuration, limites et sécurité.
+- [CLI reference](cli.md) — all commands, options and examples.
+- [Capabilities and MCP tools](capabilities.md) — profiles, `sandbox_*` tools,
+  configuration, limits and security.
 
-En résumé, les commandes de premier niveau sont `doctor`, `image`, `daemon`, `sandbox`, `serve` et `help`. L'option `--json` rend la sortie compacte pour le traitement par un script.
+In short, top-level commands are `doctor`, `image`, `daemon`, `sandbox`,
+`serve` and `help`. The `--json` flag makes output compact for scripting.
 
 ## Configuration
 
-Un fichier de configuration JSON peut être passé avec `--config <chemin>`. Il est ouvert sans suivre les liens symboliques, limité à 64 KiB et ne peut pas être modifié via MCP. Les réglages les plus utiles :
+A JSON configuration file can be passed with `--config <path>`. It is opened
+without following symlinks, limited to 64 KiB and cannot be modified through
+MCP. The most useful settings:
 
-| Clé | Défaut | Rôle |
+| Key | Default | Role |
 | --- | --- | --- |
-| `default_runtime` | `"unkernel"` | runtime utilisé par défaut |
-| `allowed_images` | `["bocal-unkernel-aarch64-v1"]` | seules images acceptées |
-| `network` | `"none"` | pas de réseau dans l'invité ; `"allowlist"` autorise un proxy HTTPS |
-| `network_allowlist` | `[]` | origines HTTPS autorisées, obligatoires si `network` vaut `allowlist` |
-| `host_isolation` | `"best-effort"` | `"required"` fait échouer le démarrage si le durcissement est indisponible |
-| `max_sandboxes` | `1` | nombre maximum de sandbox (plafond 2) |
-| `max_concurrent_jobs` | `1` | nombre maximum de jobs simultanés (plafond 2) |
-| `memory_mib_max` | `256` | mémoire maximale de l'invité |
-| `ttl_ms_max` | `900000` | durée de vie maximale d'un sandbox (15 min) |
-| `max_exec_ms` | `10000` | durée maximale d'une commande |
-| `max_output_bytes` | `65536` | taille maximale de la sortie capturée |
-| `max_file_bytes` | `1048576` | taille maximale d'un fichier transféré |
-| `allow_agent_terminal` | `false` | active les outils `sandbox_terminal_*` pour les agents |
-| `allow_snapshots` | `false` | active `sandbox_snapshot_create` et `sandbox_snapshot_restore` |
-| `allow_browser_workers` | `false` | autorise le profil expérimental `@bocal/browser-worker` (exécuté côté navigateur) |
+| `default_runtime` | `"unkernel"` | runtime used by default |
+| `allowed_images` | `["bocal-unkernel-aarch64-v1"]` | only accepted images |
+| `network` | `"none"` | no network in the guest; `"allowlist"` enables an HTTPS proxy |
+| `network_allowlist` | `[]` | HTTPS origins allowed, required when `network` is `allowlist` |
+| `host_isolation` | `"best-effort"` | `"required"` fails the start if hardening is unavailable |
+| `max_sandboxes` | `1` | maximum number of sandboxes (cap 2) |
+| `max_concurrent_jobs` | `1` | maximum number of concurrent jobs (cap 2) |
+| `memory_mib_max` | `256` | maximum guest memory |
+| `ttl_ms_max` | `900000` | maximum sandbox lifetime (15 min) |
+| `max_exec_ms` | `10000` | maximum command duration |
+| `max_output_bytes` | `65536` | maximum captured output size |
+| `max_file_bytes` | `1048576` | maximum transferred file size |
+| `allow_agent_terminal` | `false` | enables the `sandbox_terminal_*` tools for agents |
+| `allow_snapshots` | `false` | enables `sandbox_snapshot_create` and `sandbox_snapshot_restore` |
+| `allow_browser_workers` | `false` | authorizes the experimental `@bocal/browser-worker` profile (runs in the browser) |
 
-Il n'existe pas d'outil MCP `set_policy` : la politique est définie par l'opérateur humain, jamais par l'agent. Une demande qui dépasse une limite est refusée avec `QUOTA_EXCEEDED`, jamais réduite silencieusement.
+There is no MCP `set_policy` tool: policy is defined by the human operator,
+never by the agent. A request that exceeds a limit is refused with
+`QUOTA_EXCEEDED`, never silently downgraded.
 
-## Durée de vie et données
+## Lifetime and data
 
-- Les sandbox sont éphémères. Leur état actif vit en mémoire dans le daemon.
-- Le TTL est absolu et ne peut pas être prolongé dans la version courante.
-- Après un redémarrage ou un crash du daemon, les sandbox non détruits sont restaurés comme tombstones `failed`, sans runtime.
-- Pour conserver une donnée, lis le fichier avec `sandbox file read` (ou `sandbox_file_read`) **avant** de détruire le sandbox.
-- Le workspace de l'invité est `/workspace`. Les chemins de l'API sont absolus, canoniques et confinés à cette racine.
+- Sandboxes are ephemeral. Their active state lives in memory in the daemon.
+- The TTL is absolute and cannot be extended in the current version.
+- After a daemon restart or crash, non-destroyed sandboxes are restored as
+  `failed` tombstones, without a runtime.
+- To keep data, read the file with `sandbox file read` (or `sandbox_file_read`)
+  **before** destroying the sandbox.
+- The guest workspace is `/workspace`. API paths are absolute, canonical and
+  confined to that root.
 
-## Pour aller plus loin
+## Further reading
 
-- [Référence CLI](cli.md)
-- [Capacités et outils MCP](capabilities.md)
-- [Politique de sécurité](../SECURITY.md)
-- [Licences tierces](licenses/npm/THIRD-PARTY.md) et [licences de l'image](licenses/unkernel/THIRD-PARTY.md)
-- [Contribuer](../CONTRIBUTING.md)
+- [CLI reference](cli.md)
+- [Capabilities and MCP tools](capabilities.md)
+- [Security policy](../SECURITY.md)
+- [Third-party licenses](licenses/npm/THIRD-PARTY.md) and
+  [image licenses](licenses/unkernel/THIRD-PARTY.md)
+- [Contributing](../CONTRIBUTING.md)
+- [Changelog](../CHANGELOG.md)

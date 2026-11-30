@@ -19,8 +19,8 @@ bocal doctor
 
 > **Release status:** the npm package and the guest image are not published yet.
 > These commands describe the published install. Until the release is available,
-> install from a checkout with `pnpm setup:local` (see below). The publication
-> checklist is in [docs/release.md](docs/release.md).
+> install from a checkout with `pnpm setup:local` (see below). Publication steps
+> are documented in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The image is downloaded separately from the
 [Bocal GitHub release](https://github.com/benoitpetit/bocal/releases/latest).

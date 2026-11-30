@@ -1,45 +1,57 @@
 # Changelog
 
-Toutes les modifications notables de Bocal sont consignées ici. Le format suit les conventions Keep a Changelog. **Aucune release publique n'est disponible à ce jour** ; voir [docs/release.md](docs/release.md).
+All notable changes to Bocal are recorded here. The format follows Keep a
+Changelog conventions. **No public release is available yet**; see
+[CONTRIBUTING.md](CONTRIBUTING.md) for the publication procedure.
 
 ## [Unreleased]
 
-### Ajouté
+### Added
 
-- Documentation utilisateur : `docs/README.md` (guide), `docs/cli.md` (référence des commandes), `docs/capabilities.md` (profils, outils MCP, limites).
-- `SKILL.md` permettant à un agent d'installer et d'utiliser Bocal.
-- Procédure de préparation de release dans `docs/release.md`.
-- Les flags opérateur `allow_snapshots` et `allow_browser_workers` sont désormais des booléens configurables, désactivés par défaut.
-- Refus effectif des outils de snapshot par `UNSUPPORTED_CAPABILITY` lorsque `allow_snapshots` est à `false` ; la capacité `snapshot` est annoncée dans `sandbox_capabilities` uniquement lorsque le flag est activé.
-- Exécution en CI des vérifications réelles `test:unkernel:smoke`, `test:runtime-unkernel:real` et `test:terminal:unkernel:real`.
+- User documentation: `docs/README.md` (guide), `docs/cli.md` (command
+  reference), `docs/capabilities.md` (profiles, MCP tools, limits).
+- `SKILL.md` allowing an agent to install and use Bocal.
+- Operator flags `allow_snapshots` and `allow_browser_workers` are now
+  configurable booleans, disabled by default.
+- Effective `UNSUPPORTED_CAPABILITY` refusal of snapshot tools when
+  `allow_snapshots` is disabled; the `snapshot` capability is advertised in
+  `sandbox_capabilities` only when the flag is enabled.
+- CI runs the real `test:unkernel:smoke`, `test:runtime-unkernel:real` and
+  `test:terminal:unkernel:real` checks.
 
-### Supprimé
+### Removed
 
-- Le répertoire `docs/adr/` et ses références.
-- Le harnais d'acceptation historique `packages/mcp/test/phase4.real.mjs`, remplacé par `local-daemon.real.mjs`.
+- The `docs/adr/` directory and its references.
+- The historical acceptance harness `packages/mcp/test/phase4.real.mjs`,
+  replaced by `local-daemon.real.mjs`.
 
-### Corrigé
+### Fixed
 
-- Le nom du tarball npm dans `CONTRIBUTING.md` (`bocal-0.2.0-preview.0.tgz` au lieu de `bocal-0.1.0.tgz`).
-- Les faux positifs `noTemplateCurlyInString` sur les littéraux shell Alpine dans les scripts de licence.
+- The npm tarball name in `CONTRIBUTING.md` (`bocal-0.1.0.tgz`).
+- False positives `noTemplateCurlyInString` on Alpine shell literals in the
+  license scripts.
 
-## [0.2.0-preview.0] — 2026-11-30
+## [0.1.0] — 2026-11-30
 
-### Ajouté
+### Added
 
-- Profils v0.2 : snapshots du workspace, egress HTTPS avec liste blanche, package browser worker en preview, contrat MCP `0.2.0` et portes de publication.
-- Opérations fichiers avancées (`mkdir`, `delete`, `rename`, `append`) et transport HTTP loopback authentifié avec validation `Host`/`Origin`.
-- Terminal agent et limitation de la concurrence.
+- v0.2 profiles: workspace snapshots, allowlisted HTTPS egress, preview
+  browser worker package, MCP contract `0.2.0` and publication gates.
+- Advanced file operations (`mkdir`, `delete`, `rename`, `append`) and an
+  authenticated loopback HTTP transport with `Host`/`Origin` validation.
+- Agent terminal and bounded concurrency.
 
-### Corrigé
+### Fixed
 
-- Contrôles seccomp conditionnés aux capacités réelles de l'hôte.
+- seccomp checks gated on host capabilities.
 
-### Modifié
+### Changed
 
-- Inventaires des tests MCP réels alignés sur les outils de terminal.
-- Durcissement de l'isolement hôte des workers (namespaces, cgroups, identité subordonnée).
+- Real MCP test inventories aligned with terminal tools.
+- Hardened host isolation of workers (namespaces, cgroups, subordinate
+  identity).
 
 ## [Initial] — 2026-11-29
 
-- Implémentation initiale du runtime Unkernel AArch64, du daemon local, du serveur MCP stdio et de la CLI.
+- Initial implementation of the Unkernel AArch64 runtime, local daemon,
+  stdio MCP server and CLI.

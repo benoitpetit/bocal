@@ -32,7 +32,8 @@ bocal image fetch bocal-unkernel-aarch64-v1
 bocal doctor
 ```
 
-Until then, the working install path is a local checkout. The publication checklist lives in `docs/release.md`.
+Until then, the working install path is a local checkout. Publication steps are
+documented in `CONTRIBUTING.md`.
 
 From a local checkout:
 

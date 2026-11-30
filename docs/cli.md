@@ -1,4 +1,4 @@
-# Référence de la CLI `bocal`
+# `bocal` CLI reference
 
 ## Synopsis
 
@@ -6,48 +6,57 @@
 bocal [--json] <command> [options]
 ```
 
-Sans commande, avec `-h` ou `--help`, la CLI affiche l'aide. Toutes les commandes écrivent leur résultat sous forme de JSON sur `stdout` : pretty-printé par défaut, compact sur une seule ligne avec `--json`. Les erreurs et les journaux vont sur `stderr`.
+With no command, with `-h` or `--help`, the CLI prints help. Every command
+writes its result as JSON on `stdout`: pretty-printed by default, compact on a
+single line with `--json`. Errors and logs go to `stderr`.
 
-La CLI refuse de s'exécuter avec l'utilisateur `root`.
+The CLI refuses to run as the `root` user.
 
-## Options globales
+## Global options
 
-| Option | Valeur | Détail |
+| Option | Value | Detail |
 | --- | --- | --- |
-| `--json` | — | Sortie JSON compacte, adaptée aux scripts. |
-| `--config <path>` | chemin | Fichier de configuration opérateur JSON. |
-| `--data-dir <path>` | chemin absolu | Répertoire de données privé ; remplace la configuration. |
-| `--log-level <level>` | `silent`, `error`, `info`, `debug` | `info` par défaut. Le mode `debug` prévient que les journaux peuvent contenir des métadonnées opérationnelles. |
-| `--yes` | — | Confirme les actions destructives, notamment `daemon stop`. |
-| `--shell <name>` | `bash`, `sh`, `ash` | Shell du PTY pour `sandbox shell`. `bash` par défaut. |
-| `--wait` | — | Avec `sandbox exec`, attend le résultat du job au lieu de renvoyer seulement le `job_id`. |
-| `--timeout <ms>` | 1 à 60000 | Délai d'attente pour `--wait`. 10000 ms par défaut. |
-| `--port <port>` | 1 à 65535 | Port du serveur HTTP local. 3000 par défaut. |
-| `--stdio` | — | Mode stdio pour `serve`. |
-| `--http` | — | Mode HTTP local pour `serve`. |
+| `--json` | — | Compact JSON output, suited to scripts. |
+| `--config <path>` | path | Operator configuration JSON file. |
+| `--data-dir <path>` | absolute path | Private data directory; overrides configuration. |
+| `--log-level <level>` | `silent`, `error`, `info`, `debug` | `info` by default. `debug` warns that logs may contain operational metadata. |
+| `--yes` | — | Confirms destructive actions, in particular `daemon stop`. |
+| `--shell <name>` | `bash`, `sh`, `ash` | PTY shell for `sandbox shell`. `bash` by default. |
+| `--wait` | — | With `sandbox exec`, wait for the job result instead of returning only the `job_id`. |
+| `--timeout <ms>` | 1 to 60000 | Wait timeout for `--wait`. 10000 ms by default. |
+| `--port <port>` | 1 to 65535 | Local HTTP server port. 3000 by default. |
+| `--stdio` | — | Stdio mode for `serve`. |
+| `--http` | — | Local HTTP mode for `serve`. |
 
-`--data-dir` doit être un chemin absolu. `serve` exige un mode explicite : `--stdio` ou `--http`.
+`--data-dir` must be an absolute path. `serve` requires an explicit mode:
+`--stdio` or `--http`.
 
-## Commandes
+## Commands
 
 ### `bocal help`
 
-Affiche l'aide et la liste des commandes.
+Prints help and the command list.
 
 ### `bocal doctor`
 
-Vérifie l'installation locale et affiche un rapport JSON `{ "ready": boolean, "checks": [...] }`. Le code de sortie est `0` si `ready` est vrai, `1` sinon.
+Checks the local installation and prints a JSON report
+`{ "ready": boolean, "checks": [...] }`. Exit code is `0` if `ready` is true,
+`1` otherwise.
 
 ```sh
 bocal doctor
 bocal doctor --json
 ```
 
-`doctor` vérifie le runtime, Node.js, la mémoire disponible (indicative), le mode réseau, les protections du système de fichiers, l'isolation de l'hôte, le contrôle d'accès obligatoire, l'image épinglée et le démarrage effectif d'un invité. Il ne télécharge ni ne construit d'image.
+`doctor` verifies the runtime, Node.js, available memory (indicative), network
+mode, filesystem protections, host isolation, mandatory access control, the
+pinned image and the actual boot of a guest. It never downloads or builds an
+image.
 
 ### `bocal image list`
 
-Liste les images présentes dans le cache local avec leur état `missing`, `invalid` ou `verified`.
+Lists the images present in the local cache with their status `missing`,
+`invalid` or `verified`.
 
 ```sh
 bocal image list
@@ -55,7 +64,8 @@ bocal image list
 
 ### `bocal image fetch <id>`
 
-Récupère une image épinglée depuis une source HTTPS autorisée et la vérifie avant de la mettre en cache. Seule l'image `bocal-unkernel-aarch64-v1` est autorisée.
+Fetches a pinned image from an allowed HTTPS source and verifies it before
+caching. Only the image `bocal-unkernel-aarch64-v1` is allowed.
 
 ```sh
 bocal image fetch bocal-unkernel-aarch64-v1
@@ -63,7 +73,8 @@ bocal image fetch bocal-unkernel-aarch64-v1
 
 ### `bocal image verify <id>`
 
-Revérifie l'intégrité d'une image déjà en cache contre le manifeste épinglé (SHA-256).
+Re-verifies the integrity of an image already in the cache against the pinned
+manifest (SHA-256).
 
 ```sh
 bocal image verify bocal-unkernel-aarch64-v1
@@ -71,7 +82,8 @@ bocal image verify bocal-unkernel-aarch64-v1
 
 ### `bocal daemon start|status|stop`
 
-Gère le daemon local qui détient les sandbox. Il n'écoute que sur un socket Unix privé dans le répertoire de données.
+Manages the local daemon that owns sandboxes. It listens only on a private Unix
+socket under the data directory.
 
 ```sh
 bocal daemon start
@@ -79,11 +91,13 @@ bocal daemon status
 bocal daemon stop --yes
 ```
 
-`daemon stop` exige `--yes`, sauf si `--json` est fourni.
+`daemon stop` requires `--yes`, unless `--json` is given.
 
 ### `bocal sandbox create`
 
-Crée un sandbox et répond rapidement avec un objet `sandbox` en état `creating`. Le démarrage se poursuit de façon asynchrone. Cette commande démarre le daemon s'il n'est pas actif.
+Creates a sandbox and returns quickly with a `sandbox` object in state
+`creating`. Boot continues asynchronously. This command starts the daemon if it
+is not active.
 
 ```sh
 bocal sandbox create
@@ -91,7 +105,7 @@ bocal sandbox create
 
 ### `bocal sandbox list`
 
-Liste les sandbox détenus par le daemon.
+Lists the sandboxes owned by the daemon.
 
 ```sh
 bocal sandbox list
@@ -99,7 +113,8 @@ bocal sandbox list
 
 ### `bocal sandbox status <id>`
 
-Affiche l'état d'un sandbox, l'`active_job_id` et la dernière erreur éventuelle. `<id>` est un UUID.
+Shows the state of a sandbox, its `active_job_id` and any last error. `<id>`
+is a UUID.
 
 ```sh
 bocal sandbox status 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb
@@ -107,7 +122,7 @@ bocal sandbox status 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb
 
 ### `bocal sandbox destroy <id>`
 
-Annule le job en cours, arrête le worker et détruit le sandbox. L'opération est répétable.
+Cancels the running job, stops the worker and destroys the sandbox. Repeatable.
 
 ```sh
 bocal sandbox destroy 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb
@@ -115,7 +130,9 @@ bocal sandbox destroy 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb
 
 ### `bocal sandbox exec <id> <command>`
 
-Lance une commande non interactive dans l'invité, via `/bin/sh -c`, sans interpolation par le shell hôte. Sans `--wait`, la commande répond avec un `job_id` et un état `queued` ou `running`.
+Runs a non-interactive command in the guest, via `/bin/sh -c`, without
+interpolation by the host shell. Without `--wait`, the command returns a
+`job_id` and a state `queued` or `running`.
 
 ```sh
 bocal sandbox exec <id> 'printf hello; printf error >&2'
@@ -123,51 +140,68 @@ bocal sandbox exec <id> 'echo done' --wait
 bocal sandbox exec <id> 'make test' --wait --timeout 60000
 ```
 
-Avec `--wait`, la CLI interroge `sandbox_job_status` jusqu'à la fin du job ou jusqu'au délai `--timeout`, puis affiche le résultat : `exit_code`, `signal`, `duration_ms`, `stdout_b64`, `stderr_b64`, compteurs d'octets et indicateurs de troncature.
+With `--wait`, the CLI polls `sandbox_job_status` until the job finishes or the
+`--timeout` expires, then prints the result: `exit_code`, `signal`,
+`duration_ms`, `stdout_b64`, `stderr_b64`, byte counts and truncation flags.
 
-Le répertoire courant est `/workspace`. L'état du shell (`cd`, `export`) ne persiste pas entre deux jobs, mais les fichiers persistent dans le sandbox. Un seul job actif à la fois par sandbox ; une nouvelle demande reçoit `BUSY` plutôt que d'être mise en file d'attente.
+The working directory is `/workspace`. Shell state (`cd`, `export`) does not
+persist between jobs, but files persist in the sandbox. Only one active job per
+sandbox; a new request receives `BUSY` instead of being queued.
 
 ### `bocal sandbox shell <id> [--shell bash|sh|ash]`
 
-Ouvre un shell interactif sur le PTY de l'invité. La taille initiale est 80×24 avec `TERM=xterm-256color`, et l'utilisateur invité est `bocal` (UID 1000).
+Opens an interactive shell on the guest PTY. Initial size is 80×24 with
+`TERM=xterm-256color`, and the guest user is `bocal` (UID 1000).
 
 ```sh
 bocal sandbox shell <id>
 bocal sandbox shell <id> --shell ash
 ```
 
-La CLI attend que le sandbox soit `ready` avant d'ouvrir le terminal. Un seul shell interactif peut être ouvert par sandbox. Pendant la session, les jobs et les écritures de fichiers sont refusés ; la lecture de fichiers et le statut restent disponibles. Quitter le shell libère seulement le PTY : le sandbox reste `ready`.
+The CLI waits for the sandbox to be `ready` before opening the terminal. Only
+one interactive shell may be open per sandbox. While the session is open, jobs
+and file writes are refused; file reads and status remain available. Quitting
+the shell frees only the PTY: the sandbox stays `ready`.
 
 ### `bocal sandbox job <id> status|cancel <job-id>`
 
-Interroge ou annule un job. L'annulation est idempotente et bornée.
+Queries or cancels a job. Cancellation is idempotent and bounded.
 
 ```sh
 bocal sandbox job <id> status <job-id>
 bocal sandbox job <id> cancel <job-id>
 ```
 
-Les états possibles d'un job sont `queued`, `running`, `succeeded`, `failed`, `cancelled` et `timed_out`. Pour un job long, un polling de 0,5 à 2 secondes est recommandé.
+Possible job states are `queued`, `running`, `succeeded`, `failed`,
+`cancelled` and `timed_out`. For a long job, polling every 0.5 to 2 seconds is
+recommended.
 
 ### `bocal sandbox file <id> read|write|list <path> [text]`
 
-Manipule les fichiers du workspace de l'invité. Les chemins sont absolus et confinés à `/workspace`.
+Manipulates files in the guest workspace. Paths are absolute and confined to
+`/workspace`.
 
 ```sh
 bocal sandbox file <id> list /workspace
 bocal sandbox file <id> read /workspace/result.txt
-bocal sandbox file <id> write /workspace/notes.txt 'un texte'
+bocal sandbox file <id> write /workspace/notes.txt 'a text'
 ```
 
-- `read` renvoie le fichier entier encodé en base64 avec sa taille et son empreinte SHA-256.
-- `write` encode en base64 le texte passé en argument et crée le fichier de façon atomique. Elle n'écrase pas un fichier existant via cet appel CLI.
-- `list` renvoie une page d'entrées avec leur type (`file`, `dir`, `other`) et un curseur de pagination.
+- `read` returns the whole file encoded in base64 with its size and SHA-256
+  digest.
+- `write` base64-encodes the text given as argument and creates the file
+  atomically. It does not overwrite an existing file through this CLI call.
+- `list` returns a page of entries with their type (`file`, `dir`, `other`) and
+  a pagination cursor.
 
-Les liens symboliques sont refusés pour les opérations sur les fichiers. Pour créer un répertoire, renommer ou supprimer un chemin, utilise les outils MCP `sandbox_file_mkdir`, `sandbox_file_rename` et `sandbox_file_delete`.
+Symlinks are refused for file operations. To create a directory, rename or
+delete a path, use the MCP tools `sandbox_file_mkdir`, `sandbox_file_rename`
+and `sandbox_file_delete`.
 
 ### `bocal serve --stdio`
 
-Lance le serveur MCP sur stdio à travers le daemon. C'est le mode à configurer dans la plupart des clients MCP.
+Runs the MCP server over stdio through the daemon. This is the mode to
+configure in most MCP clients.
 
 ```sh
 bocal serve --stdio
@@ -175,16 +209,26 @@ bocal serve --stdio
 
 ### `bocal serve --http --port <port>`
 
-Lance le transport HTTP local sur `127.0.0.1`. Ce mode exige `BOCAL_HTTP_TOKEN` (au moins 16 caractères), un en-tête `Host` en boucle locale, des origines autorisées par la configuration et des corps JSON sur les requêtes POST.
+Runs the local HTTP transport on `127.0.0.1`. This mode requires
+`BOCAL_HTTP_TOKEN` (at least 16 characters), a loopback `Host` header, origins
+allowed by configuration and JSON POST bodies.
 
 ```sh
-BOCAL_HTTP_TOKEN='un-secret-d-au-moins-16-caracteres' bocal serve --http --port 3000
+BOCAL_HTTP_TOKEN='a-secret-of-at-least-16-characters' bocal serve --http --port 3000
 ```
 
-Ne passe jamais ce token dans une URL ou un journal, et n'expose pas ce serveur sur Internet.
+Never put this token in a URL or a log, and never expose this server on the
+public Internet.
 
-## Codes d'erreur
+## Error codes
 
-Les erreurs d'outil sont renvoyées avec `isError: true` côté MCP. Les codes stables sont `INVALID_ARGUMENT`, `NOT_FOUND`, `PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`, `QUOTA_EXCEEDED`, `NOT_READY`, `BUSY`, `CONFLICT`, `FILE_NOT_FOUND`, `FILE_EXISTS`, `PATH_DENIED`, `OUTPUT_TOO_LARGE`, `TIMEOUT`, `RUNTIME_UNAVAILABLE`, `RUNTIME_LOST` et `INTERNAL`.
+Tool errors are returned with `isError: true` on the MCP side. Stable codes are
+`INVALID_ARGUMENT`, `NOT_FOUND`, `PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`,
+`QUOTA_EXCEEDED`, `NOT_READY`, `BUSY`, `CONFLICT`, `FILE_NOT_FOUND`,
+`FILE_EXISTS`, `PATH_DENIED`, `OUTPUT_TOO_LARGE`, `TIMEOUT`,
+`RUNTIME_UNAVAILABLE`, `RUNTIME_LOST` and `INTERNAL`.
 
-Un code de sortie shell non nul reste un résultat d'exécution normal, pas une erreur MCP. En cas d'échec de commande, la CLI écrit un objet `{ "event": "cli.error", "code": "COMMAND_FAILED", "detail": ... }` sur `stderr` et retourne `1`.
+A non-zero shell exit code is a normal execution result, not an MCP error. On
+command failure, the CLI writes an object
+`{ "event": "cli.error", "code": "COMMAND_FAILED", "detail": ... }` to
+`stderr` and returns `1`.
