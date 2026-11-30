@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const OUTPUT_ROOT = resolve(ROOT, ".build/npm");
+const OUTPUT_ROOT = resolve(process.env.BOCAL_NPM_OUTPUT_ROOT || join(ROOT, ".build/npm"));
 const PACKAGE_ROOT = resolve(OUTPUT_ROOT, "package");
+const DEPLOY_ROOT = resolve(OUTPUT_ROOT, ".deploy");
 const WORKSPACE_PACKAGES = ["cli", "core", "mcp", "protocol", "runtime-unkernel"];
 
 async function readJson(path) {
@@ -36,6 +37,21 @@ function sortedObject(map) {
   return Object.fromEntries([...map].sort(([left], [right]) => left.localeCompare(right)));
 }
 
+async function listTopLevelPackages(nodeModules) {
+  const packages = [];
+  for (const entry of await readdir(nodeModules, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    if (entry.name.startsWith("@")) {
+      for (const scoped of await readdir(join(nodeModules, entry.name), { withFileTypes: true })) {
+        if (scoped.isDirectory()) packages.push(`${entry.name}/${scoped.name}`);
+      }
+    } else {
+      packages.push(entry.name);
+    }
+  }
+  return packages.sort();
+}
+
 const workspaceByName = new Map();
 for (const directory of WORKSPACE_PACKAGES) {
   const packagePath = resolve(ROOT, `packages/${directory}/package.json`);
@@ -46,7 +62,8 @@ for (const directory of WORKSPACE_PACKAGES) {
 const cliDirectory = resolve(ROOT, "packages/cli");
 const cliManifest = await readJson(resolve(cliDirectory, "package.json"));
 const visited = new Set();
-const bundleDependencies = new Set();
+const workspaceDependencies = new Set();
+const externalDependencies = new Set();
 const dependencies = new Map();
 const pending = [cliManifest.name];
 
@@ -67,8 +84,10 @@ while (pending.length > 0) {
         throw new Error(`${name} must use a workspace range for ${dependencyName}.`);
       }
       publishedRange = dependencyPackage.manifest.version;
-      bundleDependencies.add(dependencyName);
+      workspaceDependencies.add(dependencyName);
       pending.push(dependencyName);
+    } else {
+      externalDependencies.add(dependencyName);
     }
 
     const previous = dependencies.get(dependencyName);
@@ -95,7 +114,7 @@ await cp(
 );
 
 for (const [name, { directory, manifest }] of workspaceByName) {
-  if (!bundleDependencies.has(name)) continue;
+  if (!workspaceDependencies.has(name)) continue;
   const target = resolve(PACKAGE_ROOT, `node_modules/${name}`);
   await mkdir(dirname(target), { recursive: true });
   await mkdir(target, { recursive: true });
@@ -120,6 +139,37 @@ for (const [name, { directory, manifest }] of workspaceByName) {
   await writeFile(resolve(target, "package.json"), `${JSON.stringify(bundledManifest, null, 2)}\n`);
 }
 
+try {
+  run("pnpm", [
+    "--filter",
+    "@bocal/cli",
+    "deploy",
+    "--prod",
+    "--legacy",
+    "--config.node-linker=hoisted",
+    DEPLOY_ROOT,
+  ]);
+
+  const deployedNodeModules = resolve(DEPLOY_ROOT, "node_modules");
+  const deployedPackages = await listTopLevelPackages(deployedNodeModules);
+  const missing = [...externalDependencies].filter((name) => !deployedPackages.includes(name));
+  if (missing.length > 0) {
+    throw new Error(`pnpm deploy is missing runtime dependencies: ${missing.join(", ")}.`);
+  }
+
+  for (const name of deployedPackages) {
+    if (workspaceByName.has(name)) continue;
+    const target = resolve(PACKAGE_ROOT, "node_modules", name);
+    await mkdir(dirname(target), { recursive: true });
+    await cp(resolve(deployedNodeModules, name), target, {
+      recursive: true,
+      dereference: true,
+    });
+  }
+} finally {
+  await rm(DEPLOY_ROOT, { recursive: true, force: true });
+}
+
 const packageManifest = {
   name: "bocal",
   version: cliManifest.version,
@@ -138,7 +188,7 @@ const packageManifest = {
   homepage: "https://github.com/benoitpetit/bocal#readme",
   bugs: { url: "https://github.com/benoitpetit/bocal/issues" },
   keywords: ["mcp", "sandbox", "linux", "unkernel"],
-  bundleDependencies: [...bundleDependencies].sort(),
+  bundleDependencies: [...workspaceDependencies, ...externalDependencies].sort(),
   dependencies: sortedObject(dependencies),
 };
 await writeFile(
@@ -154,12 +204,14 @@ const packed = run(
   },
 );
 const [packResult] = JSON.parse(packed.stdout);
+const tarball = resolve(OUTPUT_ROOT, packResult.filename);
 process.stdout.write(
   `${JSON.stringify(
     {
       package: packageManifest.name,
       version: packageManifest.version,
-      filename: join(".build/npm", packResult.filename),
+      filename: relative(ROOT, tarball),
+      tarball,
       size_bytes: packResult.size,
       unpacked_size_bytes: packResult.unpackedSize,
       bundled_dependencies: packageManifest.bundleDependencies,

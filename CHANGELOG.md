@@ -27,6 +27,9 @@ Changelog conventions. **A public release is available**; see
 
 ### Fixed
 
+- Global npm installs now bundle every runtime dependency instead of leaving
+  empty package directories, and the CLI entry point resolves the global bin
+  symlink before deciding whether to run.
 - The npm tarball name in `CONTRIBUTING.md` (`bocal-0.1.0.tgz`).
 - False positives `noTemplateCurlyInString` on Alpine shell literals in the
   license scripts.
