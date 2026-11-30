@@ -47,11 +47,15 @@ function sha256(data: Uint8Array): string {
 export function createSnapshotService(
   files: FileService,
   mutations: FileMutationService,
+  enabled = false,
 ): SnapshotService {
   const snapshots = new Map<string, Snapshot>();
 
   return {
     async create(ownerId, sandboxId) {
+      if (!enabled) {
+        throw new CoreError("UNSUPPORTED_CAPABILITY", "Workspace snapshots are not enabled.");
+      }
       if (snapshots.size >= MAX_SNAPSHOTS) {
         throw new CoreError("QUOTA_EXCEEDED", "Snapshot capacity is exhausted.");
       }
@@ -113,6 +117,9 @@ export function createSnapshotService(
       };
     },
     async restore(ownerId, snapshotId, sandboxId) {
+      if (!enabled) {
+        throw new CoreError("UNSUPPORTED_CAPABILITY", "Workspace snapshots are not enabled.");
+      }
       const snapshot = snapshots.get(snapshotId);
       if (!snapshot || snapshot.ownerId !== ownerId) {
         throw new CoreError("NOT_FOUND", "Snapshot was not found.");

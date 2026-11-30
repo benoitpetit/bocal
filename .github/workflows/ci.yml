@@ -82,8 +82,14 @@ jobs:
       - name: Boot real Unkernel Linux guest
         run: pnpm test:guest:unkernel:real
 
+      - name: Run Unkernel smoke checks
+        run: pnpm test:unkernel:smoke
+
       - name: Run GSP 0.2 runtime conformance tests
         run: pnpm test:conformance:unkernel
+
+      - name: Run real runtime adapter checks
+        run: pnpm test:runtime-unkernel:real
 
       - name: Run Unkernel Gate 3 resource tests
         run: pnpm test:runtime-unkernel:gate3
@@ -96,6 +102,9 @@ jobs:
 
       - name: Verify worker seccomp boundary
         run: pnpm test:seccomp:real
+
+      - name: Verify agent terminal over a real guest
+        run: pnpm test:terminal:unkernel:real
 
       - name: Run real MCP integration tests
         run: pnpm test:mcp

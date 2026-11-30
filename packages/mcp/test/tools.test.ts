@@ -23,6 +23,7 @@ async function connectTools(
     };
     logLines?: string[];
     allowAgentTerminal?: boolean;
+    allowSnapshots?: boolean;
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -64,6 +65,7 @@ async function connectTools(
     ...(options.hostIsolation ? { hostIsolation: options.hostIsolation } : {}),
     ...(options.logLines ? { logSink: (line: string) => options.logLines?.push(line) } : {}),
     ...(options.allowAgentTerminal ? { allowAgentTerminal: true } : {}),
+    ...(options.allowSnapshots ? { allowSnapshots: true } : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -233,6 +235,49 @@ describe("Bocal MCP tools", () => {
       name: "sandbox_terminal_close",
       arguments: { terminal_id: opened.terminal_id },
     });
+  });
+
+  it("denies snapshot tools unless the operator enables them", async () => {
+    const { client, services } = await connectTools();
+    const denied = await client.callTool({
+      name: "sandbox_snapshot_create",
+      arguments: { sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb" },
+    });
+    expect(toolErrorCode(denied)).toBe("UNSUPPORTED_CAPABILITY");
+    expect(services.capabilities().runtimes[0]?.capabilities).not.toContain("snapshot");
+  });
+
+  it("supports an operator-enabled workspace snapshot", async () => {
+    const { client, services } = await connectTools({ allowSnapshots: true });
+    expect(services.capabilities().runtimes[0]?.capabilities).toContain("snapshot");
+    const sandbox = structured<{ sandbox: { sandbox_id: string } }>(
+      await client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline) {
+      const status = structured<{ sandbox: { state: string } }>(
+        await client.callTool({
+          name: "sandbox_status",
+          arguments: { sandbox_id: sandbox.sandbox_id },
+        }),
+      );
+      if (status.sandbox.state === "ready") break;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    const created = structured<{ snapshot_id: string; file_count: number }>(
+      await client.callTool({
+        name: "sandbox_snapshot_create",
+        arguments: { sandbox_id: sandbox.sandbox_id },
+      }),
+    );
+    expect(created.file_count).toBe(0);
+    const restored = structured<{ file_count: number }>(
+      await client.callTool({
+        name: "sandbox_snapshot_restore",
+        arguments: { snapshot_id: created.snapshot_id, sandbox_id: sandbox.sandbox_id },
+      }),
+    );
+    expect(restored.file_count).toBe(0);
   });
 
   it("supports advanced file operations through bounded guest commands", async () => {

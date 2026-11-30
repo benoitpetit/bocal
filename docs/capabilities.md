@@ -87,7 +87,7 @@ L'accès PTY par un agent est une option opérateur, désactivée par défaut. L
 | `sandbox_snapshot_restore` | `snapshot_id`, `sandbox_id` | `{file_count, total_bytes}`. |
 | `sandbox_network_request` | `sandbox_id`, `url`, `method?` (`GET`, `HEAD`), `timeout_ms?` (≤ 30000) | `{status, content_type, body_b64}` (≤ 1 MiB). |
 
-Les snapshots ne couvrent que `/workspace` : ni état VM, ni mémoire noyau, ni portabilité entre moteurs, versions ou images. La configuration courante fige `allow_snapshots` à `false`.
+Les snapshots ne couvrent que `/workspace` : ni état VM, ni mémoire noyau, ni portabilité entre moteurs, versions ou images. `allow_snapshots` est désactivé par défaut ; les outils renvoient `UNSUPPORTED_CAPABILITY` tant que l'opérateur ne l'active pas, et la capacité `snapshot` n'apparaît alors pas dans `sandbox_capabilities`.
 
 Le réseau de l'invité reste désactivé. `sandbox_network_request` est un proxy **hôte** : seules les origines HTTPS de `network_allowlist` sont acceptées, sans identifiants, sans redirections, et après vérification DNS/IP bloquant les adresses privées, loopback, link-local et multicast. Cette capacité nécessite `network: "allowlist"`.
 

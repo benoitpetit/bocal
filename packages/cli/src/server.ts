@@ -70,6 +70,7 @@ export function createOperatorServices(options: {
     ...(options.recoveryRecords ? { recoveryRecords: options.recoveryRecords } : {}),
     ...(options.stateSink ? { stateSink: options.stateSink } : {}),
     allowAgentTerminal: options.config.allow_agent_terminal,
+    allowSnapshots: options.config.allow_snapshots,
     networkAllowlist: options.config.network_allowlist,
     policy: {
       defaultRuntime: options.config.default_runtime,

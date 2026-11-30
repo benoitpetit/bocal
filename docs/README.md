@@ -40,6 +40,8 @@ bocal image fetch bocal-unkernel-aarch64-v1
 bocal doctor
 ```
 
+> **État de la release :** le paquet npm et l'image ne sont pas encore publiés. Ces commandes décrivent l'installation une fois la release disponible ; la procédure de préparation est dans [release.md](release.md). En attendant, utilise l'installation depuis un checkout ci-dessous.
+
 L'image `bocal-unkernel-aarch64-v1` est distribuée séparément via une
 [release GitHub](https://github.com/benoitpetit/bocal/releases/latest). Elle n'est pas téléchargée implicitement : c'est toi qui décides quand la récupérer avec `bocal image fetch <id>`.
 
@@ -143,6 +145,8 @@ Un fichier de configuration JSON peut être passé avec `--config <chemin>`. Il 
 | `max_output_bytes` | `65536` | taille maximale de la sortie capturée |
 | `max_file_bytes` | `1048576` | taille maximale d'un fichier transféré |
 | `allow_agent_terminal` | `false` | active les outils `sandbox_terminal_*` pour les agents |
+| `allow_snapshots` | `false` | active `sandbox_snapshot_create` et `sandbox_snapshot_restore` |
+| `allow_browser_workers` | `false` | autorise le profil expérimental `@bocal/browser-worker` (exécuté côté navigateur) |
 
 Il n'existe pas d'outil MCP `set_policy` : la politique est définie par l'opérateur humain, jamais par l'agent. Une demande qui dépasse une limite est refusée avec `QUOTA_EXCEEDED`, jamais réduite silencieusement.
 

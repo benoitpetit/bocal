@@ -123,6 +123,19 @@ describe("operator configuration", () => {
     ).toBe(true);
   });
 
+  it("makes snapshots and browser workers opt-in operator flags", () => {
+    expect(defaultOperatorConfig().allow_snapshots).toBe(false);
+    expect(defaultOperatorConfig().allow_browser_workers).toBe(false);
+    expect(
+      parseOperatorConfig({
+        ...operatorConfig,
+        allow_snapshots: true,
+        allow_browser_workers: true,
+      }),
+    ).toMatchObject({ allow_snapshots: true, allow_browser_workers: true });
+    expect(() => parseOperatorConfig({ ...operatorConfig, allow_snapshots: "yes" })).toThrow();
+  });
+
   it("accepts a bounded concurrent job limit", () => {
     expect(defaultOperatorConfig().max_concurrent_jobs).toBe(1);
     expect(

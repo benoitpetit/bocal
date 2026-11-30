@@ -24,13 +24,15 @@ Do not use Bocal as a security boundary for hostile workloads or multi-tenant us
 
 ## Install
 
-Published package:
+Published package (once the release is available — currently **not published**):
 
 ```sh
 npm install --global bocal
 bocal image fetch bocal-unkernel-aarch64-v1
 bocal doctor
 ```
+
+Until then, the working install path is a local checkout. The publication checklist lives in `docs/release.md`.
 
 From a local checkout:
 
@@ -110,7 +112,7 @@ Rules to follow:
 - An unsuccessful shell exit code is a normal result, not an MCP error. MCP errors use `isError: true` with a stable code such as `BUSY`, `NOT_READY`, `QUOTA_EXCEEDED`, `PATH_DENIED`, or `TIMEOUT`.
 - Read any data you want to keep **before** `sandbox_destroy`: sandbox data is ephemeral and the TTL cannot be extended.
 
-`allow_agent_terminal` is disabled by default, so `sandbox_terminal_*` tools are only available when the operator enables it. The current config fixes `allow_snapshots` to `false` and `network` to `none` by default; `sandbox_network_request` requires an operator-configured HTTPS allowlist.
+`allow_agent_terminal`, `allow_snapshots` and `allow_browser_workers` are all disabled by default. Snapshot tools return `UNSUPPORTED_CAPABILITY` until `allow_snapshots` is enabled. `network` defaults to `none`; `sandbox_network_request` requires an operator-configured HTTPS allowlist.
 
 ## Configuration
 

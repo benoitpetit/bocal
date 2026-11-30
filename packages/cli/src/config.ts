@@ -60,8 +60,8 @@ const OperatorConfigSchema = z
     max_output_bytes: z.number().int().min(1).max(262_144).default(65_536),
     max_file_bytes: z.number().int().min(1).max(4_194_304).default(1_048_576),
     allow_agent_terminal: z.boolean().default(false),
-    allow_snapshots: z.literal(false).default(false),
-    allow_browser_workers: z.literal(false).default(false),
+    allow_snapshots: z.boolean().default(false),
+    allow_browser_workers: z.boolean().default(false),
     allowed_origins: z
       .array(z.string().max(512).refine(isCanonicalHttpsOrigin))
       .max(32)

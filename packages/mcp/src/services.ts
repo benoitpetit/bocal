@@ -42,6 +42,7 @@ export interface BocalServicesOptions {
   recoveryRecords?: RecoveryRecord[];
   stateSink?: SandboxStateSink;
   allowAgentTerminal?: boolean;
+  allowSnapshots?: boolean;
   networkAllowlist?: readonly string[];
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
@@ -198,7 +199,14 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
   const mutations = createFileMutationService(jobs);
-  const snapshots = createSnapshotService(files, mutations);
+  if (options.allowSnapshots && effectiveRuntimes[0]) {
+    const runtime = effectiveRuntimes[0];
+    effectiveRuntimes[0] = {
+      ...runtime,
+      capabilities: [...new Set([...runtime.capabilities, "snapshot" as const])],
+    };
+  }
+  const snapshots = createSnapshotService(files, mutations, options.allowSnapshots === true);
   const network = createNetworkService(options.networkAllowlist ?? []);
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
