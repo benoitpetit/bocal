@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultOperatorConfig } from "../src/config.js";
-import { createOperatorServices } from "../src/server.js";
+import { createOperatorServices, createRecoveredOperatorServices } from "../src/server.js";
 
 const scratchDirectories: string[] = [];
 
@@ -16,6 +16,51 @@ afterEach(async () => {
 });
 
 describe("operator services", () => {
+  it("restores persisted sandboxes through the operator service factory", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-recovery-"));
+    scratchDirectories.push(directory);
+    const sandboxId = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
+    const sandbox = {
+      sandbox_id: sandboxId,
+      runtime: "unkernel",
+      image: "bocal-unkernel-aarch64-v1",
+      arch: "aarch64",
+      state: "creating" as const,
+      capabilities: ["shell.exec"],
+      created_at: "2026-11-30T00:00:00.000Z",
+      expires_at: "2026-11-30T00:15:00.000Z",
+      limits: {
+        memory_mib: 128,
+        ttl_ms: 900_000,
+        max_exec_ms: 10_000,
+        max_output_bytes: 65_536,
+        max_file_bytes: 1_048_576,
+        workspace_bytes: 33_554_432,
+        max_processes: 32,
+      },
+    };
+    const { createFileRecoveryStore } = await import("@bocal/mcp");
+    await createFileRecoveryStore(directory).save({
+      ownerId: "8bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      sandbox,
+    });
+
+    const services = await createRecoveredOperatorServices({
+      config: defaultOperatorConfig(),
+      dataDirectory: directory,
+      logLevel: "silent",
+    });
+    try {
+      const status = await services.sandboxes.status(
+        "8bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        sandboxId,
+      );
+      expect(status.sandbox.state).toBe("failed");
+    } finally {
+      await services.shutdown();
+    }
+  });
+
   it("passes the host isolation report through to MCP capabilities", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-cli-server-"));
     scratchDirectories.push(directory);

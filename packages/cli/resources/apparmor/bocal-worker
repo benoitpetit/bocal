@@ -1,0 +1,45 @@
+# AppArmor profile template for the Bocal Unkernel worker.
+#
+# Install under /etc/apparmor.d/ and adapt the executable path and the
+# BOCAL_REPO path below to your checkout before `apparmor_parser -r`.
+# This is defense in depth; it is not a certified security boundary.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+# Replace this path with the absolute path to the Node binary used by Bocal.
+profile bocal-worker /usr/bin/node flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+
+  # Read-only host runtime and pinned Bocal checkout.
+  /usr/**            r,
+  /lib/**            r,
+  /lib64/**          r,
+  /etc/**            r,
+  /proc/**           r,
+  /dev/null          rw,
+  /dev/urandom       r,
+  /dev/zero          r,
+
+  # Replace /home/ben/workspace/bocal with your Bocal checkout.
+  /home/ben/workspace/bocal/** r,
+
+  # Private worker temporaries and copied image/material.
+  /tmp/bocal-worker/** rwk,
+  /tmp/bocal-image/**  r,
+  /tmp/bocal-trusted/** r,
+
+  # The hardened worker has no host network and no host shell.
+  deny network,
+  deny /home/*/.ssh/** rwx,
+  deny /root/** rwx,
+  deny /etc/shadow r,
+  deny /sys/** w,
+
+  # No ptrace, mount, keyring or BPF capability escalation.
+  deny ptrace,
+  deny mount,
+  deny remount,
+  deny umount,
+  deny key,
+}

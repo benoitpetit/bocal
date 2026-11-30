@@ -33,6 +33,67 @@ describe("sandbox lifecycle", () => {
     expect(created.image).toBe(IMAGE_ID);
   });
 
+  it("persists created and destroyed sandboxes through an optional state sink", async () => {
+    const runtime = makeRuntimeAdapter();
+    const clock = new ManualClock();
+    const saved: Array<{ ownerId: string; state: string }> = [];
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy: makePolicy(),
+      clock,
+      idFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      stateSink: {
+        save: (sandbox, ownerId) => {
+          saved.push({ ownerId, state: sandbox.state });
+        },
+        delete: () => undefined,
+      },
+    });
+
+    const created = await manager.create("owner-a", {});
+    expect(saved).toEqual([{ ownerId: "owner-a", state: "creating" }]);
+    await manager.destroy("owner-a", created.sandbox_id);
+    expect(saved.at(-1)).toEqual({ ownerId: "owner-a", state: "destroyed" });
+  });
+
+  it("restores a persisted sandbox as a failed tombstone owned by its original principal", async () => {
+    const runtime = makeRuntimeAdapter();
+    const clock = new ManualClock();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy: makePolicy(),
+      clock,
+      idFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    });
+    const created = await manager.create("owner-a", {});
+    runtime.readyGate.resolve(readyGuest());
+    await flushPromises();
+    const sandbox = {
+      ...created,
+      sandbox_id: "dbf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      state: "creating" as const,
+      created_at: "2026-11-30T00:00:00.000Z",
+      expires_at: "2026-11-30T00:15:00.000Z",
+    };
+
+    manager.restore("owner-a", sandbox, {
+      code: "RUNTIME_LOST",
+      message: "Runtime was lost after daemon restart.",
+      retryable: false,
+    });
+
+    const status = await manager.status("owner-a", sandbox.sandbox_id);
+    expect(status.sandbox.state).toBe("failed");
+    expect(status.last_error?.code).toBe("RUNTIME_LOST");
+    expect((await manager.list("owner-a")).map((entry) => entry.sandbox_id)).toEqual([
+      created.sandbox_id,
+      sandbox.sandbox_id,
+    ]);
+    expect(() => manager.acquireJob("owner-a", sandbox.sandbox_id, "x", () => undefined)).toThrow(
+      /not ready/i,
+    );
+  });
+
   it("allows one terminal at a time and releases it idempotently", async () => {
     const { runtime, manager, sandbox } = await makeReadySandbox();
     const signal = new AbortController().signal;

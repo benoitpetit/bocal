@@ -10,12 +10,14 @@ import {
   PolicyEngine,
   type RuntimeAdapter,
   SandboxManager,
+  type SandboxStateSink,
   StructuredLogger,
   SystemClock,
 } from "@bocal/core";
 import type { HostIsolation, RuntimeDescriptor, ToolOutput } from "@bocal/protocol";
 import { RuntimeDescriptorSchema, UuidSchema, validateOutput } from "@bocal/protocol";
 import { SandboxListService } from "./list-cursors.js";
+import type { RecoveryRecord } from "./recovery.js";
 
 export type BocalLogLevel = "silent" | "error" | "info" | "debug";
 
@@ -26,6 +28,8 @@ export interface BocalServicesOptions {
   ownerIdFactory?: () => string;
   logLevel?: BocalLogLevel;
   hostIsolation?: HostIsolation;
+  recoveryRecords?: RecoveryRecord[];
+  stateSink?: SandboxStateSink;
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
   shutdownTimeoutMs?: number;
@@ -148,7 +152,15 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     clock,
     idempotencyStore,
     logger,
+    ...(options.stateSink ? { stateSink: options.stateSink } : {}),
   });
+  for (const recovered of options.recoveryRecords ?? []) {
+    sandboxes.restore(recovered.ownerId, recovered.sandbox, {
+      code: "RUNTIME_LOST",
+      message: "The sandbox runtime was lost when the Bocal daemon restarted.",
+      retryable: false,
+    });
+  }
   const jobs = new JobManager({
     sandboxes,
     clock,

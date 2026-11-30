@@ -96,7 +96,7 @@ test("root and workspace lock no longer contain the retired v86 runtime", async 
   assert.doesNotMatch(JSON.stringify(rootPackage.scripts), /v86|buildroot/i);
 });
 
-test("CLI source and trust resources contain only the Unkernel AArch64 image", async () => {
+test("CLI trust resources contain only the pinned image and security profiles", async () => {
   const cliSource = await readFile(resolve(root, "packages/cli/src/trusted-manifest.ts"), "utf8");
   const configSource = await readFile(resolve(root, "packages/cli/src/config.ts"), "utf8");
   const resourceDirectories = await readdir(resolve(root, "packages/cli/resources"));
@@ -104,5 +104,5 @@ test("CLI source and trust resources contain only the Unkernel AArch64 image", a
   assert.match(cliSource, /bocal-unkernel-aarch64-v1/);
   assert.match(configSource, /default_runtime: z\.literal\("unkernel"\)/);
   assert.doesNotMatch(`${cliSource}\n${configSource}`, /v86|i686|BIOS|buildroot/i);
-  assert.deepEqual(resourceDirectories, ["bocal-unkernel-aarch64-v1"]);
+  assert.deepEqual(resourceDirectories, ["apparmor", "bocal-unkernel-aarch64-v1"]);
 });

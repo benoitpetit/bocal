@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { SandboxStateSink } from "@bocal/core";
 import {
   type BocalLogLevel,
   createBocalServices,
+  createFileRecoveryStore,
   createRemoteToolBackend,
   daemonStatus,
   LocalControlClient,
@@ -10,7 +12,7 @@ import {
   startDaemon,
   stopDaemon,
 } from "@bocal/mcp";
-import type { HostIsolation } from "@bocal/protocol";
+import type { HostIsolation, Sandbox } from "@bocal/protocol";
 import {
   describeHostIsolation,
   systemdManagerEnvironment,
@@ -52,6 +54,8 @@ export function createOperatorServices(options: {
   dataDirectory: string;
   logLevel?: BocalLogLevel;
   hostIsolation?: HostIsolation;
+  recoveryRecords?: Array<{ ownerId: string; sandbox: Sandbox }>;
+  stateSink?: SandboxStateSink;
 }) {
   const adapter = new UnkernelRuntimeAdapter({
     imageDirectory: join(options.dataDirectory, "images", "bocal-unkernel-aarch64-v1"),
@@ -63,6 +67,8 @@ export function createOperatorServices(options: {
     adapter,
     ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),
     ...(options.hostIsolation ? { hostIsolation: options.hostIsolation } : {}),
+    ...(options.recoveryRecords ? { recoveryRecords: options.recoveryRecords } : {}),
+    ...(options.stateSink ? { stateSink: options.stateSink } : {}),
     policy: {
       defaultRuntime: options.config.default_runtime,
       defaultImage: options.config.allowed_images[0] ?? IMAGE_ID,
@@ -78,6 +84,25 @@ export function createOperatorServices(options: {
     },
   });
   return services;
+}
+
+export async function createRecoveredOperatorServices(options: {
+  config: OperatorConfig;
+  dataDirectory: string;
+  logLevel?: BocalLogLevel;
+}): Promise<ReturnType<typeof createOperatorServices>> {
+  const store = createFileRecoveryStore(options.dataDirectory);
+  const recoveryRecords = await store.load();
+  const hostIsolation = await describeOperatorHostIsolation(options.config);
+  return createOperatorServices({
+    ...options,
+    hostIsolation,
+    recoveryRecords,
+    stateSink: {
+      save: (sandbox, ownerId) => store.save({ ownerId, sandbox }),
+      delete: (sandboxId) => store.delete(sandboxId),
+    },
+  });
 }
 
 export async function serveOperatorStdioThroughDaemon(dataDirectory: string): Promise<void> {
@@ -105,8 +130,7 @@ export async function runOperatorServer(options: {
     imageId: options.config.allowed_images[0] ?? "",
     dataDirectory: options.dataDirectory,
   });
-  const hostIsolation = await describeOperatorHostIsolation(options.config);
-  const services = createOperatorServices({ ...options, hostIsolation });
+  const services = await createRecoveredOperatorServices(options);
   try {
     await serveBocalStdio({ services });
   } finally {

@@ -5,6 +5,7 @@ import type { HostIsolation } from "@bocal/protocol";
 import { UnkernelRuntimeAdapter } from "@bocal/runtime-unkernel";
 import type { OperatorConfig } from "./config.js";
 import { listImages } from "./images.js";
+import { readSecurityContext, type SecurityContext } from "./security-profile.js";
 import { createOperatorServices, describeOperatorHostIsolation } from "./server.js";
 
 export type DoctorStatus =
@@ -83,6 +84,14 @@ function hostIsolationCheck(report: HostIsolation): DoctorCheck {
   };
 }
 
+function mandatoryAccessControlCheck(context: SecurityContext): DoctorCheck {
+  return {
+    name: "mandatory_access_control",
+    status: context.confined ? "ok" : "warning",
+    detail: context.detail,
+  };
+}
+
 async function checkGuestBoot(options: {
   config: OperatorConfig;
   dataDirectory: string;
@@ -149,11 +158,18 @@ export async function inspectDoctor(options: {
   config?: OperatorConfig;
   dataDirectory: string;
   hostIsolationReport?: HostIsolation;
+  mandatoryAccessControl?: SecurityContext;
 }) {
   const config = options.config ?? (await import("./config.js")).defaultOperatorConfig();
-  const hostIsolation =
-    options.hostIsolationReport ?? (await describeOperatorHostIsolation(config));
-  const runtime = [...runtimeChecks(config), hostIsolationCheck(hostIsolation)];
+  const [hostIsolation, mandatoryAccessControl] = await Promise.all([
+    options.hostIsolationReport ?? describeOperatorHostIsolation(config),
+    options.mandatoryAccessControl ?? readSecurityContext(),
+  ]);
+  const runtime = [
+    ...runtimeChecks(config),
+    hostIsolationCheck(hostIsolation),
+    mandatoryAccessControlCheck(mandatoryAccessControl),
+  ];
   const [image] = await listImages({ dataDirectory: options.dataDirectory });
   const imageCheck: DoctorCheck = {
     name: "image",

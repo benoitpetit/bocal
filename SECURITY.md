@@ -40,9 +40,15 @@ The operator config field `host_isolation` accepts:
   systemd cgroup controls or the probe are unavailable.
 - `"disabled"`: keep the legacy worker launch with cgroup limits only.
 
-`bocal doctor` reports the effective mode and `sandbox_capabilities` returns
-it as `host_isolation`. A SIGKILL of a cgroup-controlled worker is reported as
-the structured `worker.resource_limit` event. The real-guest check is
+`bocal doctor` reports the effective mode, any AppArmor/SELinux confinement and
+`sandbox_capabilities` returns the isolation mode. Sandbox metadata is journaled
+in a private 0600 file under the data directory; after a daemon restart,
+non-destroyed sandboxes are restored as inert `failed` tombstones instead of
+being silently forgotten. A SIGKILL of a
+cgroup-controlled worker is reported as the structured `worker.resource_limit`
+event. An AppArmor profile template is shipped in
+`packages/cli/resources/apparmor/bocal-worker`; it must be adapted to the local
+Node path and checkout before installation. The real-guest check is
 `pnpm test:host-isolation:real` and the seccomp boundary by
 `pnpm test:seccomp:real`; both report `NOT_RUN` when the host cannot provide
 the hardened scope.

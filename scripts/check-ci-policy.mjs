@@ -22,6 +22,8 @@ const requiredCommands = [
   "pnpm test:guest:unkernel:real",
   "pnpm test:conformance:unkernel",
   "pnpm test:runtime-unkernel:systemd",
+  "pnpm test:host-isolation:real",
+  "pnpm test:seccomp:real",
   "pnpm test:runtime-unkernel:gate3",
   "pnpm test:mcp",
   "pnpm test:security",

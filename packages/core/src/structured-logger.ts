@@ -4,6 +4,7 @@ import type { Clock } from "./clock.js";
 export type LogEvent =
   | "sandbox.created"
   | "sandbox.destroyed"
+  | "sandbox.restored"
   | "job.started"
   | "job.completed"
   | "job.failed"
@@ -27,6 +28,7 @@ export interface StructuredLoggerOptions {
 const allowedFields: Record<LogEvent, readonly string[]> = {
   "sandbox.created": ["sandbox_id", "runtime", "state"],
   "sandbox.destroyed": ["sandbox_id", "state"],
+  "sandbox.restored": ["sandbox_id"],
   "job.started": ["sandbox_id", "job_id", "state"],
   "job.completed": ["sandbox_id", "job_id", "state", "duration_ms"],
   "job.failed": ["sandbox_id", "job_id", "state", "duration_ms", "error_code"],

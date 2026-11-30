@@ -91,6 +91,12 @@ jobs:
       - name: Verify Unkernel systemd worker limits
         run: pnpm test:runtime-unkernel:systemd
 
+      - name: Verify hardened host isolation
+        run: pnpm test:host-isolation:real
+
+      - name: Verify worker seccomp boundary
+        run: pnpm test:seccomp:real
+
       - name: Run real MCP integration tests
         run: pnpm test:mcp
 

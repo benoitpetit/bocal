@@ -133,6 +133,14 @@ test("CI policy requires all planned validation commands", () => {
     workflow.replace("run: pnpm test:image:unkernel", "run: pnpm test:unit"),
     /pnpm test:image:unkernel/,
   );
+  expectViolation(
+    workflow.replace("run: pnpm test:host-isolation:real", "run: pnpm test:unit"),
+    /pnpm test:host-isolation:real/,
+  );
+  expectViolation(
+    workflow.replace("run: pnpm test:seccomp:real", "run: pnpm test:unit"),
+    /pnpm test:seccomp:real/,
+  );
 });
 
 test("CI builds and gates the pinned Unkernel guest rather than the retired v86 image", () => {
@@ -143,6 +151,8 @@ test("CI builds and gates the pinned Unkernel guest rather than the retired v86 
     "pnpm test:guest:unkernel:real",
     "pnpm test:conformance:unkernel",
     "pnpm test:runtime-unkernel:systemd",
+    "pnpm test:host-isolation:real",
+    "pnpm test:seccomp:real",
     "pnpm test:runtime-unkernel:gate3",
     "pnpm test:mcp",
     "pnpm test:security",

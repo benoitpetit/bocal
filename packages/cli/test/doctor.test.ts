@@ -33,6 +33,29 @@ describe("doctor", () => {
     });
   });
 
+  it("reports the mandatory access control state", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-"));
+    scratchDirectories.push(directory);
+
+    const report = await inspectDoctor({
+      dataDirectory: directory,
+      hostIsolationReport: {
+        mode: "disabled",
+        status: "disabled",
+        detail: "Host isolation is disabled.",
+      },
+      mandatoryAccessControl: {
+        kind: "apparmor",
+        confined: true,
+        detail: "AppArmor profile bocal-worker (enforce) is active.",
+      },
+    });
+    expect(report.checks.find((check) => check.name === "mandatory_access_control")).toMatchObject({
+      status: "ok",
+      detail: "AppArmor profile bocal-worker (enforce) is active.",
+    });
+  });
+
   it("reports missing image prerequisites and never downloads or builds implicitly", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-"));
     scratchDirectories.push(directory);

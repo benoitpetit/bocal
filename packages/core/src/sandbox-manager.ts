@@ -50,10 +50,16 @@ interface ManagedSandbox {
   stopPromise?: Promise<StopEvidence>;
 }
 
+export interface SandboxStateSink {
+  save(sandbox: Sandbox, ownerId: string): void | Promise<void>;
+  delete(sandboxId: string): void | Promise<void>;
+}
+
 export interface SandboxManagerOptions {
   adapter: RuntimeAdapter;
   policy: PolicyEngine;
   clock: Clock;
+  stateSink?: SandboxStateSink;
   idFactory?: () => string;
   idempotencyStore?: IdempotencyStore;
   logger?: StructuredLogger;
@@ -113,6 +119,36 @@ export class SandboxManager {
     return this.options.policy;
   }
 
+  /** Restores a persisted sandbox as an inert tombstone after daemon restart. */
+  restore(ownerId: string, sandbox: Sandbox, error: ErrorInfo): void {
+    if (!ownerId || this.records.has(sandbox.sandbox_id)) return;
+    const restored: Sandbox = {
+      ...sandbox,
+      state: "failed",
+      capabilities: [...sandbox.capabilities],
+      limits: { ...sandbox.limits },
+    };
+    this.records.set(sandbox.sandbox_id, {
+      ownerId,
+      sandbox: restored,
+      effective: {
+        runtime: restored.runtime,
+        image: restored.image,
+        memory_mib: restored.limits.memory_mib,
+        ttl_ms: restored.limits.ttl_ms,
+        limits: { ...restored.limits },
+        capabilities: [...restored.capabilities],
+      },
+      expiresAtMonotonic: this.options.clock.monotonicMs() + restored.limits.ttl_ms,
+      generation: 1,
+      abortController: new AbortController(),
+      activeJobId: null,
+      activeFileOperations: 0,
+      lastError: this.copyErrorInfo(error),
+    });
+    this.options.logger?.log("sandbox.restored", { sandbox_id: restored.sandbox_id });
+  }
+
   async create(ownerId: string, input: ToolInput<"sandbox_create">): Promise<Sandbox> {
     if (!ownerId) throw new CoreError("PERMISSION_DENIED", "A principal is required.");
     const validated = validateInput("sandbox_create", input);
@@ -158,6 +194,7 @@ export class SandboxManager {
 
     this.options.policy.reserve(ownerId, sandboxId, effective.memory_mib);
     this.records.set(sandboxId, record);
+    this.persist(record);
     const generation = record.generation;
     void this.boot(record, generation);
     this.options.logger?.log("sandbox.created", {
@@ -366,6 +403,7 @@ export class SandboxManager {
     for (const [sandboxId, record] of this.records) {
       if (record.sandbox.state === "destroyed" && record.expiresAtMonotonic <= now) {
         this.records.delete(sandboxId);
+        void this.options.stateSink?.delete(sandboxId);
       }
     }
   }
@@ -474,6 +512,7 @@ export class SandboxManager {
       );
     }
     record.sandbox.state = next;
+    if (next === "destroyed") this.persist(record);
   }
 
   private requireOwned(ownerId: string, sandboxId: string) {
@@ -533,6 +572,10 @@ export class SandboxManager {
       };
     }
     return { code: fallback, message: "Sandbox runtime failed.", retryable: true };
+  }
+
+  private persist(record: ManagedSandbox): void {
+    void this.options.stateSink?.save(this.copySandbox(record.sandbox), record.ownerId);
   }
 
   private copySandbox(sandbox: Sandbox): Sandbox {

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { userInfo } from "node:os";
+import { readFileSync, writeFileSync, rmSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
 import {
   describeHostIsolation,
   parseSubidFile,
@@ -107,8 +107,37 @@ if (process.platform !== "linux" || process.arch !== "x64") {
           await identitySupervisor.destroy();
         }
 
+        const markerPath = `${homedir()}/.bocal-evasion-marker-${process.pid}`;
+        writeFileSync(markerPath, "secret", { mode: 0o600 });
+        const evasionSupervisor = new WorkerSupervisor(113, {
+          workerEntryForTests: "evasion-worker.mjs",
+          hostIsolation: "required",
+          workerEnvironmentForTests: {
+            BOCAL_TEST_HOME: homedir(),
+            BOCAL_EVASION_MARKER: markerPath,
+          },
+        });
+        try {
+          await evasionSupervisor.start(96);
+          const deadline = Date.now() + 5_000;
+          let tail = evasionSupervisor.stderrTail;
+          while (
+            Date.now() < deadline &&
+            !tail.includes("BOCAL_EVASION_NETWORK:")
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            tail = evasionSupervisor.stderrTail;
+          }
+          assert.match(tail, /BOCAL_EVASION_HOME:hidden/);
+          assert.match(tail, /BOCAL_EVASION_MARKER:hidden/);
+          assert.match(tail, /BOCAL_EVASION_NETWORK:hidden/);
+        } finally {
+          await evasionSupervisor.destroy();
+          rmSync(markerPath, { force: true });
+        }
+
         process.stdout.write(
-          "HOST_ISOLATION_ACTIVE scope=confirmed namespaces=unshared rlimits=applied distinct_uid=confirmed guest=ready\n",
+          "HOST_ISOLATION_ACTIVE scope=confirmed namespaces=unshared rlimits=applied distinct_uid=confirmed host_home=hidden network=hidden guest=ready\n",
         );
       } finally {
         await instance.destroy();

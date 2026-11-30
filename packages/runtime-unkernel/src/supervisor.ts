@@ -61,6 +61,7 @@ const WORKER_TEST_FIXTURES = new Set([
   "systemd-descendant-worker.mjs",
   "terminal-worker.mjs",
   "identity-worker.mjs",
+  "evasion-worker.mjs",
 ]);
 const HOST_RESOURCE_MODES = new Set(["auto", "required", "disabled"]);
 
@@ -116,6 +117,8 @@ export interface WorkerTerminalRead {
 export interface WorkerSupervisorOptions {
   /** Selects one checked-in process-control fixture; arbitrary worker paths are rejected. */
   workerEntryForTests?: string;
+  /** Test-only environment entries; keys are allowlisted to avoid secret leakage. */
+  workerEnvironmentForTests?: Record<string, string>;
   /** Shortens the parent deadline for real-worker timeout tests; production defaults to 90 seconds. */
   bootTimeoutMsForTests?: number;
   gracefulStopMsForTests?: number;
@@ -170,6 +173,7 @@ export class WorkerSupervisor {
   readonly generation: number;
 
   private readonly workerEntryForTests: string | undefined;
+  private readonly workerEnvironmentForTests: Record<string, string> | undefined;
   private readonly bootTimeoutMs: number;
   private readonly gracefulStopMs: number;
   private readonly sigtermWaitMs: number;
@@ -207,6 +211,17 @@ export class WorkerSupervisor {
     if (options.workerEntryForTests && !WORKER_TEST_FIXTURES.has(options.workerEntryForTests)) {
       throw new TypeError("Worker test entry must be a fixed checked-in fixture name.");
     }
+    if (options.workerEnvironmentForTests !== undefined) {
+      for (const [name, value] of Object.entries(options.workerEnvironmentForTests)) {
+        if (
+          !["BOCAL_TEST_HOME", "BOCAL_EVASION_MARKER"].includes(name) ||
+          !value ||
+          value.includes("\0")
+        ) {
+          throw new TypeError("Test worker environment entries are not allowlisted.");
+        }
+      }
+    }
     if (
       options.bootTimeoutMsForTests !== undefined &&
       (!Number.isSafeInteger(options.bootTimeoutMsForTests) ||
@@ -242,6 +257,7 @@ export class WorkerSupervisor {
     this.hostIsolation = normalizeHostIsolationMode(options.hostIsolation);
     this.generation = generation;
     this.workerEntryForTests = options.workerEntryForTests;
+    this.workerEnvironmentForTests = options.workerEnvironmentForTests;
     this.bootTimeoutMs = options.bootTimeoutMsForTests ?? BOOT_TIMEOUT_MS;
     this.gracefulStopMs = options.gracefulStopMsForTests ?? GRACEFUL_STOP_MS;
     this.sigtermWaitMs = options.sigtermWaitMsForTests ?? SIGTERM_WAIT_MS;
@@ -510,6 +526,7 @@ export class WorkerSupervisor {
       ...(this.expectedManifestSha256
         ? { BOCAL_EXPECTED_IMAGE_MANIFEST_SHA256: this.expectedManifestSha256 }
         : {}),
+      ...(this.workerEnvironmentForTests ?? {}),
     };
     let executable = process.execPath;
     let execArgv: string[] = [];
