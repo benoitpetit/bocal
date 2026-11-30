@@ -35,6 +35,7 @@ const requiredCommands = [
   "pnpm sbom --sbom-format cyclonedx --lockfile-only --out /tmp/bocal-node.cdx.json",
   "pnpm sbom:record-guest",
   "pnpm test:ci-policy",
+  "pnpm test:release-readiness",
 ];
 
 function isRecord(value) {

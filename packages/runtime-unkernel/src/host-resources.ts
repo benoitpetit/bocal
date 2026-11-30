@@ -151,6 +151,16 @@ export function setprivPath(): string | undefined {
   return executablePath(["/usr/bin/setpriv", "/bin/setpriv"]);
 }
 
+export async function probeSetprivSeccompSupport(
+  setpriv: string,
+  managerEnvironment: Record<string, string>,
+): Promise<boolean> {
+  const result = await runCommand(setpriv, ["--help"], managerEnvironment, 5_000);
+  return (
+    result.error === undefined && result.status === 0 && result.stdout.includes("--seccomp-filter")
+  );
+}
+
 export function buildSystemdScopeStopArgs(unitName: string): string[] {
   if (!/^bocal-unkernel-(?:worker|probe)-[a-f0-9-]{36}\.scope$/.test(unitName)) {
     throw new TypeError("Systemd worker scope name is invalid.");
@@ -299,6 +309,7 @@ export async function probeWorkerSandbox(
   if (!unshare || !bash || !setpriv || !truePath || !identity || process.arch !== "x64") {
     return false;
   }
+  if (!(await probeSetprivSeccompSupport(setpriv, managerEnvironment))) return false;
 
   const filterPath = join(tmpdir(), `bocal-seccomp-probe-${randomUUID()}.bpf`);
   const imageDirectory = join(tmpdir(), `bocal-image-probe-${randomUUID()}`);

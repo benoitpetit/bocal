@@ -4,7 +4,12 @@ import { writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { buildSeccompFilter, setprivPath } from "../dist/index.js";
+import {
+  buildSeccompFilter,
+  probeSetprivSeccompSupport,
+  setprivPath,
+  systemdManagerEnvironment,
+} from "../dist/index.js";
 
 if (process.platform !== "linux" || process.arch !== "x64") {
   process.stdout.write("NOT_RUN seccomp: requires Linux x86_64.\n");
@@ -12,6 +17,10 @@ if (process.platform !== "linux" || process.arch !== "x64") {
   const setpriv = setprivPath();
   if (!setpriv) {
     process.stdout.write("NOT_RUN seccomp: setpriv is unavailable.\n");
+  } else if (
+    !(await probeSetprivSeccompSupport(setpriv, systemdManagerEnvironment(process.env)))
+  ) {
+    process.stdout.write("NOT_RUN seccomp: setpriv lacks --seccomp-filter support.\n");
   } else {
     const filter = join(tmpdir(), `bocal-seccomp-real-${randomUUID()}.bpf`);
     writeFileSync(filter, buildSeccompFilter("x64"), { mode: 0o600 });

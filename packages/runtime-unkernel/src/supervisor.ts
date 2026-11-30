@@ -17,6 +17,7 @@ import {
 } from "./host-isolation.js";
 import {
   buildSystemdWorkerInvocation,
+  probeSetprivSeccompSupport,
   probeSystemdResourceControls,
   probeWorkerSandbox,
   setprivPath,
@@ -585,7 +586,14 @@ export class WorkerSupervisor {
             const bash = workerShellPath();
             const setpriv = setprivPath();
             const identity = readWorkerIdentity(userInfo().username);
-            if (!unshare || !bash || !setpriv || !identity || process.arch !== "x64") {
+            if (
+              !unshare ||
+              !bash ||
+              !setpriv ||
+              !identity ||
+              process.arch !== "x64" ||
+              !(await probeSetprivSeccompSupport(setpriv, managerEnvironment))
+            ) {
               throw new WorkerSupervisorError(
                 "Required host isolation is unavailable on this host.",
               );

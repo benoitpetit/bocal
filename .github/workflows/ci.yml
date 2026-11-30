@@ -112,5 +112,8 @@ jobs:
       - name: Generate lockfile SBOM
         run: pnpm sbom --sbom-format cyclonedx --lockfile-only --out /tmp/bocal-node.cdx.json
 
+      - name: Check release readiness
+        run: pnpm test:release-readiness
+
       - name: Check CI policy
         run: pnpm test:ci-policy

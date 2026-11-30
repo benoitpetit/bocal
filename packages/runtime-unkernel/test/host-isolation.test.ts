@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   buildWorkerSandboxInvocation,
   normalizeHostIsolationMode,
@@ -10,8 +13,19 @@ import {
   buildSystemdScopeArgs,
   buildSystemdWorkerInvocation,
   describeHostIsolation,
+  probeSetprivSeccompSupport,
 } from "../src/host-resources.js";
 import { WorkerSupervisor } from "../src/supervisor.js";
+
+const scratchDirectories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    scratchDirectories
+      .splice(0)
+      .map((directory) => rm(directory, { recursive: true, force: true })),
+  );
+});
 
 describe("worker host isolation", () => {
   it("keeps bounded cgroup properties on the systemd scope", () => {
@@ -112,6 +126,24 @@ describe("worker host isolation", () => {
     expect(parseSubidFile(content, "bob")).toEqual({ start: 200000, count: 65536 });
     expect(parseSubidFile(content, "carol")).toBeUndefined();
     expect(parseSubidFile("alice:not-a-number:65536\n", "alice")).toBeUndefined();
+  });
+
+  it("detects whether setpriv supports raw seccomp filters", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-setpriv-probe-"));
+    scratchDirectories.push(directory);
+    const supported = join(directory, "supported");
+    const unsupported = join(directory, "unsupported");
+    await writeFile(supported, '#!/bin/sh\necho "  --seccomp-filter file"\n', { mode: 0o700 });
+    await writeFile(unsupported, '#!/bin/sh\necho "Usage: setpriv"\nexit 1\n', { mode: 0o700 });
+    await chmod(supported, 0o700);
+    await chmod(unsupported, 0o700);
+
+    await expect(probeSetprivSeccompSupport(supported, { PATH: "/usr/bin:/bin" })).resolves.toBe(
+      true,
+    );
+    await expect(probeSetprivSeccompSupport(unsupported, { PATH: "/usr/bin:/bin" })).resolves.toBe(
+      false,
+    );
   });
 
   it("accepts only the two host isolation modes", () => {

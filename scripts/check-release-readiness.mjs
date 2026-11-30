@@ -1,0 +1,102 @@
+import { readFile as fsReadFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+async function defaultReadFile(path) {
+  try {
+    return await fsReadFile(path, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function status(condition, detail) {
+  return condition ? { status: "ok", detail } : { status: "missing", detail };
+}
+
+export async function checkReleaseReadiness(root, options = {}) {
+  const location = resolve(root);
+  const readFile = options.readFile ?? defaultReadFile;
+  const read = (relative) => readFile(join(location, relative));
+  const checks = [];
+
+  const packageSource = await read("package.json");
+  let packageJson;
+  try {
+    packageJson = packageSource ? JSON.parse(packageSource) : undefined;
+  } catch {
+    packageJson = undefined;
+  }
+  checks.push({
+    id: "npm-private",
+    ...status(
+      packageJson?.private === true,
+      packageJson?.private === true
+        ? "Repository package is private; no npm release is implied."
+        : "Repository package is not marked private.",
+    ),
+  });
+
+  const security = (await read("SECURITY.md")) ?? "";
+  checks.push({
+    id: "security-reporting",
+    ...status(
+      security.includes("Reporting a vulnerability"),
+      security.includes("Reporting a vulnerability")
+        ? "Vulnerability reporting channel is documented."
+        : "SECURITY.md has no vulnerability reporting section.",
+    ),
+  });
+
+  const manifestSource = await read("images/unkernel-aarch64-v1/manifest.json");
+  let manifest;
+  try {
+    manifest = manifestSource ? JSON.parse(manifestSource) : undefined;
+  } catch {
+    manifest = undefined;
+  }
+  checks.push({
+    id: "image-manifest",
+    ...status(
+      manifest?.id === "bocal-unkernel-aarch64-v1",
+      manifest?.id === "bocal-unkernel-aarch64-v1"
+        ? "Pinned image manifest is present."
+        : "Pinned image manifest is absent or invalid.",
+    ),
+  });
+
+  const npmNotices = await read("docs/licenses/npm/THIRD-PARTY.md");
+  const unkernelNotices = await read("docs/licenses/unkernel/THIRD-PARTY.md");
+  checks.push({
+    id: "third-party-notices",
+    ...status(
+      Boolean(npmNotices && unkernelNotices),
+      npmNotices && unkernelNotices
+        ? "Npm and Unkernel third-party notices are present."
+        : "Third-party notices are incomplete.",
+    ),
+  });
+
+  const sbom = await read("docs/sbom/bocal-guest.cdx.json");
+  checks.push({
+    id: "guest-sbom",
+    ...status(Boolean(sbom), sbom ? "Guest SBOM is present." : "Guest SBOM is absent."),
+  });
+
+  const lockfile = await read("pnpm-lock.yaml");
+  checks.push({
+    id: "lockfile",
+    ...status(Boolean(lockfile), lockfile ? "Pinned lockfile is present." : "Lockfile is absent."),
+  });
+
+  return {
+    ready: checks.every((check) => check.status === "ok"),
+    checks,
+  };
+}
+
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*\//, ""))) {
+  const report = await checkReleaseReadiness(process.cwd());
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  if (!report.ready) process.exitCode = 1;
+}

@@ -141,6 +141,10 @@ test("CI policy requires all planned validation commands", () => {
     workflow.replace("run: pnpm test:seccomp:real", "run: pnpm test:unit"),
     /pnpm test:seccomp:real/,
   );
+  expectViolation(
+    workflow.replace("run: pnpm test:release-readiness", "run: pnpm test:unit"),
+    /pnpm test:release-readiness/,
+  );
 });
 
 test("CI builds and gates the pinned Unkernel guest rather than the retired v86 image", () => {
