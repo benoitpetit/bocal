@@ -21,6 +21,7 @@ async function connectTools(
       status: "disabled" | "best-effort" | "active" | "unavailable";
       detail: string;
     };
+    logLines?: string[];
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -60,6 +61,7 @@ async function connectTools(
         }
       : {}),
     ...(options.hostIsolation ? { hostIsolation: options.hostIsolation } : {}),
+    ...(options.logLines ? { logSink: (line: string) => options.logLines?.push(line) } : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -167,6 +169,25 @@ describe("Bocal MCP tools", () => {
       status: "active",
       detail: "Hardened systemd worker scope is active.",
     });
+  });
+
+  it("logs the effective host isolation mode once", async () => {
+    const logLines: string[] = [];
+    const { client } = await connectTools({
+      logLines,
+      hostIsolation: {
+        mode: "required",
+        status: "active",
+        detail: "Hardened systemd worker scope is active.",
+      },
+    });
+
+    await client.callTool({ name: "sandbox_capabilities", arguments: {} });
+    const events = logLines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "host.isolation")
+      .map(({ event, mode, status }) => ({ event, mode, status }));
+    expect(events).toEqual([{ event: "host.isolation", mode: "required", status: "active" }]);
   });
 
   it("advertises the limits enforced by default-created sandboxes", async () => {

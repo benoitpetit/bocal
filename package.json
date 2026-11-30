@@ -19,6 +19,7 @@
     "test:terminal:unkernel:real": "pnpm --filter @bocal/runtime-unkernel build && node --test packages/runtime-unkernel/test/terminal.real.mjs",
     "test:runtime-unkernel:systemd": "pnpm --filter @bocal/runtime-unkernel build && timeout 180s node packages/runtime-unkernel/test/systemd-worker.real.mjs",
     "test:host-isolation:real": "pnpm --filter @bocal/runtime-unkernel build && timeout 180s node packages/runtime-unkernel/test/host-isolation.real.mjs",
+    "test:seccomp:real": "pnpm --filter @bocal/runtime-unkernel build && timeout 180s node packages/runtime-unkernel/test/seccomp.real.mjs",
     "test:runtime-unkernel:gate3": "pnpm --filter @bocal/runtime-unkernel build && timeout 900s node packages/runtime-unkernel/test/gate3.real.test.mjs",
     "test:conformance:unkernel": "pnpm --filter @bocal/protocol... build && pnpm --filter @bocal/core... build && pnpm --filter @bocal/runtime-unkernel... build && pnpm --filter @bocal/conformance build && timeout 300s node packages/conformance/test/unkernel.real.mjs && timeout 300s node packages/runtime-unkernel/test/core.real.mjs",
     "test:benchmark-stats": "node --test scripts/benchmark-stats.test.mjs scripts/benchmark-report.test.mjs scripts/benchmark-unkernel.test.mjs",

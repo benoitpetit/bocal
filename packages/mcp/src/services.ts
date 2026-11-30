@@ -134,6 +134,12 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     options.logLevel ?? "info",
     options.logSink ?? ((line) => process.stderr.write(line)),
   );
+  if (options.hostIsolation) {
+    logger.log("host.isolation", {
+      mode: options.hostIsolation.mode,
+      status: options.hostIsolation.status,
+    });
+  }
   const idempotencyStore = new IdempotencyStore({ clock, maxEntries: 4096 });
   const policy = new PolicyEngine(policyConfig);
   const sandboxes = new SandboxManager({

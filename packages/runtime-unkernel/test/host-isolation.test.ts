@@ -43,6 +43,8 @@ describe("worker host isolation", () => {
     const invocation = buildWorkerSandboxInvocation({
       unsharePath: "/usr/bin/unshare",
       bashPath: "/bin/bash",
+      setprivPath: "/usr/bin/setpriv",
+      seccompFilterPath: "/tmp/bocal-seccomp-test.bpf",
       nodePath: "/usr/bin/node",
       packageRoot: "/home/ben/workspace/bocal/packages/runtime-unkernel",
       repositoryRoot: "/home/ben/workspace/bocal",
@@ -67,6 +69,8 @@ describe("worker host isolation", () => {
     const script = invocation.execArgv.find((part) => part.includes("ulimit -n 64"));
     expect(script).toContain("ulimit -u 128");
     expect(script).toContain("ulimit -c 0");
+    expect(script).toContain("--no-new-privs");
+    expect(script).toContain("--seccomp-filter '/tmp/bocal-seccomp-test.bpf'");
     expect(invocation.execArgv.at(-1)).toBe("/usr/bin/node");
   });
 

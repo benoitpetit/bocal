@@ -12,7 +12,8 @@ export type LogEvent =
   | "file.read"
   | "file.written"
   | "file.listed"
-  | "policy.denied";
+  | "policy.denied"
+  | "host.isolation";
 
 export type LogValue = string | number | boolean | null;
 export type LogRecord = { timestamp: string; event: LogEvent } & Record<string, LogValue>;
@@ -34,6 +35,7 @@ const allowedFields: Record<LogEvent, readonly string[]> = {
   "file.written": ["bytes"],
   "file.listed": ["count"],
   "policy.denied": ["sandbox_id", "error_code"],
+  "host.isolation": ["mode", "status"],
 };
 
 const knownEvents = new Set(Object.keys(allowedFields));
@@ -61,6 +63,8 @@ export class StructuredLogger {
         if (ErrorCodeSchema.safeParse(value).success) entry[field] = value as string;
       } else if (field === "runtime") {
         if (typeof value === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(value)) entry[field] = value;
+      } else if (field === "mode" || field === "status") {
+        if (typeof value === "string" && /^[a-z-]{1,32}$/.test(value)) entry[field] = value;
       } else if (field === "state") {
         if (
           typeof value === "string" &&

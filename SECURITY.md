@@ -14,9 +14,11 @@ the worker can additionally be launched inside a hardened scope: a dedicated
 `unshare` bootstrap creates user, mount, PID, network, UTS and IPC namespaces,
 hides the operator's home directory, exposes only the read-only checkout and
 pinned image, mounts a private tmpfs for worker temporaries, and applies file
-descriptor, process and core-dump rlimits. No seccomp filter is installed and
-there is no separate host UID: an escape can still use permissions available to
-the server account. Use a low-privilege host account for untrusted workloads.
+descriptor, process and core-dump rlimits. It then applies `no_new_privs` and a
+raw seccomp denylist that kills dangerous syscalls such as `ptrace`, `bpf`,
+`keyctl`, mount operations and namespace creation after setup. There is still
+no separate host UID: an escape can use permissions available to the server
+account. Use a low-privilege host account for untrusted workloads.
 
 Linux per-worker systemd resource limits are applied only when a real manager
 probe succeeds. The active profile is `MemoryMax=1024M`, `MemorySwapMax=0`,
@@ -38,8 +40,9 @@ The operator config field `host_isolation` accepts:
 
 `bocal doctor` reports the effective mode and `sandbox_capabilities` returns
 it as `host_isolation`. The real-guest check is
-`pnpm test:host-isolation:real`; it reports `NOT_RUN` when the host cannot
-provide the hardened scope.
+`pnpm test:host-isolation:real` and the seccomp boundary by
+`pnpm test:seccomp:real`; both report `NOT_RUN` when the host cannot provide
+the hardened scope.
 
 ## Supported versions
 
@@ -62,8 +65,8 @@ details in a public issue.
 - Bocal is not hardened for multi-tenant or hostile-code workloads.
 - Resource quotas are host-dependent. They are reported as active only after
   systemd confirms the worker scope; other host platforms are untested.
-- The worker has no separate host identity or syscall filter; Linux namespaces
-  are best-effort and still not a certified boundary.
+- The worker has no separate host identity; Linux namespaces and the seccomp
+  denylist are best-effort and still not a certified boundary.
 - Guest egress denial, bounded workspace behavior, cancellation and cleanup
   have real-guest tests, but tests cannot rule out runtime escapes.
 - The first image release must include its corresponding-source archive,

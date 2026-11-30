@@ -1,8 +1,9 @@
 import { Buffer } from "node:buffer";
 import { type ChildProcess, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type GspV02Message, GspV02RequestSchema } from "@bocal/protocol";
 import {
@@ -16,6 +17,7 @@ import {
   buildSystemdWorkerInvocation,
   probeSystemdResourceControls,
   probeWorkerSandbox,
+  setprivPath,
   stopSystemdWorkerScope,
   systemctlPath,
   systemdManagerEnvironment,
@@ -36,6 +38,7 @@ import {
   type TerminalEnd,
   type TerminalShell,
 } from "./ipc.js";
+import { buildSeccompFilter } from "./seccomp.js";
 
 type GspRequest = Extract<GspV02Message, { type: "request" }>;
 
@@ -189,6 +192,7 @@ export class WorkerSupervisor {
   private workerResourceControl: WorkerHostResourceControl = "none";
   private workerHostIsolation: HostIsolationStatus = "disabled";
   private workerResourceScope: string | undefined;
+  private seccompFilterPath: string | undefined;
   private workerScopeCleanupConfirmed = true;
   private workerManagerEnvironment: Record<string, string> | undefined;
   private closeHandling = false;
@@ -559,15 +563,21 @@ export class WorkerSupervisor {
           if (resolution.enabled) {
             const unshare = unsharePath();
             const bash = workerShellPath();
-            if (!unshare || !bash) {
+            const setpriv = setprivPath();
+            if (!unshare || !bash || !setpriv || process.arch !== "x64") {
               throw new WorkerSupervisorError(
-                "Required host isolation is unavailable because unshare or bash is missing.",
+                "Required host isolation is unavailable on this host.",
               );
             }
+            const filterPath = join(tmpdir(), `bocal-seccomp-${randomUUID()}.bpf`);
+            writeFileSync(filterPath, buildSeccompFilter(process.arch), { mode: 0o600 });
+            this.seccompFilterPath = filterPath;
             const repositoryRoot = resolve(packageRoot, "../..");
             const sandbox = buildWorkerSandboxInvocation({
               unsharePath: unshare,
               bashPath: bash,
+              setprivPath: setpriv,
+              seccompFilterPath: filterPath,
               nodePath: process.execPath,
               packageRoot,
               repositoryRoot,
@@ -886,6 +896,10 @@ export class WorkerSupervisor {
     this.gspByIpcRequest.clear();
     this.ipcByGspId.clear();
     await this.retryWorkerScopeCleanup();
+    if (this.seccompFilterPath) {
+      rmSync(this.seccompFilterPath, { force: true });
+      this.seccompFilterPath = undefined;
+    }
     this.closed = true;
     this.resolveClose?.(exit);
   }

@@ -6,4 +6,5 @@ export * from "./host-isolation.js";
 export * from "./host-resources.js";
 export * from "./instance.js";
 export * from "./ipc.js";
+export * from "./seccomp.js";
 export * from "./supervisor.js";

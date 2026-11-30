@@ -15,6 +15,8 @@ const HOST_ISOLATION_MODES = new Set<string>(["best-effort", "required", "disabl
 export interface WorkerSandboxInvocationInput {
   unsharePath: string;
   bashPath: string;
+  setprivPath: string;
+  seccompFilterPath: string;
   nodePath: string;
   packageRoot: string;
   repositoryRoot: string;
@@ -94,7 +96,9 @@ export function buildWorkerSandboxInvocation(
     lines.push(`mount --bind /tmp/bocal-image ${shellQuote(input.imageDirectory)}`);
     lines.push(`mount -o remount,bind,ro ${shellQuote(input.imageDirectory)}`);
   }
-  lines.push('exec "$1" "$2"');
+  lines.push(
+    `${shellQuote(input.setprivPath)} --no-new-privs --seccomp-filter ${shellQuote(input.seccompFilterPath)} -- "$1" "$2"`,
+  );
 
   return {
     execPath: input.unsharePath,

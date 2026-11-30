@@ -1,13 +1,15 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, constants } from "node:fs";
-import { homedir } from "node:os";
+import { accessSync, constants, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   buildWorkerSandboxInvocation,
   type HostIsolationMode,
   type HostIsolationReport,
   resolveHostIsolation,
 } from "./host-isolation.js";
+import { buildSeccompFilter } from "./seccomp.js";
 
 export const WORKER_HOST_LIMITS = {
   memoryMax: "1024M",
@@ -142,6 +144,10 @@ export function unsharePath(): string | undefined {
 
 export function workerShellPath(): string | undefined {
   return executablePath(["/bin/bash", "/usr/bin/bash"]);
+}
+
+export function setprivPath(): string | undefined {
+  return executablePath(["/usr/bin/setpriv", "/bin/setpriv"]);
 }
 
 export function buildSystemdScopeStopArgs(unitName: string): string[] {
@@ -286,26 +292,35 @@ export async function probeWorkerSandbox(
 ): Promise<boolean> {
   const unshare = unsharePath();
   const bash = workerShellPath();
+  const setpriv = setprivPath();
   const truePath = executablePath(["/usr/bin/true", "/bin/true"]);
-  if (!unshare || !bash || !truePath) return false;
+  if (!unshare || !bash || !setpriv || !truePath || process.arch !== "x64") return false;
 
-  const repositoryRoot = process.cwd();
-  const invocation = buildWorkerSandboxInvocation({
-    unsharePath: unshare,
-    bashPath: bash,
-    nodePath: truePath,
-    packageRoot: repositoryRoot,
-    repositoryRoot,
-    imageDirectory: "/tmp",
-    homeDirectory: homedir(),
-  });
-  const result = await runCommand(
-    invocation.execPath,
-    [...invocation.execArgv, "probe"],
-    managerEnvironment,
-    10_000,
-  );
-  return result.error === undefined && result.status === 0;
+  const filterPath = join(tmpdir(), `bocal-seccomp-probe-${randomUUID()}.bpf`);
+  writeFileSync(filterPath, buildSeccompFilter("x64"), { mode: 0o600 });
+  try {
+    const repositoryRoot = process.cwd();
+    const invocation = buildWorkerSandboxInvocation({
+      unsharePath: unshare,
+      bashPath: bash,
+      setprivPath: setpriv,
+      seccompFilterPath: filterPath,
+      nodePath: truePath,
+      packageRoot: repositoryRoot,
+      repositoryRoot,
+      imageDirectory: "/tmp",
+      homeDirectory: homedir(),
+    });
+    const result = await runCommand(
+      invocation.execPath,
+      [...invocation.execArgv, "probe"],
+      managerEnvironment,
+      10_000,
+    );
+    return result.error === undefined && result.status === 0;
+  } finally {
+    rmSync(filterPath, { force: true });
+  }
 }
 
 export interface DescribeHostIsolationInput {
