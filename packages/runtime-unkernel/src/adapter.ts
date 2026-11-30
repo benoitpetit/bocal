@@ -45,6 +45,8 @@ export interface UnkernelRuntimeAdapterOptions {
   imageDirectory?: string;
   /** Must match the manifest trust root compiled into this adapter. */
   expectedManifestSha256?: string;
+  /** Path to the trusted image manifest; defaults to the source-tree location. */
+  trustedManifestPath?: string;
   bootTimeoutMsForTests?: number;
   gracefulStopMsForTests?: number;
   sigtermWaitMsForTests?: number;
@@ -57,6 +59,7 @@ export interface UnkernelRuntimeAdapterOptions {
 export class UnkernelRuntimeAdapter implements RuntimeAdapter {
   private readonly imageDirectory: string;
   private readonly expectedManifestSha256: string;
+  private readonly trustedManifestPath: string | undefined;
   private readonly hostIsolation: HostIsolationMode;
 
   constructor(private readonly options: UnkernelRuntimeAdapterOptions = {}) {
@@ -70,6 +73,7 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
     }
     this.imageDirectory = imageDirectory;
     this.expectedManifestSha256 = manifestDigest;
+    this.trustedManifestPath = options.trustedManifestPath;
     this.hostIsolation = normalizeHostIsolationMode(options.hostIsolation);
   }
 
@@ -140,6 +144,7 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
         : {}),
       imageDirectory: this.imageDirectory,
       expectedManifestSha256: this.expectedManifestSha256,
+      ...(this.trustedManifestPath ? { trustedManifestPath: this.trustedManifestPath } : {}),
       ...(this.options.hostResourceLimits
         ? { hostResourceLimits: this.options.hostResourceLimits }
         : {}),

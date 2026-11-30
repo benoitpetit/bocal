@@ -20,7 +20,11 @@ import {
 } from "@bocal/runtime-unkernel";
 import type { OperatorConfig } from "./config.js";
 import { verifyImage } from "./images.js";
-import { IMAGE_ID, PINNED_IMAGE_MANIFEST_SHA256 } from "./trusted-manifest.js";
+import {
+  IMAGE_ID,
+  PINNED_IMAGE_MANIFEST_PATH,
+  PINNED_IMAGE_MANIFEST_SHA256,
+} from "./trusted-manifest.js";
 
 export function daemonEntryPath(): string {
   return fileURLToPath(new URL("./daemon.js", import.meta.url));
@@ -46,6 +50,7 @@ export function describeOperatorHostIsolation(config: OperatorConfig): Promise<H
   return describeHostIsolation(config.host_isolation, {
     resourceMode: "auto",
     managerEnvironment: systemdManagerEnvironment(process.env),
+    trustedManifestPath: PINNED_IMAGE_MANIFEST_PATH,
   });
 }
 
@@ -60,6 +65,7 @@ export function createOperatorServices(options: {
   const adapter = new UnkernelRuntimeAdapter({
     imageDirectory: join(options.dataDirectory, "images", "bocal-unkernel-aarch64-v1"),
     expectedManifestSha256: PINNED_IMAGE_MANIFEST_SHA256,
+    trustedManifestPath: PINNED_IMAGE_MANIFEST_PATH,
     hostIsolation: options.config.host_isolation,
   });
   const descriptor = adapter.describe();

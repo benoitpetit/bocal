@@ -4,7 +4,7 @@ import { accessSync, constants, mkdirSync, rmSync, writeFileSync } from "node:fs
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import {
-  buildWorkerSandboxInvocation,
+  buildConfiguredWorkerSandboxInvocation,
   type HostIsolationMode,
   type HostIsolationReport,
   readWorkerIdentity,
@@ -300,6 +300,7 @@ export async function probeSystemdResourceControls(
 
 export async function probeWorkerSandbox(
   managerEnvironment: Record<string, string>,
+  trustedManifestPath?: string,
 ): Promise<boolean> {
   const unshare = unsharePath();
   const bash = workerShellPath();
@@ -318,7 +319,7 @@ export async function probeWorkerSandbox(
   writeFileSync(filterPath, buildSeccompFilter("x64"), { mode: 0o600 });
   try {
     const repositoryRoot = process.cwd();
-    const invocation = buildWorkerSandboxInvocation({
+    const invocation = buildConfiguredWorkerSandboxInvocation({
       unsharePath: unshare,
       bashPath: bash,
       setprivPath: setpriv,
@@ -328,7 +329,7 @@ export async function probeWorkerSandbox(
       packageRoot: repositoryRoot,
       repositoryRoot,
       imageDirectory,
-      trustedManifestPath: join(repositoryRoot, "images/unkernel-aarch64-v1/manifest.json"),
+      ...(trustedManifestPath ? { trustedManifestPath } : {}),
       homeDirectory: homedir(),
     });
     const result = await runCommand(
@@ -350,6 +351,7 @@ export interface DescribeHostIsolationInput {
   systemctlPath?: string;
   managerEnvironment: Record<string, string>;
   resourceMode?: "auto" | "required" | "disabled";
+  trustedManifestPath?: string;
   resourceControlsAvailable?: boolean;
   isolationAvailable?: boolean;
 }
@@ -371,7 +373,7 @@ export async function describeHostIsolation(
   const isolationAvailable =
     input.isolationAvailable ??
     (resourceControlsAvailable && systemdRun !== undefined && systemctl !== undefined
-      ? await probeWorkerSandbox(input.managerEnvironment)
+      ? await probeWorkerSandbox(input.managerEnvironment, input.trustedManifestPath)
       : false);
 
   const resolution = resolveHostIsolation({

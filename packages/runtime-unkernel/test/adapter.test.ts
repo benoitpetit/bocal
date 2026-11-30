@@ -63,6 +63,26 @@ describe("Unkernel runtime adapter contract", () => {
     await expect(instance.ready(new AbortController().signal)).rejects.toThrow(/cgroup/i);
   });
 
+  it("passes the trusted image manifest path through to the worker", async () => {
+    const trustedManifestPath =
+      "/tmp/bocal-package/resources/bocal-unkernel-aarch64-v1/manifest.json";
+    const adapter = new UnkernelRuntimeAdapter({
+      workerEntryForTests: "trusted-manifest-worker.mjs",
+      hostResourceLimits: "disabled",
+      trustedManifestPath,
+    });
+    const instance = await adapter.create(options(adapter), new AbortController().signal);
+
+    try {
+      await expect(instance.ready(new AbortController().signal)).resolves.toMatchObject({
+        image_id: "bocal-unkernel-aarch64-v1",
+      });
+      expect(instance.workerStderr).toContain(`BOCAL_TRUSTED_MANIFEST_PATH:${trustedManifestPath}`);
+    } finally {
+      await instance.destroy();
+    }
+  });
+
   it("rejects an aborted create and invalid image-directory configuration", async () => {
     expect(() => new UnkernelRuntimeAdapter({ imageDirectory: "relative/path" })).toThrow(
       /absolute/i,

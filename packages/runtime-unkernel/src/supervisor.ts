@@ -3,11 +3,11 @@ import { type ChildProcess, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type GspV02Message, GspV02RequestSchema } from "@bocal/protocol";
 import {
-  buildWorkerSandboxInvocation,
+  buildConfiguredWorkerSandboxInvocation,
   type HostIsolationMode,
   type HostIsolationStatus,
   normalizeHostIsolationMode,
@@ -61,6 +61,7 @@ const WORKER_TEST_FIXTURES = new Set([
   "stuck-worker.mjs",
   "systemd-descendant-worker.mjs",
   "terminal-worker.mjs",
+  "trusted-manifest-worker.mjs",
   "identity-worker.mjs",
   "evasion-worker.mjs",
 ]);
@@ -93,9 +94,10 @@ function getSystemdResourceControlAvailability(
 
 function getHostIsolationAvailability(
   managerEnvironment: Record<string, string>,
+  trustedManifestPath?: string,
 ): Promise<boolean> {
   if (!cachedHostIsolation) {
-    cachedHostIsolation = probeWorkerSandbox(managerEnvironment);
+    cachedHostIsolation = probeWorkerSandbox(managerEnvironment, trustedManifestPath);
   }
   return cachedHostIsolation;
 }
@@ -127,6 +129,7 @@ export interface WorkerSupervisorOptions {
   sigkillWaitMsForTests?: number;
   imageDirectory?: string;
   expectedManifestSha256?: string;
+  trustedManifestPath?: string;
   /** Linux per-worker cgroup limits; auto uses them only when systemd confirms support. */
   hostResourceLimits?: "auto" | "required" | "disabled";
   /** Requires the hardened systemd worker scope when set to required. */
@@ -170,6 +173,18 @@ function decodeTerminalData(value: string): Uint8Array {
   return Uint8Array.from(bytes);
 }
 
+function workerRepositoryRoot(packageRoot: string): string {
+  const bocalPackageRoot = resolve(packageRoot, "../../..");
+  const bundledNodeModulesRoot = resolve(bocalPackageRoot, "..");
+  const isBundledNpmRuntime =
+    basename(packageRoot) === "runtime-unkernel" &&
+    basename(dirname(packageRoot)) === "@bocal" &&
+    basename(resolve(packageRoot, "../..")) === "node_modules" &&
+    basename(bocalPackageRoot) === "bocal" &&
+    basename(bundledNodeModulesRoot) === "node_modules";
+  return isBundledNpmRuntime ? bundledNodeModulesRoot : resolve(packageRoot, "../..");
+}
+
 export class WorkerSupervisor {
   readonly generation: number;
 
@@ -181,6 +196,7 @@ export class WorkerSupervisor {
   private readonly sigkillWaitMs: number;
   private readonly imageDirectory: string | undefined;
   private readonly expectedManifestSha256: string | undefined;
+  private readonly trustedManifestPath: string | undefined;
   private readonly hostResourceLimits: "auto" | "required" | "disabled";
   private readonly hostIsolation: HostIsolationMode;
   private child?: ChildProcess;
@@ -265,6 +281,7 @@ export class WorkerSupervisor {
     this.sigkillWaitMs = options.sigkillWaitMsForTests ?? SIGKILL_WAIT_MS;
     this.imageDirectory = options.imageDirectory;
     this.expectedManifestSha256 = options.expectedManifestSha256;
+    this.trustedManifestPath = options.trustedManifestPath;
     this.hostResourceLimits = options.hostResourceLimits ?? "auto";
   }
 
@@ -527,6 +544,9 @@ export class WorkerSupervisor {
       ...(this.expectedManifestSha256
         ? { BOCAL_EXPECTED_IMAGE_MANIFEST_SHA256: this.expectedManifestSha256 }
         : {}),
+      ...(this.trustedManifestPath
+        ? { BOCAL_TRUSTED_MANIFEST_PATH: resolve(this.trustedManifestPath) }
+        : {}),
       ...(this.workerEnvironmentForTests ?? {}),
     };
     let executable = process.execPath;
@@ -566,7 +586,7 @@ export class WorkerSupervisor {
           systemctl !== undefined &&
           (await getSystemdResourceControlAvailability(systemdPath, systemctl, managerEnvironment));
         const isolationAvailable = resourceControlsAvailable
-          ? await getHostIsolationAvailability(managerEnvironment)
+          ? await getHostIsolationAvailability(managerEnvironment, this.trustedManifestPath)
           : false;
         const resolution = resolveHostIsolation({
           platform: process.platform,
@@ -601,23 +621,23 @@ export class WorkerSupervisor {
             const filterPath = join(tmpdir(), `bocal-seccomp-${randomUUID()}.bpf`);
             writeFileSync(filterPath, buildSeccompFilter(process.arch), { mode: 0o600 });
             this.seccompFilterPath = filterPath;
-            const repositoryRoot = resolve(packageRoot, "../..");
-            const sandbox = buildWorkerSandboxInvocation({
+            const repositoryRoot = workerRepositoryRoot(packageRoot);
+            const sandbox = buildConfiguredWorkerSandboxInvocation({
               unsharePath: unshare,
               bashPath: bash,
               setprivPath: setpriv,
               seccompFilterPath: filterPath,
               workerIdentity: identity,
               nodePath: process.execPath,
+              workerEntryPath: entry,
               packageRoot,
               repositoryRoot,
               imageDirectory: resolve(
                 this.imageDirectory ?? resolve(repositoryRoot, ".build/unkernel-image/distro"),
               ),
-              trustedManifestPath: resolve(
-                repositoryRoot,
-                "images/unkernel-aarch64-v1/manifest.json",
-              ),
+              ...(this.trustedManifestPath
+                ? { trustedManifestPath: this.trustedManifestPath }
+                : {}),
               homeDirectory: homedir(),
             });
             workerNodePath = sandbox.execPath;

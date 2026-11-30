@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  buildConfiguredWorkerSandboxInvocation,
   buildWorkerSandboxInvocation,
   normalizeHostIsolationMode,
   parseSubidFile,
@@ -109,6 +110,48 @@ describe("worker host isolation", () => {
     expect(script).toContain("chown -R 1:1 /tmp/bocal-image");
     expect(script).toContain("/tmp/bocal-trusted/manifest.json");
     expect(invocation.execArgv.at(-1)).toBe("/usr/bin/node");
+  });
+
+  it("uses bundled worker paths and masks the host home for an installed package", () => {
+    const repositoryRoot = "/tmp/bocal-package/node_modules";
+    const workerEntryPath =
+      "/tmp/bocal-package/node_modules/bocal/node_modules/@bocal/runtime-unkernel/dist/worker.js";
+    const trustedManifestPath =
+      "/tmp/bocal-package/resources/bocal-unkernel-aarch64-v1/manifest.json";
+    const input = {
+      unsharePath: "/usr/bin/unshare",
+      bashPath: "/bin/bash",
+      setprivPath: "/usr/bin/setpriv",
+      seccompFilterPath: "/tmp/bocal-seccomp-test.bpf",
+      workerIdentity: {
+        hostUid: 1000,
+        hostGid: 1000,
+        workerUid: 100000,
+        workerGid: 100000,
+      },
+      nodePath: "/usr/bin/node",
+      packageRoot: "/tmp/bocal-package/node_modules/bocal/node_modules/@bocal/runtime-unkernel",
+      repositoryRoot,
+      imageDirectory: "/tmp/bocal-package/data/images/bocal-unkernel-aarch64-v1",
+      trustedManifestPath,
+      workerEntryPath,
+      homeDirectory: "/home/ben",
+    };
+    const invocation = buildConfiguredWorkerSandboxInvocation(input);
+
+    const script = invocation.execArgv.find((part) => part.includes("ulimit -n 64"));
+    expect(script).toContain(
+      `/usr/bin/cp -a '${trustedManifestPath}' /tmp/bocal-trusted/manifest.json`,
+    );
+    expect(script).not.toContain(`${repositoryRoot}/images/unkernel-aarch64-v1/manifest.json`);
+    expect(script).toContain(
+      "mount --bind '/tmp/bocal-package/node_modules' '/tmp/bocal-repo/node_modules'",
+    );
+    expect(script).toContain(
+      `-- "$1" '/tmp/bocal-repo/node_modules/bocal/node_modules/@bocal/runtime-unkernel/dist/worker.js'`,
+    );
+    expect(script).toContain("mount -t tmpfs tmpfs '/home/ben'");
+    expect(script).toContain("cd /tmp/bocal-worker");
   });
 
   it("recognizes a SIGKILL under cgroup control as a likely resource limit", () => {

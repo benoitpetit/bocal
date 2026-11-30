@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 export type HostIsolationMode = "best-effort" | "required" | "disabled";
 
@@ -74,17 +74,25 @@ export interface WorkerSandboxInvocationInput {
   seccompFilterPath: string;
   workerIdentity: WorkerIdentity;
   nodePath: string;
+  workerEntryPath?: string;
   packageRoot: string;
   repositoryRoot: string;
   imageDirectory: string;
   trustedManifestPath: string;
-  homeDirectory?: string;
+  homeDirectory: string;
 }
 
 export interface WorkerSandboxInvocation {
   execPath: string;
   execArgv: string[];
 }
+
+export type ConfiguredWorkerSandboxInvocationInput = Omit<
+  WorkerSandboxInvocationInput,
+  "trustedManifestPath"
+> & {
+  trustedManifestPath?: string;
+};
 
 function shellQuote(value: string): string {
   if (!value || value.includes("\0") || value.includes("'")) {
@@ -101,6 +109,24 @@ function mountReadOnly(source: string, destination: string): string[] {
   ];
 }
 
+function workerEntryInSandbox(input: WorkerSandboxInvocationInput): string | undefined {
+  if (!input.workerEntryPath) return undefined;
+  const entryRelativeToRepository = relative(input.repositoryRoot, input.workerEntryPath);
+  if (
+    !entryRelativeToRepository ||
+    entryRelativeToRepository === ".." ||
+    entryRelativeToRepository.startsWith(`..${sep}`) ||
+    isAbsolute(entryRelativeToRepository)
+  ) {
+    throw new TypeError("Worker entry must be inside the read-only repository root.");
+  }
+  const repositoryMountPath =
+    basename(input.repositoryRoot) === "node_modules"
+      ? "/tmp/bocal-repo/node_modules"
+      : "/tmp/bocal-repo";
+  return resolve(repositoryMountPath, entryRelativeToRepository);
+}
+
 /**
  * Builds the Linux namespace wrapper for a worker. The unshare process keeps
  * the inherited Node IPC descriptor, so no host shell command is ever run for
@@ -112,6 +138,11 @@ export function buildWorkerSandboxInvocation(
 ): WorkerSandboxInvocation {
   const homeDirectory = input.homeDirectory;
   const nodeDirectory = dirname(input.nodePath);
+  const repositoryMountPath =
+    basename(input.repositoryRoot) === "node_modules"
+      ? "/tmp/bocal-repo/node_modules"
+      : "/tmp/bocal-repo";
+  const workerEntryPath = workerEntryInSandbox(input);
   const lines = [
     "set -e",
     "mount --make-rprivate /",
@@ -127,7 +158,7 @@ export function buildWorkerSandboxInvocation(
     ...mountReadOnly("/lib64", "/lib64"),
     ...mountReadOnly("/etc", "/etc"),
     "mkdir -p /tmp/bocal-repo /tmp/bocal-image /tmp/bocal-node /tmp/bocal-trusted",
-    ...mountReadOnly(input.repositoryRoot, "/tmp/bocal-repo"),
+    ...mountReadOnly(input.repositoryRoot, repositoryMountPath),
     ...mountReadOnly(nodeDirectory, "/tmp/bocal-node"),
   ];
 
@@ -140,19 +171,16 @@ export function buildWorkerSandboxInvocation(
     `/usr/bin/cp -a ${shellQuote(input.trustedManifestPath)} /tmp/bocal-trusted/manifest.json`,
   );
   lines.push("chown -R 1:1 /tmp/bocal-trusted");
-  if (homeDirectory && input.repositoryRoot.startsWith(`${homeDirectory}/`)) {
-    lines.push(`mount -t tmpfs tmpfs ${shellQuote(homeDirectory)}`);
-    lines.push(`mkdir -p ${shellQuote(input.repositoryRoot)}`);
-    lines.push(`mount --bind /tmp/bocal-repo ${shellQuote(input.repositoryRoot)}`);
-    lines.push(`mount -o remount,bind,ro ${shellQuote(input.repositoryRoot)}`);
-  }
-  if (homeDirectory && nodeDirectory.startsWith(`${homeDirectory}/`)) {
+  lines.push(`mount -t tmpfs tmpfs ${shellQuote(homeDirectory)}`);
+  if (nodeDirectory.startsWith(`${homeDirectory}/`)) {
     lines.push(`mkdir -p ${shellQuote(nodeDirectory)}`);
     lines.push(`mount --bind /tmp/bocal-node ${shellQuote(nodeDirectory)}`);
     lines.push(`mount -o remount,bind,ro ${shellQuote(nodeDirectory)}`);
   }
+  lines.push("cd /tmp/bocal-worker");
+  const workerEntryArgument = workerEntryPath ? shellQuote(workerEntryPath) : '"$2"';
   lines.push(
-    `${shellQuote(input.setprivPath)} --no-new-privs --reuid 1 --regid 1 --clear-groups --seccomp-filter ${shellQuote(input.seccompFilterPath)} -- "$1" "$2"`,
+    `${shellQuote(input.setprivPath)} --no-new-privs --reuid 1 --regid 1 --clear-groups --seccomp-filter ${shellQuote(input.seccompFilterPath)} -- "$1" ${workerEntryArgument}`,
   );
 
   return {
@@ -184,6 +212,15 @@ export function buildWorkerSandboxInvocation(
       input.nodePath,
     ],
   };
+}
+
+export function buildConfiguredWorkerSandboxInvocation(
+  input: ConfiguredWorkerSandboxInvocationInput,
+): WorkerSandboxInvocation {
+  const trustedManifestPath =
+    input.trustedManifestPath ??
+    resolve(input.repositoryRoot, "images/unkernel-aarch64-v1/manifest.json");
+  return buildWorkerSandboxInvocation({ ...input, trustedManifestPath });
 }
 
 export type WorkerExitLike = { code: number | null; signal: string | null };

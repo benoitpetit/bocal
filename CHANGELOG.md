@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to Bocal are recorded here. The format follows Keep a
-Changelog conventions. **No public release is available yet**; see
+Changelog conventions. **A public release is available**; see
 [CONTRIBUTING.md](CONTRIBUTING.md) for the publication procedure.
 
 ## [Unreleased]
@@ -30,6 +30,17 @@ Changelog conventions. **No public release is available yet**; see
 - The npm tarball name in `CONTRIBUTING.md` (`bocal-0.1.0.tgz`).
 - False positives `noTemplateCurlyInString` on Alpine shell literals in the
   license scripts.
+
+## [0.1.1] — 2026-11-30
+
+### Fixed
+
+- Published package could not boot a guest: the runtime resolved its trusted
+  image manifest from a source-tree path that does not exist in the published
+  layout. The CLI now passes its bundled trust root, and host isolation loads
+  the worker from the read-only package mount.
+- Host isolation now masks the operator's home directory even when the npm
+  package is installed outside it.
 
 ## [0.1.0] — 2026-11-30
 

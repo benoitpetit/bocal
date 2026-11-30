@@ -46,6 +46,22 @@ describe("Unkernel child process supervision", () => {
     await expect(supervisor.exit).resolves.toMatchObject({ signal: null });
   });
 
+  it("passes the trusted image manifest path to the worker process", async () => {
+    const supervisor = new WorkerSupervisor(17, {
+      workerEntryForTests: "trusted-manifest-worker.mjs",
+      trustedManifestPath: "/tmp/bocal-trusted-manifest/manifest.json",
+      hostResourceLimits: "disabled",
+    });
+    supervisors.push(supervisor);
+
+    await expect(supervisor.start(64)).resolves.toMatchObject({
+      image_id: "bocal-unkernel-aarch64-v1",
+    });
+    expect(supervisor.stderrTail).toContain(
+      "BOCAL_TRUSTED_MANIFEST_PATH:/tmp/bocal-trusted-manifest/manifest.json",
+    );
+  });
+
   it("cancels an aborted boot, confirms exit and allows repeat destroy", async () => {
     const supervisor = createSupervisor("slow-worker.mjs", 500);
     const controller = new AbortController();
