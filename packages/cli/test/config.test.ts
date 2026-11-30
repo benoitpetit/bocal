@@ -102,6 +102,21 @@ describe("operator configuration", () => {
     expect(() => parseOperatorConfig({ ...operatorConfig, network: "allowlist" })).toThrow();
   });
 
+  it("keeps agent terminal access disabled by default", () => {
+    expect(defaultOperatorConfig().allow_agent_terminal).toBe(false);
+    expect(
+      parseOperatorConfig({ ...operatorConfig, allow_agent_terminal: true }).allow_agent_terminal,
+    ).toBe(true);
+  });
+
+  it("accepts a bounded concurrent job limit", () => {
+    expect(defaultOperatorConfig().max_concurrent_jobs).toBe(1);
+    expect(
+      parseOperatorConfig({ ...operatorConfig, max_concurrent_jobs: 2 }).max_concurrent_jobs,
+    ).toBe(2);
+    expect(() => parseOperatorConfig({ ...operatorConfig, max_concurrent_jobs: 3 })).toThrow();
+  });
+
   it("uses per-platform private data directory defaults", () => {
     expect(defaultDataDirectory({ platform: "linux", homeDirectory: "/home/ben", env: {} })).toBe(
       "/home/ben/.local/share/bocal",

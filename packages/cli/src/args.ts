@@ -22,6 +22,8 @@ export interface CliArguments {
   json: boolean;
   yes: boolean;
   shell: ShellProfile;
+  wait: boolean;
+  timeoutMs: number;
   action?: string;
   rest: string[];
 }
@@ -41,6 +43,8 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let json = false;
   let yes = false;
   let shell: ShellProfile = "bash";
+  let wait = false;
+  let timeoutMs = 10_000;
   const positionals: string[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -70,6 +74,14 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       yes = true;
     } else if (argument === "--stdio") {
       positionals.push(argument);
+    } else if (argument === "--wait") {
+      wait = true;
+    } else if (argument === "--timeout") {
+      const value = optionValue(argv, index, argument);
+      timeoutMs = Number(value);
+      if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
+        throw new Error("--timeout must be between 1 and 60000 milliseconds.");
+      }
     } else if (argument === "-h" || argument === "--help") {
       positionals.push("help");
     } else if (argument.startsWith("--")) {
@@ -90,6 +102,8 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     json,
     yes,
     shell,
+    wait,
+    timeoutMs,
     rest: [] as string[],
   };
   const [first, second, third, ...extra] = positionals;

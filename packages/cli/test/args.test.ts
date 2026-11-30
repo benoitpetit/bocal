@@ -24,6 +24,8 @@ describe("CLI arguments", () => {
       json: false,
       yes: false,
       shell: "bash",
+      wait: false,
+      timeoutMs: 10_000,
       rest: [],
     });
   });
@@ -53,6 +55,20 @@ describe("CLI arguments", () => {
       json: true,
     });
     expect(() => parseArgs(["sandbox", "shell", "id", "--shell", "zsh"])).toThrow(/--shell/);
+  });
+
+  it("accepts wait and timeout options for sandbox exec", () => {
+    const args = parseArgs([
+      "sandbox",
+      "exec",
+      "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "echo",
+      "hi",
+      "--wait",
+      "--timeout",
+      "1500",
+    ]);
+    expect(args).toMatchObject({ action: "exec", wait: true, timeoutMs: 1500 });
   });
 
   it("accepts stdio only as the explicit serve mode", () => {

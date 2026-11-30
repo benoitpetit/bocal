@@ -11,6 +11,7 @@ export interface PolicyConfig {
   maxSandboxes: number;
   maxMemoryMiB: number;
   maxTtlMs: number;
+  maxConcurrentJobs?: number;
   maxExecMs?: number;
   maxOutputBytes?: number;
   maxFileBytes?: number;
@@ -54,6 +55,10 @@ export class PolicyEngine {
       config.maxMemoryMiB > 256 ||
       config.maxTtlMs < 1 ||
       config.maxTtlMs > 3_600_000 ||
+      (config.maxConcurrentJobs !== undefined &&
+        (!Number.isInteger(config.maxConcurrentJobs) ||
+          config.maxConcurrentJobs < 1 ||
+          config.maxConcurrentJobs > 2)) ||
       (config.maxExecMs !== undefined &&
         (!Number.isInteger(config.maxExecMs) ||
           config.maxExecMs < 1 ||
@@ -179,6 +184,10 @@ export class PolicyEngine {
     let total = 0;
     for (const reservation of this.reservations.values()) total += reservation.memoryMiB;
     return total;
+  }
+
+  get maxConcurrentJobs() {
+    return this.config.maxConcurrentJobs ?? 1;
   }
 
   isOwner(sandboxId: string, ownerId: string) {

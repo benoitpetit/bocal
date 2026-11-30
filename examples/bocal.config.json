@@ -5,6 +5,8 @@
   "network": "none",
   "host_isolation": "best-effort",
   "max_sandboxes": 1,
+  "max_concurrent_jobs": 1,
+  "allow_agent_terminal": false,
   "memory_mib_max": 256,
   "ttl_ms_max": 900000,
   "max_exec_ms": 10000,

@@ -21,6 +21,7 @@ export const CLI_HELP = [
   "  sandbox status <id>            Inspect one sandbox",
   "  sandbox destroy <id>           Destroy one sandbox",
   "  sandbox exec <id> <command>    Run a non-interactive command",
+  "                                 --wait [--timeout <ms>] waits for the job result",
   "  sandbox shell <id> [--shell bash|sh|ash]",
   "  sandbox job <id> status|cancel <job-id>",
   "  sandbox file <id> read|write|list <path> [text]",
@@ -85,6 +86,24 @@ export async function waitForSandboxReady(
   throw new CoreError("TIMEOUT", "The sandbox did not become ready before the boot deadline.");
 }
 
+export async function waitForJob(
+  callTool: (name: "sandbox_job_status", input: Record<string, unknown>) => Promise<unknown>,
+  sandboxId: string,
+  jobId: string,
+  timeoutMs: number,
+): Promise<Record<string, unknown>> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const output = (await callTool("sandbox_job_status", {
+      sandbox_id: sandboxId,
+      job_id: jobId,
+    })) as Record<string, unknown>;
+    if (output.state !== "running" && output.state !== "queued") return output;
+    await delay(25);
+  }
+  throw new CoreError("TIMEOUT", "The job did not finish before the wait deadline.");
+}
+
 async function runDaemonCommand(context: CommandContext): Promise<number> {
   const action = context.args.action;
   if (action === "start") {
@@ -135,7 +154,24 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       const id = requiredId(first);
       const command = [second, ...rest].filter((part) => part !== undefined).join(" ");
       if (command.length === 0) throw new CoreError("INVALID_ARGUMENT", "A command is required.");
-      emit(context, await client.callTool("sandbox_exec", { sandbox_id: id, command }));
+      const started = (await client.callTool("sandbox_exec", {
+        sandbox_id: id,
+        command,
+      })) as { job_id?: string };
+      if (context.args.wait) {
+        if (!started.job_id) throw new CoreError("INTERNAL", "Worker did not return a job id.");
+        emit(
+          context,
+          await waitForJob(
+            (name, input) => client.callTool(name, input),
+            id,
+            started.job_id,
+            context.args.timeoutMs,
+          ),
+        );
+      } else {
+        emit(context, started);
+      }
       return 0;
     }
     if (action === "shell") {

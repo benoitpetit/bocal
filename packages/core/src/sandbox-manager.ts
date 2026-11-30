@@ -42,7 +42,7 @@ interface ManagedSandbox {
   generation: number;
   abortController: AbortController;
   instance?: RuntimeInstance;
-  activeJobId: string | null;
+  activeJobIds: Set<string>;
   activeFileOperations: number;
   activeTerminal?: RuntimeTerminal | undefined;
   onRuntimeStopped?: (jobState: "cancelled" | "timed_out" | "failed") => void;
@@ -142,7 +142,7 @@ export class SandboxManager {
       expiresAtMonotonic: this.options.clock.monotonicMs() + restored.limits.ttl_ms,
       generation: 1,
       abortController: new AbortController(),
-      activeJobId: null,
+      activeJobIds: new Set<string>(),
       activeFileOperations: 0,
       lastError: this.copyErrorInfo(error),
     });
@@ -176,7 +176,7 @@ export class SandboxManager {
       expiresAtMonotonic: this.options.clock.monotonicMs() + effective.ttl_ms,
       generation: 1,
       abortController: new AbortController(),
-      activeJobId: null,
+      activeJobIds: new Set<string>(),
       activeFileOperations: 0,
       lastError: null,
       sandbox: {
@@ -209,7 +209,7 @@ export class SandboxManager {
     const record = this.requireOwned(ownerId, sandboxId);
     return {
       sandbox: this.copySandbox(record.sandbox),
-      active_job_id: record.activeJobId,
+      active_job_id: record.activeJobIds.values().next().value ?? null,
       last_error: this.copyErrorInfo(record.lastError),
     };
   }
@@ -232,14 +232,18 @@ export class SandboxManager {
     onRuntimeStopped: (jobState: "cancelled" | "timed_out" | "failed") => void,
   ): JobRuntimeLease {
     const record = this.requireReady(ownerId, sandboxId);
-    if (record.activeJobId || record.activeFileOperations > 0 || record.activeTerminal) {
+    if (
+      record.activeJobIds.size >= this.options.policy.maxConcurrentJobs ||
+      record.activeFileOperations > 0 ||
+      record.activeTerminal
+    ) {
       throw new CoreError("BUSY", "A job or terminal is already active in this sandbox.", {
         retryable: true,
       });
     }
     const runtime = record.instance;
     if (!runtime) throw new CoreError("NOT_READY", "Sandbox runtime is not ready.");
-    record.activeJobId = jobId;
+    record.activeJobIds.add(jobId);
     record.onRuntimeStopped = onRuntimeStopped;
     const generation = record.generation;
     let released = false;
@@ -252,8 +256,7 @@ export class SandboxManager {
       release: () => {
         if (released) return;
         released = true;
-        if (record.activeJobId === jobId) {
-          record.activeJobId = null;
+        if (record.activeJobIds.delete(jobId) && record.activeJobIds.size === 0) {
           delete record.onRuntimeStopped;
         }
       },
@@ -265,7 +268,7 @@ export class SandboxManager {
   acquireFileOperation(ownerId: string, sandboxId: string, mutating = true): RuntimeLease {
     const record = this.requireReady(ownerId, sandboxId);
     if (
-      record.activeJobId ||
+      record.activeJobIds.size > 0 ||
       record.activeFileOperations > 0 ||
       (mutating && record.activeTerminal)
     ) {
@@ -297,7 +300,7 @@ export class SandboxManager {
     signal: AbortSignal,
   ): Promise<TerminalLease> {
     const record = this.requireReady(ownerId, sandboxId);
-    if (record.activeJobId || record.activeFileOperations > 0 || record.activeTerminal) {
+    if (record.activeJobIds.size > 0 || record.activeFileOperations > 0 || record.activeTerminal) {
       throw new CoreError("BUSY", "A job or terminal is already active in this sandbox.", {
         retryable: true,
       });

@@ -1,7 +1,7 @@
 import { PolicyEngine } from "../src/index.js";
 import { IMAGE_ID, RUNTIME_ID } from "./helpers.js";
 
-export function makePolicy(maxSandboxes = 1) {
+export function makePolicy(maxSandboxes = 1, maxConcurrentJobs = 1) {
   return new PolicyEngine({
     defaultRuntime: RUNTIME_ID,
     defaultImage: IMAGE_ID,
@@ -18,5 +18,6 @@ export function makePolicy(maxSandboxes = 1) {
     maxSandboxes,
     maxMemoryMiB: 256,
     maxTtlMs: 3_600_000,
+    maxConcurrentJobs,
   });
 }

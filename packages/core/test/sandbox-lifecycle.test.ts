@@ -33,6 +33,72 @@ describe("sandbox lifecycle", () => {
     expect(created.image).toBe(IMAGE_ID);
   });
 
+  it("bounds concurrent jobs per sandbox while leaving file operations exclusive", async () => {
+    const { manager, sandbox } = await makeReadySandbox();
+    const first = manager.acquireJob(
+      "owner-a",
+      sandbox.sandbox_id,
+      "1bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      () => undefined,
+    );
+    expect(() =>
+      manager.acquireJob(
+        "owner-a",
+        sandbox.sandbox_id,
+        "2bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        () => undefined,
+      ),
+    ).toThrow(/BUSY|already active/i);
+    expect(() => manager.acquireFileOperation("owner-a", sandbox.sandbox_id)).toThrow(
+      /BUSY|already active/i,
+    );
+    first.release();
+    const second = manager.acquireJob(
+      "owner-a",
+      sandbox.sandbox_id,
+      "3bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      () => undefined,
+    );
+    second.release();
+    expect((await manager.status("owner-a", sandbox.sandbox_id)).active_job_id).toBeNull();
+  });
+
+  it("allows the operator-configured concurrent job bound", async () => {
+    const runtime = makeRuntimeAdapter();
+    const clock = new ManualClock();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy: makePolicy(1, 2),
+      clock,
+      idFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    });
+    const sandbox = await manager.create("owner-a", {});
+    runtime.readyGate.resolve(readyGuest());
+    await flushPromises();
+    const first = manager.acquireJob(
+      "owner-a",
+      sandbox.sandbox_id,
+      "1bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      () => undefined,
+    );
+    const second = manager.acquireJob(
+      "owner-a",
+      sandbox.sandbox_id,
+      "2bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      () => undefined,
+    );
+    expect(() =>
+      manager.acquireJob(
+        "owner-a",
+        sandbox.sandbox_id,
+        "3bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        () => undefined,
+      ),
+    ).toThrow(/BUSY|already active/i);
+    first.release();
+    second.release();
+  });
+
   it("persists created and destroyed sandboxes through an optional state sink", async () => {
     const runtime = makeRuntimeAdapter();
     const clock = new ManualClock();

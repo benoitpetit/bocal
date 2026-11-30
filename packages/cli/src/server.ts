@@ -69,6 +69,7 @@ export function createOperatorServices(options: {
     ...(options.hostIsolation ? { hostIsolation: options.hostIsolation } : {}),
     ...(options.recoveryRecords ? { recoveryRecords: options.recoveryRecords } : {}),
     ...(options.stateSink ? { stateSink: options.stateSink } : {}),
+    allowAgentTerminal: options.config.allow_agent_terminal,
     policy: {
       defaultRuntime: options.config.default_runtime,
       defaultImage: options.config.allowed_images[0] ?? IMAGE_ID,
@@ -76,6 +77,7 @@ export function createOperatorServices(options: {
       allowedImages: options.config.allowed_images,
       allowedCapabilities: descriptor.capabilities,
       maxSandboxes: options.config.max_sandboxes,
+      maxConcurrentJobs: options.config.max_concurrent_jobs,
       maxMemoryMiB: options.config.memory_mib_max,
       maxTtlMs: options.config.ttl_ms_max,
       maxExecMs: options.config.max_exec_ms,

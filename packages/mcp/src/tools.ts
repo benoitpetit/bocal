@@ -10,6 +10,7 @@ import {
 import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import type { ToolCallBackend } from "./local-control.js";
 import type { BocalServices } from "./services.js";
+import type { AgentTerminalService } from "./terminal-service.js";
 
 const descriptions: Record<ToolName, string> = {
   sandbox_capabilities:
@@ -24,6 +25,11 @@ const descriptions: Record<ToolName, string> = {
   sandbox_file_read: "Read one regular file under the guest workspace.",
   sandbox_file_write: "Atomically write one file under the guest workspace.",
   sandbox_file_list: "List one guest workspace directory page.",
+  sandbox_terminal_open: "Open an operator-enabled interactive guest terminal.",
+  sandbox_terminal_write: "Write bytes to an open agent terminal.",
+  sandbox_terminal_read: "Read bounded output from an open agent terminal.",
+  sandbox_terminal_resize: "Resize an open agent terminal.",
+  sandbox_terminal_close: "Close an open agent terminal.",
 };
 
 const annotations: Record<
@@ -113,6 +119,41 @@ const annotations: Record<
     idempotentHint: true,
     openWorldHint: false,
   },
+  sandbox_terminal_open: {
+    title: "Open agent terminal",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  sandbox_terminal_write: {
+    title: "Write agent terminal",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  sandbox_terminal_read: {
+    title: "Read agent terminal",
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  sandbox_terminal_resize: {
+    title: "Resize agent terminal",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  sandbox_terminal_close: {
+    title: "Close agent terminal",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
 };
 
 type ToolHandlers = { [Name in ToolName]: (input: ToolInput<Name>) => Promise<ToolOutput<Name>> };
@@ -138,7 +179,10 @@ function publicError(error: unknown): ErrorInfo {
   };
 }
 
-export function createServiceToolBackend(services: BocalServices): ToolCallBackend {
+export function createServiceToolBackend(
+  services: BocalServices,
+  terminals: AgentTerminalService = services.terminals,
+): ToolCallBackend {
   const handlers: ToolHandlers = {
     sandbox_capabilities: async () => services.capabilities(),
     sandbox_create: async (input) => ({
@@ -155,6 +199,24 @@ export function createServiceToolBackend(services: BocalServices): ToolCallBacke
     sandbox_file_read: async (input) => services.files.read(services.ownerId, input),
     sandbox_file_write: async (input) => services.files.write(services.ownerId, input),
     sandbox_file_list: async (input) => services.files.list(services.ownerId, input),
+    sandbox_terminal_open: async (input) =>
+      terminals.open(services.ownerId, {
+        sandbox_id: input.sandbox_id,
+        ...(input.shell ? { shell: input.shell } : {}),
+      }),
+    sandbox_terminal_write: async (input) => {
+      await terminals.write(services.ownerId, input);
+      return {};
+    },
+    sandbox_terminal_read: async (input) => terminals.read(services.ownerId, input),
+    sandbox_terminal_resize: async (input) => {
+      await terminals.resize(services.ownerId, input);
+      return {};
+    },
+    sandbox_terminal_close: async (input) => {
+      await terminals.close(services.ownerId, input);
+      return {};
+    },
   };
 
   return {

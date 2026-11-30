@@ -17,6 +17,12 @@ const RuntimeIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const ImageIdSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/);
 const CursorSchema = utf8String(2048);
 const RequestIdSchema = UuidSchema.optional();
+const TerminalEndSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("exit"), code: z.number().int() }),
+  z.strictObject({ type: z.literal("signal"), signal: z.number().int(), coreDumped: z.boolean() }),
+  z.strictObject({ type: z.literal("closed") }),
+  z.strictObject({ type: z.literal("lost") }),
+]);
 const EmptyInputSchema = z.strictObject({});
 
 function optionalWithDefault<T extends z.ZodType>(schema: T, value: unknown) {
@@ -148,6 +154,44 @@ export const ToolSchemas = {
       next_cursor: CursorSchema.nullable(),
     }),
   },
+  sandbox_terminal_open: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      shell: z.enum(["bash", "sh", "ash"]).optional().meta({ default: "bash" }),
+    }),
+    output: z.strictObject({
+      terminal_id: UuidSchema,
+      shell: z.enum(["bash", "sh", "ash"]),
+      cols: z.number().int().min(1).max(1000),
+      rows: z.number().int().min(1).max(1000),
+    }),
+  },
+  sandbox_terminal_write: {
+    input: z.strictObject({
+      terminal_id: UuidSchema,
+      data_b64: canonicalBase64Schema(4_096),
+    }),
+    output: z.strictObject({}),
+  },
+  sandbox_terminal_read: {
+    input: z.strictObject({ terminal_id: UuidSchema }),
+    output: z.strictObject({
+      data_b64: canonicalBase64Schema(4_096),
+      ended: TerminalEndSchema.nullable(),
+    }),
+  },
+  sandbox_terminal_resize: {
+    input: z.strictObject({
+      terminal_id: UuidSchema,
+      cols: z.number().int().min(1).max(1000),
+      rows: z.number().int().min(1).max(1000),
+    }),
+    output: z.strictObject({}),
+  },
+  sandbox_terminal_close: {
+    input: z.strictObject({ terminal_id: UuidSchema }),
+    output: z.strictObject({}),
+  },
 } as const;
 
 export type ToolName = keyof typeof ToolSchemas;
@@ -166,4 +210,9 @@ export const TOOL_NAMES = [
   "sandbox_file_read",
   "sandbox_file_write",
   "sandbox_file_list",
+  "sandbox_terminal_open",
+  "sandbox_terminal_write",
+  "sandbox_terminal_read",
+  "sandbox_terminal_resize",
+  "sandbox_terminal_close",
 ] as const satisfies readonly ToolName[];

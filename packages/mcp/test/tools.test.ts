@@ -22,6 +22,7 @@ async function connectTools(
       detail: string;
     };
     logLines?: string[];
+    allowAgentTerminal?: boolean;
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -62,6 +63,7 @@ async function connectTools(
       : {}),
     ...(options.hostIsolation ? { hostIsolation: options.hostIsolation } : {}),
     ...(options.logLines ? { logSink: (line: string) => options.logLines?.push(line) } : {}),
+    ...(options.allowAgentTerminal ? { allowAgentTerminal: true } : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -171,6 +173,68 @@ describe("Bocal MCP tools", () => {
     });
   });
 
+  it("denies agent terminal tools unless the operator enables them", async () => {
+    const { client, services } = await connectTools();
+    const sandbox = structured<{ sandbox: { sandbox_id: string } }>(
+      await client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    const denied = await client.callTool({
+      name: "sandbox_terminal_open",
+      arguments: { sandbox_id: sandbox.sandbox_id },
+    });
+    expect(toolErrorCode(denied)).toBe("UNSUPPORTED_CAPABILITY");
+    expect(services.capabilities().runtimes[0]?.capabilities).not.toContain("terminal");
+  });
+
+  it("supports an operator-enabled agent terminal session", async () => {
+    const { client, services } = await connectTools({ allowAgentTerminal: true });
+    expect(services.capabilities().runtimes[0]?.capabilities).toContain("terminal");
+    const sandbox = structured<{ sandbox: { sandbox_id: string } }>(
+      await client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline) {
+      const status = structured<{ sandbox: { state: string } }>(
+        await client.callTool({
+          name: "sandbox_status",
+          arguments: { sandbox_id: sandbox.sandbox_id },
+        }),
+      );
+      if (status.sandbox.state === "ready") break;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+
+    const opened = structured<{ terminal_id: string; shell: string; cols: number; rows: number }>(
+      await client.callTool({
+        name: "sandbox_terminal_open",
+        arguments: { sandbox_id: sandbox.sandbox_id, shell: "bash" },
+      }),
+    );
+    expect(opened).toMatchObject({ shell: "bash", cols: 80, rows: 24 });
+    await client.callTool({
+      name: "sandbox_terminal_write",
+      arguments: {
+        terminal_id: opened.terminal_id,
+        data_b64: Buffer.from("echo hi\n").toString("base64"),
+      },
+    });
+    const read = structured<{ data_b64: string; ended: unknown }>(
+      await client.callTool({
+        name: "sandbox_terminal_read",
+        arguments: { terminal_id: opened.terminal_id },
+      }),
+    );
+    expect(Buffer.from(read.data_b64, "base64").toString("utf8")).toBe("echo hi\n");
+    await client.callTool({
+      name: "sandbox_terminal_resize",
+      arguments: { terminal_id: opened.terminal_id, cols: 100, rows: 30 },
+    });
+    await client.callTool({
+      name: "sandbox_terminal_close",
+      arguments: { terminal_id: opened.terminal_id },
+    });
+  });
+
   it("logs the effective host isolation mode once", async () => {
     const logLines: string[] = [];
     const { client } = await connectTools({
@@ -240,7 +304,7 @@ describe("Bocal MCP tools", () => {
     await client.close();
   });
 
-  it("registers all 11 shared schemas and maps their calls to the core services", async () => {
+  it("registers all 16 shared schemas and maps their calls to the core services", async () => {
     const { runtime, services, client } = await connectTools();
     const listed = await client.listTools();
     const tools = new Map(listed.tools.map((tool) => [tool.name, tool]));
@@ -257,6 +321,11 @@ describe("Bocal MCP tools", () => {
       "sandbox_job_status",
       "sandbox_list",
       "sandbox_status",
+      "sandbox_terminal_close",
+      "sandbox_terminal_open",
+      "sandbox_terminal_read",
+      "sandbox_terminal_resize",
+      "sandbox_terminal_write",
     ]);
     expect(tools.get("sandbox_file_read")?.annotations?.readOnlyHint).toBe(true);
     expect(tools.get("sandbox_exec")?.annotations?.readOnlyHint).toBe(false);

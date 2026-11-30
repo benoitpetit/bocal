@@ -18,6 +18,7 @@ import type { HostIsolation, RuntimeDescriptor, ToolOutput } from "@bocal/protoc
 import { RuntimeDescriptorSchema, UuidSchema, validateOutput } from "@bocal/protocol";
 import { SandboxListService } from "./list-cursors.js";
 import type { RecoveryRecord } from "./recovery.js";
+import { type AgentTerminalService, createTerminalService } from "./terminal-service.js";
 
 export type BocalLogLevel = "silent" | "error" | "info" | "debug";
 
@@ -30,6 +31,7 @@ export interface BocalServicesOptions {
   hostIsolation?: HostIsolation;
   recoveryRecords?: RecoveryRecord[];
   stateSink?: SandboxStateSink;
+  allowAgentTerminal?: boolean;
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
   shutdownTimeoutMs?: number;
@@ -41,6 +43,7 @@ export interface BocalServices {
   readonly jobs: JobManager;
   readonly files: FileService;
   readonly sandboxList: SandboxListService;
+  readonly terminals: AgentTerminalService;
   capabilities(): ToolOutput<"sandbox_capabilities">;
   shutdown(): Promise<void>;
 }
@@ -172,6 +175,14 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   const sandboxList = new SandboxListService(sandboxes, { clock });
 
   const effectiveRuntimes = effectiveDescriptor(descriptor, policyConfig);
+  if (options.allowAgentTerminal && effectiveRuntimes[0]) {
+    const runtime = effectiveRuntimes[0];
+    effectiveRuntimes[0] = {
+      ...runtime,
+      capabilities: [...new Set([...runtime.capabilities, "terminal" as const])],
+    };
+  }
+  const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
       spec_version: "0.1.0",
@@ -228,5 +239,5 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     return shutdownPromise;
   };
 
-  return { ownerId, sandboxes, jobs, files, sandboxList, capabilities, shutdown };
+  return { ownerId, sandboxes, jobs, files, sandboxList, terminals, capabilities, shutdown };
 }

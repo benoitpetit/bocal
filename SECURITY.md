@@ -32,6 +32,11 @@ not a host security boundary.
 
 ## Host isolation modes
 
+The operator config also controls `max_concurrent_jobs` (1 or 2) and
+`allow_agent_terminal` (default `false`). Agent terminal tools are disabled
+unless explicitly enabled; they give the MCP client an interactive shell inside
+the guest and must be treated as a high-privilege capability.
+
 The operator config field `host_isolation` accepts:
 
 - `"best-effort"` (default): use the hardened worker scope when the host probe

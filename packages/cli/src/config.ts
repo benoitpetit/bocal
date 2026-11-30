@@ -49,11 +49,13 @@ const OperatorConfigSchema = z
     network: z.literal("none").default("none"),
     host_isolation: z.enum(["best-effort", "required", "disabled"]).default("best-effort"),
     max_sandboxes: z.number().int().min(1).max(2).default(1),
+    max_concurrent_jobs: z.number().int().min(1).max(2).default(1),
     memory_mib_max: z.number().int().min(1).max(256).default(256),
     ttl_ms_max: z.number().int().min(1).max(3_600_000).default(900_000),
     max_exec_ms: z.number().int().min(1).max(60_000).default(10_000),
     max_output_bytes: z.number().int().min(1).max(262_144).default(65_536),
     max_file_bytes: z.number().int().min(1).max(4_194_304).default(1_048_576),
+    allow_agent_terminal: z.boolean().default(false),
     allow_snapshots: z.literal(false).default(false),
     allow_browser_workers: z.literal(false).default(false),
     allowed_origins: z
