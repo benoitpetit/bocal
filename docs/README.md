@@ -40,18 +40,13 @@ refusal to run as root also applies to the daemon and the MCP server.
 
 ## Install Bocal
 
-### Published package (once available)
+### Published package
 
 ```sh
 npm install --global bocal
 bocal image fetch bocal-unkernel-aarch64-v1
 bocal doctor
 ```
-
-> **Release status:** the npm package and the guest image are not published yet.
-> These commands describe the install once the release is available; the
-> publication checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md). Until then,
-> use the checkout install below.
 
 The image `bocal-unkernel-aarch64-v1` is distributed separately through a
 [GitHub release](https://github.com/benoitpetit/bocal/releases/latest). It is

@@ -24,16 +24,13 @@ Do not use Bocal as a security boundary for hostile workloads or multi-tenant us
 
 ## Install
 
-Published package (once the release is available — currently **not published**):
+Published package:
 
 ```sh
 npm install --global bocal
 bocal image fetch bocal-unkernel-aarch64-v1
 bocal doctor
 ```
-
-Until then, the working install path is a local checkout. Publication steps are
-documented in `CONTRIBUTING.md`.
 
 From a local checkout:
 
