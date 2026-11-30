@@ -6,6 +6,8 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-11-30
+
 ### Added
 
 - User documentation: `docs/README.md` (guide), `docs/cli.md` (command
