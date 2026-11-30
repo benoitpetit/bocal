@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { serveBocalHttp } from "@bocal/mcp";
 import { parseArgs } from "./args.js";
 import { runOperatorCommand } from "./commands.js";
 import {
@@ -11,7 +12,11 @@ import {
 import { inspectDoctor } from "./doctor.js";
 import { isRootHostUser } from "./host-user.js";
 import { fetchImage, listImages, verifyImage } from "./images.js";
-import { runOperatorServer, serveOperatorStdioThroughDaemon } from "./server.js";
+import {
+  createRecoveredOperatorServices,
+  runOperatorServer,
+  serveOperatorStdioThroughDaemon,
+} from "./server.js";
 
 function writeJson(value: unknown) {
   process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -77,6 +82,21 @@ export async function runCli(argv: readonly string[]): Promise<number> {
 
     if (args.command === "serve-stdio") {
       await serveOperatorStdioThroughDaemon(dataDirectory);
+      return 0;
+    }
+    if (args.command === "serve-http") {
+      const token = process.env.BOCAL_HTTP_TOKEN;
+      if (!token || token.length < 16) {
+        process.stderr.write("bocal: BOCAL_HTTP_TOKEN must contain at least 16 characters.\n");
+        return 1;
+      }
+      const services = await createRecoveredOperatorServices({ config, dataDirectory });
+      await serveBocalHttp({
+        services,
+        port: args.port,
+        token,
+        allowedOrigins: config.allowed_origins,
+      });
       return 0;
     }
     await runOperatorServer({ config, dataDirectory, logLevel: args.logLevel });

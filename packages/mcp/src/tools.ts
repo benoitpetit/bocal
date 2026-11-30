@@ -30,6 +30,10 @@ const descriptions: Record<ToolName, string> = {
   sandbox_terminal_read: "Read bounded output from an open agent terminal.",
   sandbox_terminal_resize: "Resize an open agent terminal.",
   sandbox_terminal_close: "Close an open agent terminal.",
+  sandbox_file_mkdir: "Create a guest workspace directory.",
+  sandbox_file_delete: "Delete a guest workspace path.",
+  sandbox_file_rename: "Rename a guest workspace path.",
+  sandbox_file_append: "Append bytes to a guest workspace file.",
 };
 
 const annotations: Record<
@@ -154,6 +158,34 @@ const annotations: Record<
     idempotentHint: true,
     openWorldHint: false,
   },
+  sandbox_file_mkdir: {
+    title: "Create guest directory",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  sandbox_file_delete: {
+    title: "Delete guest path",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  sandbox_file_rename: {
+    title: "Rename guest path",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  sandbox_file_append: {
+    title: "Append guest file",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
 };
 
 type ToolHandlers = { [Name in ToolName]: (input: ToolInput<Name>) => Promise<ToolOutput<Name>> };
@@ -217,6 +249,10 @@ export function createServiceToolBackend(
       await terminals.close(services.ownerId, input);
       return {};
     },
+    sandbox_file_mkdir: async (input) => services.mutations.mkdir(services.ownerId, input),
+    sandbox_file_delete: async (input) => services.mutations.delete(services.ownerId, input),
+    sandbox_file_rename: async (input) => services.mutations.rename(services.ownerId, input),
+    sandbox_file_append: async (input) => services.mutations.append(services.ownerId, input),
   };
 
   return {

@@ -16,6 +16,7 @@ import {
 } from "@bocal/core";
 import type { HostIsolation, RuntimeDescriptor, ToolOutput } from "@bocal/protocol";
 import { RuntimeDescriptorSchema, UuidSchema, validateOutput } from "@bocal/protocol";
+import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
 import { SandboxListService } from "./list-cursors.js";
 import type { RecoveryRecord } from "./recovery.js";
 import { type AgentTerminalService, createTerminalService } from "./terminal-service.js";
@@ -44,6 +45,7 @@ export interface BocalServices {
   readonly files: FileService;
   readonly sandboxList: SandboxListService;
   readonly terminals: AgentTerminalService;
+  readonly mutations: FileMutationService;
   capabilities(): ToolOutput<"sandbox_capabilities">;
   shutdown(): Promise<void>;
 }
@@ -183,6 +185,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     };
   }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
+  const mutations = createFileMutationService(jobs);
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
       spec_version: "0.1.0",
@@ -239,5 +242,15 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     return shutdownPromise;
   };
 
-  return { ownerId, sandboxes, jobs, files, sandboxList, terminals, capabilities, shutdown };
+  return {
+    ownerId,
+    sandboxes,
+    jobs,
+    files,
+    sandboxList,
+    terminals,
+    mutations,
+    capabilities,
+    shutdown,
+  };
 }

@@ -23,10 +23,14 @@ const expectedTools = [
   "sandbox_terminal_read",
   "sandbox_terminal_resize",
   "sandbox_terminal_close",
+  "sandbox_file_mkdir",
+  "sandbox_file_delete",
+  "sandbox_file_rename",
+  "sandbox_file_append",
 ];
 
 describe("Bocal 0.1 contract schemas", () => {
-  it("exports the fixed contract version and all sixteen tool names", () => {
+  it("exports the fixed contract version and all twenty tool names", () => {
     expect(protocol.SPEC_VERSION).toBe("0.1.0");
     expect(protocol.TOOL_NAMES).toEqual(expectedTools);
   });

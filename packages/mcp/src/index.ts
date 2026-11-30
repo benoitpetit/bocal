@@ -1,3 +1,5 @@
+export * from "./file-mutations.js";
+export * from "./http.js";
 export * from "./list-cursors.js";
 export * from "./local-control.js";
 export * from "./recovery.js";

@@ -192,6 +192,34 @@ export const ToolSchemas = {
     input: z.strictObject({ terminal_id: UuidSchema }),
     output: z.strictObject({}),
   },
+  sandbox_file_mkdir: {
+    input: z.strictObject({ sandbox_id: UuidSchema, path: guestPathSchema("directory") }),
+    output: z.strictObject({ exit_code: z.number().int().min(0).max(255) }),
+  },
+  sandbox_file_delete: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      path: guestPathSchema("file"),
+      recursive: z.boolean().optional().meta({ default: false }),
+    }),
+    output: z.strictObject({ exit_code: z.number().int().min(0).max(255) }),
+  },
+  sandbox_file_rename: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      path: guestPathSchema("file"),
+      new_path: guestPathSchema("file"),
+    }),
+    output: z.strictObject({ exit_code: z.number().int().min(0).max(255) }),
+  },
+  sandbox_file_append: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      path: guestPathSchema("file"),
+      data_b64: canonicalBase64Schema(4_194_304),
+    }),
+    output: z.strictObject({ exit_code: z.number().int().min(0).max(255) }),
+  },
 } as const;
 
 export type ToolName = keyof typeof ToolSchemas;
@@ -215,4 +243,8 @@ export const TOOL_NAMES = [
   "sandbox_terminal_read",
   "sandbox_terminal_resize",
   "sandbox_terminal_close",
+  "sandbox_file_mkdir",
+  "sandbox_file_delete",
+  "sandbox_file_rename",
+  "sandbox_file_append",
 ] as const satisfies readonly ToolName[];

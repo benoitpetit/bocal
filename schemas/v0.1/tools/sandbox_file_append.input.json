@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sandbox_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 1024,
+      "x-bocal-max-utf8-bytes": 1024,
+      "x-bocal-guest-path": "file"
+    },
+    "data_b64": {
+      "type": "string",
+      "maxLength": 5592408,
+      "x-bocal-base64-canonical": true,
+      "x-bocal-max-decoded-bytes": 4194304
+    }
+  },
+  "required": [
+    "sandbox_id",
+    "path",
+    "data_b64"
+  ],
+  "additionalProperties": false
+}

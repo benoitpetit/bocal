@@ -10,6 +10,7 @@ export type CliCommand =
   | { command: "image-list" }
   | { command: "image-fetch" | "image-verify"; imageId: string }
   | { command: "serve-stdio" }
+  | { command: "serve-http"; port: number }
   | { command: "daemon"; action: "start" | "status" | "stop" }
   | { command: "sandbox"; action: string };
 
@@ -24,6 +25,7 @@ export interface CliArguments {
   shell: ShellProfile;
   wait: boolean;
   timeoutMs: number;
+  port: number;
   action?: string;
   rest: string[];
 }
@@ -45,6 +47,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let shell: ShellProfile = "bash";
   let wait = false;
   let timeoutMs = 10_000;
+  let port = 3_000;
   const positionals: string[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -74,6 +77,14 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       yes = true;
     } else if (argument === "--stdio") {
       positionals.push(argument);
+    } else if (argument === "--http") {
+      positionals.push("--http");
+    } else if (argument === "--port") {
+      port = Number(optionValue(argv, index, argument));
+      if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+        throw new Error("--port must be between 1 and 65535.");
+      }
+      index += 1;
     } else if (argument === "--wait") {
       wait = true;
     } else if (argument === "--timeout") {
@@ -82,6 +93,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
         throw new Error("--timeout must be between 1 and 60000 milliseconds.");
       }
+      index += 1;
     } else if (argument === "-h" || argument === "--help") {
       positionals.push("help");
     } else if (argument.startsWith("--")) {
@@ -104,6 +116,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     shell,
     wait,
     timeoutMs,
+    port,
     rest: [] as string[],
   };
   const [first, second, third, ...extra] = positionals;
@@ -125,7 +138,9 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   }
   if (first === "serve" && second === "--stdio" && third === undefined && extra.length === 0)
     return { command: "serve-stdio", ...base };
-  if (first === "serve") throw new Error("serve requires the explicit --stdio mode.");
+  if (first === "serve" && second === "--http" && third === undefined && extra.length === 0)
+    return { command: "serve-http", ...base };
+  if (first === "serve") throw new Error("serve requires an explicit --stdio or --http mode.");
   if (
     first === "daemon" &&
     ["start", "status", "stop"].includes(second ?? "") &&

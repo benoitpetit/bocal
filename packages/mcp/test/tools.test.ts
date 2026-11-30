@@ -235,6 +235,57 @@ describe("Bocal MCP tools", () => {
     });
   });
 
+  it("supports advanced file operations through bounded guest commands", async () => {
+    const { client, executedCommands } = await connectTools();
+    const sandbox = structured<{ sandbox: { sandbox_id: string } }>(
+      await client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline) {
+      const status = structured<{ sandbox: { state: string } }>(
+        await client.callTool({
+          name: "sandbox_status",
+          arguments: { sandbox_id: sandbox.sandbox_id },
+        }),
+      );
+      if (status.sandbox.state === "ready") break;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+
+    const mkdir = structured<{ exit_code: number | null }>(
+      await client.callTool({
+        name: "sandbox_file_mkdir",
+        arguments: { sandbox_id: sandbox.sandbox_id, path: "/workspace/newdir" },
+      }),
+    );
+    expect(mkdir.exit_code).toBe(0);
+    await client.callTool({
+      name: "sandbox_file_append",
+      arguments: {
+        sandbox_id: sandbox.sandbox_id,
+        path: "/workspace/newdir/file.txt",
+        data_b64: Buffer.from("hello").toString("base64"),
+      },
+    });
+    await client.callTool({
+      name: "sandbox_file_rename",
+      arguments: {
+        sandbox_id: sandbox.sandbox_id,
+        path: "/workspace/newdir/file.txt",
+        new_path: "/workspace/newdir/renamed.txt",
+      },
+    });
+    await client.callTool({
+      name: "sandbox_file_delete",
+      arguments: { sandbox_id: sandbox.sandbox_id, path: "/workspace/newdir", recursive: true },
+    });
+
+    expect(executedCommands.some((command) => command.includes("mkdir -p"))).toBe(true);
+    expect(executedCommands.some((command) => command.includes("base64 -d >>"))).toBe(true);
+    expect(executedCommands.some((command) => command.includes("mv --"))).toBe(true);
+    expect(executedCommands.some((command) => command.includes("rm -rf --"))).toBe(true);
+  });
+
   it("logs the effective host isolation mode once", async () => {
     const logLines: string[] = [];
     const { client } = await connectTools({
@@ -304,7 +355,7 @@ describe("Bocal MCP tools", () => {
     await client.close();
   });
 
-  it("registers all 16 shared schemas and maps their calls to the core services", async () => {
+  it("registers all 20 shared schemas and maps their calls to the core services", async () => {
     const { runtime, services, client } = await connectTools();
     const listed = await client.listTools();
     const tools = new Map(listed.tools.map((tool) => [tool.name, tool]));
@@ -314,8 +365,12 @@ describe("Bocal MCP tools", () => {
       "sandbox_create",
       "sandbox_destroy",
       "sandbox_exec",
+      "sandbox_file_append",
+      "sandbox_file_delete",
       "sandbox_file_list",
+      "sandbox_file_mkdir",
       "sandbox_file_read",
+      "sandbox_file_rename",
       "sandbox_file_write",
       "sandbox_job_cancel",
       "sandbox_job_status",

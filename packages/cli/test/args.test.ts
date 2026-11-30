@@ -26,6 +26,7 @@ describe("CLI arguments", () => {
       shell: "bash",
       wait: false,
       timeoutMs: 10_000,
+      port: 3_000,
       rest: [],
     });
   });
@@ -71,9 +72,13 @@ describe("CLI arguments", () => {
     expect(args).toMatchObject({ action: "exec", wait: true, timeoutMs: 1500 });
   });
 
-  it("accepts stdio only as the explicit serve mode", () => {
+  it("accepts stdio and loopback HTTP serve modes", () => {
     expect(parseArgs(["serve", "--stdio"]).command).toBe("serve-stdio");
-    expect(() => parseArgs(["serve"])).toThrow(/--stdio/);
+    expect(parseArgs(["serve", "--http", "--port", "3001"])).toMatchObject({
+      command: "serve-http",
+      port: 3001,
+    });
+    expect(() => parseArgs(["serve"])).toThrow(/--stdio|--http/);
   });
 
   it("rejects unknown options, extra positionals, and relative data directories", () => {
