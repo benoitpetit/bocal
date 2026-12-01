@@ -199,7 +199,10 @@ export class SandboxManager {
     this.persist(record);
     const generation = record.generation;
     void this.boot(record, generation).catch(() => {
-      this.options.logger?.log("worker.resource_limit", { reason: "boot-failed", scope: "sandbox" });
+      this.options.logger?.log("worker.resource_limit", {
+        reason: "boot-failed",
+        scope: "sandbox",
+      });
     });
     this.options.logger?.log("sandbox.created", {
       sandbox_id: sandboxId,
@@ -600,13 +603,14 @@ export class SandboxManager {
   }
 
   private persist(record: ManagedSandbox): void {
-    void Promise.resolve(this.options.stateSink?.save(this.copySandbox(record.sandbox), record.ownerId))
-      .catch(() => {
-        this.options.logger?.log("worker.resource_limit", {
-          reason: "state-sink-save-failed",
-          scope: "sandbox",
-        });
+    void Promise.resolve(
+      this.options.stateSink?.save(this.copySandbox(record.sandbox), record.ownerId),
+    ).catch(() => {
+      this.options.logger?.log("worker.resource_limit", {
+        reason: "state-sink-save-failed",
+        scope: "sandbox",
       });
+    });
   }
 
   private copySandbox(sandbox: Sandbox): Sandbox {

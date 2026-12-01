@@ -22,7 +22,7 @@ test("audits the exact Unkernel package, lock integrity, Go modules, and built A
   assert.equal(report.alpine.package_count, 20);
   assert.equal(report.alpine.package_inventory_matches, true);
   assert.equal(report.image_distribution.status, "ready");
-  assert.equal(report.runtime_package_distribution.status, "out_of_scope");
+  assert.equal(report.runtime_package_distribution.status, "ready");
   assert.equal(report.status, "ready");
 });
 

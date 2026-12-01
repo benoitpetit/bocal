@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FileService, IdempotencyStore, JobManager, SandboxManager } from "../src/index.js";
 import { CoreError } from "../src/errors.js";
+import { FileService, IdempotencyStore, JobManager, SandboxManager } from "../src/index.js";
 import {
   deferred,
   flushPromises,

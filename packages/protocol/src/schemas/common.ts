@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-  BOCAL_IMAGE_ID,
-  SPEC_VERSION,
-  UNKERNEL_RUNTIME_VERSION,
-} from "../constants.js";
+import { BOCAL_IMAGE_ID, SPEC_VERSION, UNKERNEL_RUNTIME_VERSION } from "../constants.js";
 
 export const GSP_V02_VERSION = "GSP/0.2" as const;
 export const SUPPORTED_GSP_VERSIONS = [GSP_V02_VERSION] as const;

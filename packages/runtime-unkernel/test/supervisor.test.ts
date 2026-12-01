@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isRootWorkerUser, isolationProbeCacheKey, WorkerSupervisor } from "../src/supervisor.js";
+import { isolationProbeCacheKey, isRootWorkerUser, WorkerSupervisor } from "../src/supervisor.js";
 
 describe("host isolation probe cache", () => {
   it("separates probes by environment and trusted manifest path", () => {

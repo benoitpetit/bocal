@@ -19,7 +19,9 @@ export async function checkGeneratedSchemas(directory, documents = SCHEMA_DOCUME
     const relativePath = relative(directory, join(entry.parentPath ?? directory, entry.name))
       .split(/[\\/]/)
       .join("/");
-    if (entry.isFile() && !(relativePath in documents)) differences.push(relativePath);
+    if (entry.isFile() && relativePath !== "README.md" && !(relativePath in documents)) {
+      differences.push(relativePath);
+    }
   }
 
   return [...new Set(differences)].sort();

@@ -1,8 +1,4 @@
-import {
-  type GspV02Message,
-  GspV02MessageSchema,
-  parseGspV02MessageBytes,
-} from "@bocal/protocol";
+import { type GspV02Message, GspV02MessageSchema, parseGspV02MessageBytes } from "@bocal/protocol";
 
 export const MAX_GSP_FRAME_PAYLOAD_BYTES = 65_536;
 const MAX_INPUT_CHUNK_BYTES = 1_048_576;

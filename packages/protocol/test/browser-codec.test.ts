@@ -19,7 +19,9 @@ const helloRequest = {
 describe("browser-safe GSP codec", () => {
   it("round-trips a validated GSP/0.2 frame", () => {
     const frame = browser.encodeGspFrameBytes(helloRequest);
-    expect(frame.byteLength).toBe(4 + new TextEncoder().encode(JSON.stringify(helloRequest)).byteLength);
+    expect(frame.byteLength).toBe(
+      4 + new TextEncoder().encode(JSON.stringify(helloRequest)).byteLength,
+    );
     expect(new DataView(frame.buffer).getUint32(0, false)).toBe(frame.byteLength - 4);
     const decoder = new browser.GspFrameDecoder();
     expect(decoder.push(frame)).toEqual([helloRequest]);

@@ -296,7 +296,8 @@ export class JobManager {
       }
       this.noteTimeoutIfExpired(record);
       const terminalState = this.terminalState(record, "succeeded");
-      const result = terminalState === "succeeded" ? this.normalizeResult(record, runtimeResult) : null;
+      const result =
+        terminalState === "succeeded" ? this.normalizeResult(record, runtimeResult) : null;
       this.finish(
         record,
         terminalState,

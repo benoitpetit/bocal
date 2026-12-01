@@ -2,10 +2,7 @@ import { Buffer } from "node:buffer";
 import { TextDecoder } from "node:util";
 import { Ajv2020, type AnySchema, type ValidateFunction } from "ajv/dist/2020.js";
 import { z } from "zod";
-import {
-  RESERVED_ENV_NAMES,
-  SPEC_VERSION,
-} from "./constants.js";
+import { RESERVED_ENV_NAMES, SPEC_VERSION } from "./constants.js";
 import {
   CommonSchemas,
   type ErrorCode,

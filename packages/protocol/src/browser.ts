@@ -1,4 +1,4 @@
-import { GspV02MessageSchema, type GspV02Message } from "./schemas/gsp-v02.js";
+import { type GspV02Message, GspV02MessageSchema } from "./schemas/gsp-v02.js";
 
 export const MAX_GSP_FRAME_PAYLOAD_BYTES = 65_536;
 const MAX_INPUT_CHUNK_BYTES = 1_048_576;

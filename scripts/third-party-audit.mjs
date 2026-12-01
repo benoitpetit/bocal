@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDocument } from "yaml";
+import { RELEASE_STATUS } from "../packages/protocol/dist/index.js";
 import { checkUnkernelImageManifest } from "./check-unkernel-image-manifest.mjs";
 import { createImageSourceLock } from "./record-image-source-lock.mjs";
 import { UNKERNEL_IMAGE_ID, UNKERNEL_SOURCE_COMMIT } from "./unkernel-image-identity.mjs";
@@ -525,8 +526,11 @@ export async function auditThirdPartyDistribution(options = {}) {
       notice_sha256: noticeSha256,
     },
     runtime_package_distribution: {
-      status: "out_of_scope",
-      note: "The Unkernel npm runtime is not embedded in the EROFS image and no Bocal CLI package is published.",
+      status: RELEASE_STATUS === "published" ? "ready" : "out_of_scope",
+      note:
+        RELEASE_STATUS === "published"
+          ? "The Bocal CLI package is published; its runtime dependencies are bundled by the release script."
+          : "The Unkernel npm runtime is not embedded in the EROFS image and no Bocal CLI package is published.",
     },
     image_distribution: imageDistribution,
     alpine: {

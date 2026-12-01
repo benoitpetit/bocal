@@ -20,8 +20,8 @@ import {
   type HostIsolation,
   type RuntimeDescriptor,
   RuntimeDescriptorSchema,
-  SPEC_VERSION,
   resolveCapabilities,
+  SPEC_VERSION,
   type ToolOutput,
   UuidSchema,
   validateOutput,
@@ -255,10 +255,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     throw new RangeError("Sandbox expiry sweep interval is outside the supported bounds.");
   }
   const sweepTimer = setInterval(() => {
-    void Promise.all([
-      sandboxes.sweepExpired(),
-      jobs.sweepTimeouts(),
-    ]).catch(() => {
+    void Promise.all([sandboxes.sweepExpired(), jobs.sweepTimeouts()]).catch(() => {
       if (options.logLevel !== "silent") process.stderr.write('{"event":"sandbox.sweep_failed"}\n');
     });
   }, sweepIntervalMs);

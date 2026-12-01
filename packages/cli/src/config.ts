@@ -2,8 +2,8 @@ import { constants } from "node:fs";
 import { mkdir, open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, resolve, win32 } from "node:path";
-import { z } from "zod";
 import { BOCAL_CAPABILITIES, CapabilitySchema } from "@bocal/protocol";
+import { z } from "zod";
 import { IMAGE_ID } from "./trusted-manifest.js";
 
 const MAX_CONFIG_BYTES = 64 * 1024;

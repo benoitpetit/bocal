@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { BOCAL_IMAGE_ID, IMAGE_MANIFEST_SHA256, UnkernelImageManifestSchema } from "@bocal/protocol";
+import {
+  BOCAL_IMAGE_ID,
+  IMAGE_MANIFEST_SHA256,
+  UnkernelImageManifestSchema,
+} from "@bocal/protocol";
 
 export const IMAGE_ID = BOCAL_IMAGE_ID;
 export const PINNED_IMAGE_MANIFEST_SHA256 = IMAGE_MANIFEST_SHA256;

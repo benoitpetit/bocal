@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { splitTerminalChunk } from "../src/terminal-chunks.js";
 import {
   IpcMessageSchema,
   MAX_IPC_MESSAGE_BYTES,
   MAX_TERMINAL_CHUNK_BYTES,
   parseIpcMessage,
 } from "../src/ipc.js";
+import { splitTerminalChunk } from "../src/terminal-chunks.js";
 
 const terminalId = "b8a7f1c2-3d4e-4f5a-8b6c-7d8e9f0a1b2c";
 

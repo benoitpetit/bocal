@@ -115,14 +115,24 @@ describe("sandbox lifecycle", () => {
     const notified: string[] = [];
     let first!: ReturnType<typeof manager.acquireJob>;
     let second!: ReturnType<typeof manager.acquireJob>;
-    first = manager.acquireJob("owner-a", sandbox.sandbox_id, "1bf622f0-a9c1-4b38-81b0-9b5c124a43cb", () => {
-      notified.push("first");
-      first.release();
-    });
-    second = manager.acquireJob("owner-a", sandbox.sandbox_id, "2bf622f0-a9c1-4b38-81b0-9b5c124a43cb", () => {
-      notified.push("second");
-      second.release();
-    });
+    first = manager.acquireJob(
+      "owner-a",
+      sandbox.sandbox_id,
+      "1bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      () => {
+        notified.push("first");
+        first.release();
+      },
+    );
+    second = manager.acquireJob(
+      "owner-a",
+      sandbox.sandbox_id,
+      "2bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      () => {
+        notified.push("second");
+        second.release();
+      },
+    );
 
     await manager.destroy("owner-a", sandbox.sandbox_id);
     expect(notified).toEqual(["first", "second"]);

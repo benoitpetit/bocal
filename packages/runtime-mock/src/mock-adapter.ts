@@ -181,7 +181,12 @@ export class MockRuntimeInstance implements RuntimeInstance {
   async appendFile(path: string, data: Uint8Array, signal: AbortSignal) {
     void signal;
     const existing = await this.readFile(path, signal);
-    await this.writeFile(path, Buffer.concat([Buffer.from(existing), Buffer.from(data)]), true, signal);
+    await this.writeFile(
+      path,
+      Buffer.concat([Buffer.from(existing), Buffer.from(data)]),
+      true,
+      signal,
+    );
   }
 
   async writeFile(path: string, data: Uint8Array, overwrite: boolean, signal: AbortSignal) {

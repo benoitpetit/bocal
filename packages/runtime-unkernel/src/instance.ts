@@ -335,7 +335,10 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     const reserved = RESERVED_ENV_NAMES as readonly string[];
     for (const name of Object.keys(input.env ?? {})) {
       if (reserved.includes(name)) {
-        throw new CoreError("INVALID_ARGUMENT", "Environment variable is reserved by the operator.");
+        throw new CoreError(
+          "INVALID_ARGUMENT",
+          "Environment variable is reserved by the operator.",
+        );
       }
     }
     if (Buffer.byteLength(input.command, "utf8") > 16_384) {

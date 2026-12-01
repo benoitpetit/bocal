@@ -2,8 +2,8 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { inspectDoctor } from "../src/doctor.js";
 import { parseOperatorConfig } from "../src/config.js";
+import { inspectDoctor } from "../src/doctor.js";
 
 const scratchDirectories: string[] = [];
 

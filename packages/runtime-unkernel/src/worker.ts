@@ -16,7 +16,6 @@ import {
 import { DEFAULT_IMAGE_DIRECTORY, loadVerifiedImage } from "./assets.js";
 import { GspClient } from "./gsp/client.js";
 import { encodeGspFrame, GspFrameDecoder } from "./gsp/frame.js";
-import { splitTerminalChunk } from "./terminal-chunks.js";
 import {
   type IpcRequest,
   MAX_TERMINAL_CHUNK_BYTES,
@@ -24,6 +23,7 @@ import {
   type TerminalEnd,
   type TerminalShell,
 } from "./ipc.js";
+import { splitTerminalChunk } from "./terminal-chunks.js";
 
 const BOOT_TIMEOUT_MS = 90_000;
 const MAX_PENDING_GSP_REQUESTS = 64;
