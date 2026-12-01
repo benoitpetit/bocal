@@ -19,7 +19,8 @@ a newer release: `--check` only reports, `--yes` applies the update (npm global
 package, pinned image fetch, then `doctor`). A Bocal installed from a local
 checkout refuses both check and update with a `pnpm setup:local` hint. Without
 `--yes`, a non-interactive update is refused with `PERMISSION_DENIED`. Both
-commands are available from `bocal@0.1.5`.
+commands are available from `bocal@0.1.5`; `0.1.6` fixes their install detection
+through shell shims.
 
 ## Global options
 
