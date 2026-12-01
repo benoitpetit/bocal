@@ -130,7 +130,7 @@ function createProvider() {
 
 try {
   const report = await runRuntimeConformance(createProvider());
-  assert.equal(report.spec_version, "0.1.0");
+  assert.equal(report.profile_version, "Core Shell 0.1");
   assert.equal(report.runtime, "unkernel");
   assert.equal(report.image, "bocal-unkernel-aarch64-v1");
   assert.equal(report.arch, "aarch64");

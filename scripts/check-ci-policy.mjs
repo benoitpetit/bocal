@@ -39,6 +39,7 @@ const requiredCommands = [
   "pnpm sbom:record-guest",
   "pnpm test:ci-policy",
   "pnpm test:release-readiness",
+  "pnpm schemas:check",
 ];
 
 function isRecord(value) {

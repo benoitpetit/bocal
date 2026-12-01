@@ -26,7 +26,7 @@ export interface RuntimeConformanceResult {
 }
 
 export interface RuntimeConformanceReport {
-  spec_version: "0.1.0";
+  profile_version: "Core Shell 0.1";
   runtime: string;
   runtime_version: string;
   image: string;
@@ -277,7 +277,7 @@ export async function runRuntimeConformance(
   }
 
   return {
-    spec_version: "0.1.0",
+    profile_version: "Core Shell 0.1",
     runtime: descriptor.id,
     runtime_version: descriptor.version,
     image,

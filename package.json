@@ -52,7 +52,8 @@
     "test:mcp:stdio": "pnpm --filter @bocal/mcp... build && pnpm --filter @bocal/mcp test:stdio",
     "test:local-daemon:real": "pnpm --filter @bocal/cli... build && pnpm --filter @bocal/mcp build && node --test packages/mcp/test/local-daemon.real.mjs",
     "test:security": "pnpm -r --if-present build && vitest run packages/core/test/security.test.ts && node --test scripts/guest-network-check.test.mjs",
-    "schemas:generate": "pnpm --filter @bocal/protocol generate"
+    "schemas:generate": "pnpm --filter @bocal/protocol generate",
+    "schemas:check": "pnpm --filter @bocal/protocol generate:check"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

@@ -124,5 +124,8 @@ jobs:
       - name: Check release readiness
         run: pnpm test:release-readiness
 
+      - name: Check generated schemas
+        run: pnpm schemas:check
+
       - name: Check CI policy
         run: pnpm test:ci-policy
