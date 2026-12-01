@@ -23,6 +23,8 @@ import {
   type ErrorCode,
   GSP_V02_VERSION,
   type GspV02Message,
+  parseGuestPath,
+  RESERVED_ENV_NAMES,
   Sha256Schema,
   TerminationSchema,
   UuidSchema,
@@ -328,6 +330,17 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
   }
 
   async exec(input: ValidatedExec, signal: AbortSignal): Promise<RuntimeExecResult> {
+    // Admission runs before the readiness check: malformed input is refused
+    // with the protocol code even when the guest is not booted yet.
+    const reserved = RESERVED_ENV_NAMES as readonly string[];
+    for (const name of Object.keys(input.env ?? {})) {
+      if (reserved.includes(name)) {
+        throw new CoreError("INVALID_ARGUMENT", "Environment variable is reserved by the operator.");
+      }
+    }
+    if (Buffer.byteLength(input.command, "utf8") > 16_384) {
+      throw new CoreError("QUOTA_EXCEEDED", "Guest command exceeds the GSP command limit.");
+    }
     this.assertReady();
     if (!UuidSchema.safeParse(input.job_id).success) {
       throw new CoreError("INVALID_ARGUMENT", "Guest job ID must be a UUID.");
@@ -342,9 +355,6 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
         "QUOTA_EXCEEDED",
         "Guest execution exceeds the effective sandbox limits.",
       );
-    }
-    if (Buffer.byteLength(input.command, "utf8") > 16_384) {
-      throw new CoreError("QUOTA_EXCEEDED", "Guest command exceeds the GSP command limit.");
     }
 
     const stdout: CapturedOutput = {
@@ -456,6 +466,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
   }
 
   async readFile(path: string, signal: AbortSignal): Promise<Uint8Array> {
+    parseGuestPath(path, "file");
     this.assertReady();
     const chunks: Buffer[] = [];
     let receivedBytes = 0;
@@ -498,6 +509,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     overwrite: boolean,
     signal: AbortSignal,
   ): Promise<void> {
+    parseGuestPath(path, "file");
     this.assertReady();
     if (data.byteLength > this.limits.max_file_bytes || data.byteLength > MAX_GSP_FILE_BYTES) {
       throw new CoreError("QUOTA_EXCEEDED", "Guest file exceeds the effective transfer limit.");
@@ -586,6 +598,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     limit: number,
     signal: AbortSignal,
   ): Promise<BoundedDirectoryListing> {
+    parseGuestPath(path, "directory");
     this.assertReady();
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
       throw new CoreError("INVALID_ARGUMENT", "Directory page limit must be between 1 and 100.");
