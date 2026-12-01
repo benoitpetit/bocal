@@ -137,7 +137,7 @@ async function checkGuestBoot(options: {
         bootStatus = {
           name: "guest_boot",
           status: "failed",
-          detail: "The verified Unkernel guest failed to reach the ready state.",
+          detail: `The verified Unkernel guest failed to reach the ready state.${current.last_error ? ` ${current.last_error.code}: ${current.last_error.message}` : ""}`,
         };
         break;
       }

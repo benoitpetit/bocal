@@ -82,8 +82,14 @@ export function isolationProbeCacheKey(
   managerEnvironment: Record<string, string>,
   trustedManifestPath?: string,
   repositoryRoot?: string,
+  tempDirectory?: string,
 ): string {
-  return JSON.stringify([managerEnvironment, trustedManifestPath ?? null, repositoryRoot ?? null]);
+  return JSON.stringify([
+    managerEnvironment,
+    trustedManifestPath ?? null,
+    repositoryRoot ?? null,
+    tempDirectory ?? null,
+  ]);
 }
 
 function systemdProbeCacheKey(
@@ -112,11 +118,22 @@ function getHostIsolationAvailability(
   managerEnvironment: Record<string, string>,
   trustedManifestPath: string | undefined,
   repositoryRoot: string,
+  tempDirectory?: string,
 ): Promise<boolean> {
-  const key = isolationProbeCacheKey(managerEnvironment, trustedManifestPath, repositoryRoot);
+  const key = isolationProbeCacheKey(
+    managerEnvironment,
+    trustedManifestPath,
+    repositoryRoot,
+    tempDirectory,
+  );
   let cached = cachedHostIsolation.get(key);
   if (!cached) {
-    cached = probeWorkerSandbox(managerEnvironment, trustedManifestPath, repositoryRoot);
+    cached = probeWorkerSandbox(
+      managerEnvironment,
+      trustedManifestPath,
+      repositoryRoot,
+      tempDirectory,
+    );
     cachedHostIsolation.set(key, cached);
   }
   return cached;
@@ -148,6 +165,8 @@ export interface WorkerSupervisorOptions {
   sigtermWaitMsForTests?: number;
   sigkillWaitMsForTests?: number;
   imageDirectory?: string;
+  /** Private scratch directory forwarded to the worker as TMPDIR. */
+  workerTempDirectory?: string;
   expectedManifestSha256?: string;
   trustedManifestPath?: string;
   /** Linux per-worker cgroup limits; auto uses them only when systemd confirms support. */
@@ -215,6 +234,7 @@ export class WorkerSupervisor {
   private readonly sigtermWaitMs: number;
   private readonly sigkillWaitMs: number;
   private readonly imageDirectory: string | undefined;
+  private readonly workerTempDirectory: string | undefined;
   private readonly expectedManifestSha256: string | undefined;
   private readonly trustedManifestPath: string | undefined;
   private readonly hostResourceLimits: "auto" | "required" | "disabled";
@@ -281,6 +301,10 @@ export class WorkerSupervisor {
     if (options.imageDirectory !== undefined && !isAbsolute(options.imageDirectory)) {
       throw new TypeError("Worker image directory must be an absolute path.");
     }
+    if (options.workerTempDirectory !== undefined && !isAbsolute(options.workerTempDirectory)) {
+      throw new TypeError("Worker temp directory must be an absolute path.");
+    }
+    this.workerTempDirectory = options.workerTempDirectory;
     if (
       options.expectedManifestSha256 !== undefined &&
       !/^[a-f0-9]{64}$/.test(options.expectedManifestSha256)
@@ -595,9 +619,11 @@ export class WorkerSupervisor {
       TZ: "UTC",
       // The worker gets a minimal environment: forward only a validated
       // operator scratch directory so it does not fall back to a constrained /tmp.
-      ...(process.env.TMPDIR && isAbsolute(process.env.TMPDIR)
-        ? { TMPDIR: process.env.TMPDIR }
-        : {}),
+      ...(this.workerTempDirectory && isAbsolute(this.workerTempDirectory)
+        ? { TMPDIR: this.workerTempDirectory }
+        : process.env.TMPDIR && isAbsolute(process.env.TMPDIR)
+          ? { TMPDIR: process.env.TMPDIR }
+          : {}),
       ...(this.imageDirectory ? { BOCAL_IMAGE_DIRECTORY: resolve(this.imageDirectory) } : {}),
       ...(this.expectedManifestSha256
         ? { BOCAL_EXPECTED_IMAGE_MANIFEST_SHA256: this.expectedManifestSha256 }
@@ -648,6 +674,7 @@ export class WorkerSupervisor {
               managerEnvironment,
               this.trustedManifestPath,
               workerRepositoryRoot(packageRoot),
+              this.workerTempDirectory,
             )
           : false;
         const resolution = resolveHostIsolation({

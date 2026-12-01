@@ -228,8 +228,6 @@ export async function ensureWorkerTempDirectory(dataDirectory: string): Promise<
   if (!info.isDirectory() || info.isSymbolicLink()) {
     throw new Error("The Bocal worker temp directory must be a real private directory.");
   }
-  const current = process.env.TMPDIR;
-  if (!current || !isAbsolute(current)) process.env.TMPDIR = directory;
   return directory;
 }
 

@@ -302,6 +302,7 @@ export async function probeWorkerSandbox(
   managerEnvironment: Record<string, string>,
   trustedManifestPath?: string,
   repositoryRoot = process.cwd(),
+  tempDirectory = tmpdir(),
 ): Promise<boolean> {
   const unshare = unsharePath();
   const bash = workerShellPath();
@@ -313,8 +314,8 @@ export async function probeWorkerSandbox(
   }
   if (!(await probeSetprivSeccompSupport(setpriv, managerEnvironment))) return false;
 
-  const filterPath = join(tmpdir(), `bocal-seccomp-probe-${randomUUID()}.bpf`);
-  const imageDirectory = join(tmpdir(), `bocal-image-probe-${randomUUID()}`);
+  const filterPath = join(tempDirectory, `bocal-seccomp-probe-${randomUUID()}.bpf`);
+  const imageDirectory = join(tempDirectory, `bocal-image-probe-${randomUUID()}`);
   mkdirSync(imageDirectory, { recursive: true, mode: 0o700 });
   writeFileSync(join(imageDirectory, "probe"), "ok", { mode: 0o600 });
   writeFileSync(filterPath, buildSeccompFilter("x64"), { mode: 0o600 });
@@ -354,6 +355,7 @@ export interface DescribeHostIsolationInput {
   trustedManifestPath?: string;
   resourceControlsAvailable?: boolean;
   isolationAvailable?: boolean;
+  tempDirectory?: string;
 }
 
 export async function describeHostIsolation(
@@ -373,7 +375,12 @@ export async function describeHostIsolation(
   const isolationAvailable =
     input.isolationAvailable ??
     (resourceControlsAvailable && systemdRun !== undefined && systemctl !== undefined
-      ? await probeWorkerSandbox(input.managerEnvironment, input.trustedManifestPath)
+      ? await probeWorkerSandbox(
+          input.managerEnvironment,
+          input.trustedManifestPath,
+          process.cwd(),
+          input.tempDirectory,
+        )
       : false);
 
   const resolution = resolveHostIsolation({

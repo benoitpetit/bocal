@@ -52,11 +52,12 @@ export async function describeOperatorHostIsolation(
 ): Promise<HostIsolation> {
   // The isolation probe writes a bounded seccomp filter to tmpdir before any
   // service is created, so the worker scratch directory must exist first.
-  await ensureWorkerTempDirectory(dataDirectory);
+  const workerTempDirectory = await ensureWorkerTempDirectory(dataDirectory);
   return describeHostIsolation(config.host_isolation, {
     resourceMode: "auto",
     managerEnvironment: systemdManagerEnvironment(process.env),
     trustedManifestPath: PINNED_IMAGE_MANIFEST_PATH,
+    tempDirectory: workerTempDirectory,
   });
 }
 
@@ -68,9 +69,10 @@ export async function createOperatorServices(options: {
   recoveryRecords?: Array<{ ownerId: string; sandbox: Sandbox }>;
   stateSink?: SandboxStateSink;
 }) {
-  await ensureWorkerTempDirectory(options.dataDirectory);
+  const workerTempDirectory = await ensureWorkerTempDirectory(options.dataDirectory);
   const adapter = new UnkernelRuntimeAdapter({
     imageDirectory: join(options.dataDirectory, "images", "bocal-unkernel-aarch64-v1"),
+    workerTempDirectory,
     expectedManifestSha256: PINNED_IMAGE_MANIFEST_SHA256,
     trustedManifestPath: PINNED_IMAGE_MANIFEST_PATH,
     hostIsolation: options.config.host_isolation,
