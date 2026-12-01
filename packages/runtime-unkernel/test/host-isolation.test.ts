@@ -56,6 +56,32 @@ describe("worker host isolation", () => {
     expect(invocation.env).toEqual({ PATH: "/usr/bin:/bin" });
   });
 
+  it("guards optional read-only mounts when the source path is absent", () => {
+    const invocation = buildWorkerSandboxInvocation({
+      unsharePath: "/usr/bin/unshare",
+      bashPath: "/bin/bash",
+      setprivPath: "/usr/bin/setpriv",
+      seccompFilterPath: "/tmp/bocal-seccomp-test.bpf",
+      workerIdentity: {
+        hostUid: 1000,
+        hostGid: 1000,
+        workerUid: 100000,
+        workerGid: 100000,
+      },
+      nodePath: "/usr/bin/node",
+      packageRoot: "/home/ben/workspace/bocal/packages/runtime-unkernel",
+      repositoryRoot: "/home/ben/workspace/bocal",
+      imageDirectory: "/home/ben/workspace/bocal/.build/unkernel-image/distro",
+      trustedManifestPath: "/home/ben/workspace/bocal/images/unkernel-aarch64-v1/manifest.json",
+      homeDirectory: "/home/ben",
+    });
+    const script = JSON.stringify(invocation);
+    expect(script).toContain("if [ -e '/lib64' ]");
+    expect(script).toContain("if [ -e '/lib' ]");
+    expect(script).toContain("if [ -e '/usr' ]");
+    expect(script).toContain("mount --bind '/etc' '/etc'");
+  });
+
   it("builds a worker sandbox that unshares namespaces and applies rlimits", () => {
     const invocation = buildWorkerSandboxInvocation({
       unsharePath: "/usr/bin/unshare",

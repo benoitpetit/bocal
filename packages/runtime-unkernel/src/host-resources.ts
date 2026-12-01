@@ -301,6 +301,7 @@ export async function probeSystemdResourceControls(
 export async function probeWorkerSandbox(
   managerEnvironment: Record<string, string>,
   trustedManifestPath?: string,
+  repositoryRoot = process.cwd(),
 ): Promise<boolean> {
   const unshare = unsharePath();
   const bash = workerShellPath();
@@ -318,7 +319,6 @@ export async function probeWorkerSandbox(
   writeFileSync(join(imageDirectory, "probe"), "ok", { mode: 0o600 });
   writeFileSync(filterPath, buildSeccompFilter("x64"), { mode: 0o600 });
   try {
-    const repositoryRoot = process.cwd();
     const invocation = buildConfiguredWorkerSandboxInvocation({
       unsharePath: unshare,
       bashPath: bash,

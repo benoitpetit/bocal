@@ -1,5 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isRootWorkerUser, WorkerSupervisor } from "../src/supervisor.js";
+import { isRootWorkerUser, isolationProbeCacheKey, WorkerSupervisor } from "../src/supervisor.js";
+
+describe("host isolation probe cache", () => {
+  it("separates probes by environment and trusted manifest path", () => {
+    const environment = { PATH: "/usr/bin:/bin" };
+    expect(isolationProbeCacheKey(environment, "/a/manifest.json")).toBe(
+      isolationProbeCacheKey(environment, "/a/manifest.json"),
+    );
+    expect(isolationProbeCacheKey(environment, "/a/manifest.json")).not.toBe(
+      isolationProbeCacheKey(environment, "/b/manifest.json"),
+    );
+  });
+});
 
 const supervisors: WorkerSupervisor[] = [];
 

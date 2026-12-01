@@ -73,33 +73,52 @@ export function isRootWorkerUser(effectiveUid: number | undefined): boolean {
   return effectiveUid === 0;
 }
 
-let cachedSystemdResourceControls: Promise<boolean> | undefined;
-let cachedHostIsolation: Promise<boolean> | undefined;
+const cachedSystemdResourceControls = new Map<string, Promise<boolean>>();
+const cachedHostIsolation = new Map<string, Promise<boolean>>();
 let fallbackWarningWritten = false;
+
+export function isolationProbeCacheKey(
+  managerEnvironment: Record<string, string>,
+  trustedManifestPath?: string,
+  repositoryRoot?: string,
+): string {
+  return JSON.stringify([managerEnvironment, trustedManifestPath ?? null, repositoryRoot ?? null]);
+}
+
+function systemdProbeCacheKey(
+  systemdPath: string,
+  systemctl: string,
+  managerEnvironment: Record<string, string>,
+): string {
+  return JSON.stringify([systemdPath, systemctl, managerEnvironment]);
+}
 
 function getSystemdResourceControlAvailability(
   systemdPath: string,
   systemctl: string,
   managerEnvironment: Record<string, string>,
 ): Promise<boolean> {
-  if (!cachedSystemdResourceControls) {
-    cachedSystemdResourceControls = probeSystemdResourceControls(
-      systemdPath,
-      systemctl,
-      managerEnvironment,
-    );
+  const key = systemdProbeCacheKey(systemdPath, systemctl, managerEnvironment);
+  let cached = cachedSystemdResourceControls.get(key);
+  if (!cached) {
+    cached = probeSystemdResourceControls(systemdPath, systemctl, managerEnvironment);
+    cachedSystemdResourceControls.set(key, cached);
   }
-  return cachedSystemdResourceControls;
+  return cached;
 }
 
 function getHostIsolationAvailability(
   managerEnvironment: Record<string, string>,
-  trustedManifestPath?: string,
+  trustedManifestPath: string | undefined,
+  repositoryRoot: string,
 ): Promise<boolean> {
-  if (!cachedHostIsolation) {
-    cachedHostIsolation = probeWorkerSandbox(managerEnvironment, trustedManifestPath);
+  const key = isolationProbeCacheKey(managerEnvironment, trustedManifestPath, repositoryRoot);
+  let cached = cachedHostIsolation.get(key);
+  if (!cached) {
+    cached = probeWorkerSandbox(managerEnvironment, trustedManifestPath, repositoryRoot);
+    cachedHostIsolation.set(key, cached);
   }
-  return cachedHostIsolation;
+  return cached;
 }
 
 export type WorkerExit = { code: number | null; signal: NodeJS.Signals | null };
@@ -608,7 +627,11 @@ export class WorkerSupervisor {
           systemctl !== undefined &&
           (await getSystemdResourceControlAvailability(systemdPath, systemctl, managerEnvironment));
         const isolationAvailable = resourceControlsAvailable
-          ? await getHostIsolationAvailability(managerEnvironment, this.trustedManifestPath)
+          ? await getHostIsolationAvailability(
+              managerEnvironment,
+              this.trustedManifestPath,
+              workerRepositoryRoot(packageRoot),
+            )
           : false;
         const resolution = resolveHostIsolation({
           platform: process.platform,

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UnkernelImageManifestSchema } from "@bocal/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadVerifiedImage } from "../src/assets.js";
+import { loadImageForTestsOnly, loadVerifiedImage } from "../src/assets.js";
 
 const directories: string[] = [];
 const manifestPath = new URL("../../../images/unkernel-aarch64-v1/manifest.json", import.meta.url);
@@ -34,7 +34,7 @@ afterEach(async () => {
 describe("verified Unkernel image assets", () => {
   it("loads the pinned manifest and verifies rootfs size and SHA-256", async () => {
     const { directory, manifestDigest } = await fixtureDirectory();
-    const image = await loadVerifiedImage(
+    const image = await loadImageForTestsOnly(
       directory,
       manifestDigest,
       join(directory, "manifest.json"),
@@ -47,6 +47,13 @@ describe("verified Unkernel image assets", () => {
       guest_protocol: "GSP/0.2",
     });
     expect(image.rootfsBytes).toEqual(Buffer.from("test image bytes"));
+  });
+
+  it("refuses a self-consistent forged manifest even when its digest matches", async () => {
+    const { directory, manifestDigest } = await fixtureDirectory();
+    await expect(
+      loadVerifiedImage(directory, manifestDigest, join(directory, "manifest.json")),
+    ).rejects.toThrow();
   });
 
   it("rejects a stale manifest digest and a symlinked image", async () => {

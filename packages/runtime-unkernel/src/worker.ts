@@ -479,16 +479,12 @@ async function handleGspSend(request: Extract<IpcRequest, { op: "gsp.send" }>): 
   }
   pendingGspRequests.set(gspRequest.id, { requestId: request.request_id, op: gspRequest.op });
   try {
-    await sendSuccess(request, { accepted: true });
+    // Write before acknowledging: a failed vsock write must not produce two
+    // responses for the same IPC request id.
     await writeGsp(gspRequest);
+    await sendSuccess(request, { accepted: true });
   } catch (error) {
     pendingGspRequests.delete(gspRequest.id);
-    await sendError(
-      request,
-      "RUNTIME_LOST",
-      "The worker could not send the GSP frame over vsock.",
-      true,
-    ).catch(() => undefined);
     await failWorker(error);
   }
 }

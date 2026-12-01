@@ -394,7 +394,8 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
       if (!response.ok) {
         const error = guestError(response.error);
         if (error.code === "RUNTIME_LOST") await this.failAndStop(error.message);
-        else this.rememberStoppedJob(input.job_id);
+        // An admission error (INVALID_ARGUMENT, BUSY, ...) never starts a
+        // process group, so it must not be remembered as confirmed stop.
         throw error;
       }
       const result = ExecResultPayloadSchema.parse(response.payload);
