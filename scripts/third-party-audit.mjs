@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDocument } from "yaml";
-import { RELEASE_STATUS } from "../packages/protocol/dist/index.js";
+import { IMAGE_MANIFEST_SHA256, RELEASE_STATUS } from "../packages/protocol/dist/index.js";
 import { checkUnkernelImageManifest } from "./check-unkernel-image-manifest.mjs";
 import { createImageSourceLock } from "./record-image-source-lock.mjs";
 import { UNKERNEL_IMAGE_ID, UNKERNEL_SOURCE_COMMIT } from "./unkernel-image-identity.mjs";
@@ -336,8 +336,7 @@ export async function auditThirdPartyDistribution(options = {}) {
       !manifestBytes?.equals(cliManifestBytes) ||
       createHash("sha256")
         .update(cliManifestBytes ?? Buffer.alloc(0))
-        .digest("hex") !==
-        trustedSource.match(/PINNED_IMAGE_MANIFEST_SHA256\s*=\s*"([a-f0-9]{64})"/)?.[1]
+        .digest("hex") !== IMAGE_MANIFEST_SHA256
     ) {
       blockers.push("CLI trust root differs from the pinned repository image manifest.");
     }
