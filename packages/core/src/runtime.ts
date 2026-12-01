@@ -83,6 +83,7 @@ export interface RuntimeInstance {
   cancel(jobId: string): Promise<StopEvidence>;
   readFile(path: string, signal: AbortSignal): Promise<Uint8Array>;
   writeFile(path: string, data: Uint8Array, overwrite: boolean, signal: AbortSignal): Promise<void>;
+  appendFile?(path: string, data: Uint8Array, signal: AbortSignal): Promise<void>;
   listFiles(
     path: string,
     cursor: string | null,

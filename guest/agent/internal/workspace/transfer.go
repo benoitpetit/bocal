@@ -35,7 +35,17 @@ type Transfer struct {
 	finished       bool
 }
 
+// BeginWriteAppend stages the existing file plus the incoming chunks and
+// commits atomically. sizeBytes and expectedDigest describe the FINAL file.
+func (r *Root) BeginWriteAppend(path string, sizeBytes int64, expectedDigest string) (*Transfer, error) {
+	return r.beginWrite(path, true, true, sizeBytes, expectedDigest)
+}
+
 func (r *Root) BeginWrite(path string, overwrite bool, sizeBytes int64, expectedDigest string) (*Transfer, error) {
+	return r.beginWrite(path, overwrite, false, sizeBytes, expectedDigest)
+}
+
+func (r *Root) beginWrite(path string, overwrite bool, appendMode bool, sizeBytes int64, expectedDigest string) (*Transfer, error) {
 	parts, err := validatedPath(path, false)
 	if err != nil {
 		return nil, err
@@ -63,20 +73,47 @@ func (r *Root) BeginWrite(path string, overwrite bool, sizeBytes int64, expected
 		return nil, ErrPathDenied
 	}
 
+	var prefix []byte
 	existingFD, openErr := syscall.Openat(parentFD, targetName, linuxOPath|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if openErr == nil {
 		existing := &syscall.Stat_t{}
 		statErr := syscall.Fstat(existingFD, existing)
-		_ = syscall.Close(existingFD)
 		if statErr != nil || existing.Mode&syscall.S_IFMT != syscall.S_IFREG ||
 			existing.Nlink != 1 || existing.Uid != uint32(r.ownerUID) {
+			_ = syscall.Close(existingFD)
 			_ = syscall.Close(parentFD)
 			return nil, ErrPathDenied
 		}
+		if appendMode {
+			if existing.Size > MaxFileBytes || sizeBytes < existing.Size ||
+				sizeBytes > MaxFileBytes {
+				_ = syscall.Close(existingFD)
+				_ = syscall.Close(parentFD)
+				return nil, ErrTooLarge
+			}
+			prefix = make([]byte, existing.Size)
+			contentFD, openContentErr := syscall.Openat(parentFD, targetName, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+			if openContentErr != nil {
+				_ = syscall.Close(existingFD)
+				_ = syscall.Close(parentFD)
+				return nil, mapPathError(openContentErr)
+			}
+			if err := readAllFD(contentFD, prefix); err != nil {
+				_ = syscall.Close(contentFD)
+				_ = syscall.Close(existingFD)
+				_ = syscall.Close(parentFD)
+				return nil, err
+			}
+			_ = syscall.Close(contentFD)
+		}
+		_ = syscall.Close(existingFD)
 		if !overwrite {
 			_ = syscall.Close(parentFD)
 			return nil, ErrFileExists
 		}
+	} else if appendMode {
+		_ = syscall.Close(parentFD)
+		return nil, ErrFileNotFound
 	} else if !errors.Is(openErr, syscall.ENOENT) {
 		_ = syscall.Close(parentFD)
 		return nil, mapPathError(openErr)
@@ -122,8 +159,34 @@ func (r *Root) BeginWrite(path string, overwrite bool, sizeBytes int64, expected
 		overwrite:      overwrite,
 		digest:         sha256.New(),
 	}
+	if len(prefix) > 0 {
+		if err := writeAll(transfer.file, prefix); err != nil {
+			cleanup()
+			return nil, err
+		}
+		_, _ = transfer.digest.Write(prefix)
+		transfer.written = int64(len(prefix))
+	}
 	r.active = transfer
 	return transfer, nil
+}
+
+func readAllFD(fd int, destination []byte) error {
+	offset := 0
+	for offset < len(destination) {
+		count, err := syscall.Pread(fd, destination[offset:], int64(offset))
+		if err != nil {
+			if errors.Is(err, syscall.EINTR) {
+				continue
+			}
+			return err
+		}
+		if count == 0 {
+			return io.ErrUnexpectedEOF
+		}
+		offset += count
+	}
+	return nil
 }
 
 func (t *Transfer) WriteChunk(sequence uint32, data []byte) error {

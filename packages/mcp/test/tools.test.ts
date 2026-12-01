@@ -305,13 +305,35 @@ describe("Bocal MCP tools", () => {
     );
     expect(mkdir.exit_code).toBe(0);
     await client.callTool({
-      name: "sandbox_file_append",
+      name: "sandbox_file_write",
       arguments: {
         sandbox_id: sandbox.sandbox_id,
         path: "/workspace/newdir/file.txt",
-        data_b64: Buffer.from("hello").toString("base64"),
+        data_b64: Buffer.from("").toString("base64"),
       },
     });
+    const appended = structured<{ exit_code: number | null }>(
+      await client.callTool({
+        name: "sandbox_file_append",
+        arguments: {
+          sandbox_id: sandbox.sandbox_id,
+          path: "/workspace/newdir/file.txt",
+          data_b64: Buffer.from("hello").toString("base64"),
+        },
+      }),
+    );
+    expect(appended.exit_code).toBe(0);
+    const largeAppend = structured<{ exit_code: number | null }>(
+      await client.callTool({
+        name: "sandbox_file_append",
+        arguments: {
+          sandbox_id: sandbox.sandbox_id,
+          path: "/workspace/newdir/file.txt",
+          data_b64: Buffer.alloc(20_000, 0x61).toString("base64"),
+        },
+      }),
+    );
+    expect(largeAppend.exit_code).toBe(0);
     await client.callTool({
       name: "sandbox_file_rename",
       arguments: {
@@ -326,7 +348,7 @@ describe("Bocal MCP tools", () => {
     });
 
     expect(executedCommands.some((command) => command.includes("mkdir -p"))).toBe(true);
-    expect(executedCommands.some((command) => command.includes("base64 -d >>"))).toBe(true);
+    expect(executedCommands.some((command) => command.includes("base64 -d >>"))).toBe(false);
     expect(executedCommands.some((command) => command.includes("mv --"))).toBe(true);
     expect(executedCommands.some((command) => command.includes("rm -rf --"))).toBe(true);
   });

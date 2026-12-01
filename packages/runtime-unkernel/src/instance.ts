@@ -510,12 +510,37 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     overwrite: boolean,
     signal: AbortSignal,
   ): Promise<void> {
+    return this.writeTransfer(path, Buffer.from(data), data, overwrite, false, signal);
+  }
+
+  /** Appends bytes with a final-file digest and an atomic guest-side commit. */
+  async appendFile(path: string, data: Uint8Array, signal: AbortSignal): Promise<void> {
     parseGuestPath(path, "file");
     this.assertReady();
-    if (data.byteLength > this.limits.max_file_bytes || data.byteLength > MAX_GSP_FILE_BYTES) {
+    const existing = await this.readFile(path, signal);
+    const fullBytes = Buffer.concat([Buffer.from(existing), Buffer.from(data)]);
+    if (fullBytes.byteLength > this.limits.max_file_bytes) {
+      throw new CoreError(
+        "QUOTA_EXCEEDED",
+        "Guest file after append exceeds the effective transfer limit.",
+      );
+    }
+    return this.writeTransfer(path, fullBytes, data, true, true, signal);
+  }
+
+  private async writeTransfer(
+    path: string,
+    bytes: Buffer,
+    chunkBytes: Uint8Array,
+    overwrite: boolean,
+    append: boolean,
+    signal: AbortSignal,
+  ): Promise<void> {
+    parseGuestPath(path, "file");
+    this.assertReady();
+    if (bytes.byteLength > this.limits.max_file_bytes || bytes.byteLength > MAX_GSP_FILE_BYTES) {
       throw new CoreError("QUOTA_EXCEEDED", "Guest file exceeds the effective transfer limit.");
     }
-    const bytes = Buffer.from(data);
     const digest = sha256Bytes(bytes);
     const transferId = randomUUID();
     let transferStarted = false;
@@ -528,6 +553,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
           transfer_id: transferId,
           path,
           overwrite,
+          ...(append ? { append: true } : {}),
           size_bytes: bytes.byteLength,
           sha256: digest,
         },
@@ -543,17 +569,17 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
       transferStarted = true;
 
       let sequence = 0;
-      for (let offset = 0; offset < bytes.byteLength; offset += MAX_GSP_CHUNK_BYTES) {
-        const chunk = bytes.subarray(
+      for (let offset = 0; offset < chunkBytes.byteLength; offset += MAX_GSP_CHUNK_BYTES) {
+        const chunk = chunkBytes.subarray(
           offset,
-          Math.min(bytes.byteLength, offset + MAX_GSP_CHUNK_BYTES),
+          Math.min(chunkBytes.byteLength, offset + MAX_GSP_CHUNK_BYTES),
         );
         const response = await this.requestGsp(
           "fs.write.chunk",
           {
             transfer_id: transferId,
             seq: sequence,
-            data_b64: chunk.toString("base64"),
+            data_b64: Buffer.from(chunk).toString("base64"),
           },
           {},
           signal,

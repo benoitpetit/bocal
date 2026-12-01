@@ -198,7 +198,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     };
   }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
-  const mutations = createFileMutationService(jobs);
+  const mutations = createFileMutationService(jobs, sandboxes);
   if (options.allowSnapshots && effectiveRuntimes[0]) {
     const runtime = effectiveRuntimes[0];
     effectiveRuntimes[0] = {

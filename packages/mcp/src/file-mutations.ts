@@ -1,4 +1,4 @@
-import { CoreError, type JobManager } from "@bocal/core";
+import { CoreError, type JobManager, type SandboxManager } from "@bocal/core";
 
 export interface FileMutationService {
   mkdir(
@@ -37,7 +37,10 @@ function shellQuote(path: string) {
   return `'${path}'`;
 }
 
-export function createFileMutationService(jobs: JobManager): FileMutationService {
+export function createFileMutationService(
+  jobs: JobManager,
+  sandboxes: SandboxManager,
+): FileMutationService {
   async function run(ownerId: string, sandboxId: string, command: string) {
     const started = await jobs.start(ownerId, {
       sandbox_id: sandboxId,
@@ -73,13 +76,18 @@ export function createFileMutationService(jobs: JobManager): FileMutationService
         input.sandbox_id,
         `mv -- ${shellQuote(input.path)} ${shellQuote(input.new_path)}`,
       ),
-    append: (ownerId, input) => {
+    append: async (ownerId, input) => {
       const bytes = validateData(input.data_b64, 4_194_304);
-      return run(
-        ownerId,
-        input.sandbox_id,
-        `printf '%s' '${bytes.toString("base64")}' | base64 -d >> ${shellQuote(input.path)}`,
-      );
+      const lease = sandboxes.acquireFileOperation(ownerId, input.sandbox_id, true);
+      try {
+        if (!lease.runtime.appendFile) {
+          throw new CoreError("UNSUPPORTED_CAPABILITY", "The runtime does not support appending.");
+        }
+        await lease.runtime.appendFile(input.path, bytes, lease.signal);
+        return { exit_code: 0 };
+      } finally {
+        lease.release();
+      }
     },
   };
 }

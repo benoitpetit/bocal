@@ -77,6 +77,7 @@ export const FsWriteBeginRequestSchema = z.strictObject({
     transfer_id: UuidSchema,
     path: guestPathSchema("file"),
     overwrite: z.boolean(),
+    append: z.boolean().optional(),
     size_bytes: z.number().int().min(0).max(4_194_304),
     sha256: Sha256Schema,
   }),

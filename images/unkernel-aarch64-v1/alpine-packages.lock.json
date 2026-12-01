@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "image_id": "bocal-unkernel-aarch64-v1",
-  "image_digest": "827ae29975aff40de534845c2ffa654af488953c7c7fd3b7ec26b1381e3d988c",
-  "rootfs_sha256": "ddefa2ef30d18927e2a8bede43e7386d4e9f1967cad51081c2607dcad4b17c37",
+  "image_digest": "e094582a100da90f1961fc7267ee66a88a4f050ca024f025c430128e1fe792f8",
+  "rootfs_sha256": "48954175a814d28cad558636aee90bfd11311ec0972f362c68e1029f680d5173",
   "packages": [
     {
       "name": "alpine-baselayout",

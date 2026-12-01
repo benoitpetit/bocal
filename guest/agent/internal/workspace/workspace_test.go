@@ -50,9 +50,43 @@ func TestListSnapshotSupportsMoreThanOnePageAndDetectsDirectoryChanges(t *testin
 	}
 }
 
+func TestBeginWriteAppendStagesExistingContentAndFinalDigest(t *testing.T) {
+	root, path := testRoot(t)
+	if err := os.WriteFile(filepath.Join(path, "note"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	final := []byte("helloWORLD")
+	digest := sha256.Sum256(final)
+	transfer, err := root.BeginWriteAppend("note", int64(len(final)), hex.EncodeToString(digest[:]))
+	if err != nil {
+		t.Fatalf("BeginWriteAppend(): %v", err)
+	}
+	if err := transfer.WriteChunk(0, []byte("WORLD")); err != nil {
+		t.Fatalf("WriteChunk(): %v", err)
+	}
+	if err := transfer.Commit(); err != nil {
+		t.Fatalf("Commit(): %v", err)
+	}
+	got, err := root.Read("note", MaxFileBytes)
+	if err != nil || !bytes.Equal(got, final) {
+		t.Fatalf("append result = %q, %v", got, err)
+	}
+}
+
+func TestBeginWriteAppendRefusesToShrinkTheFile(t *testing.T) {
+	root, path := testRoot(t)
+	if err := os.WriteFile(filepath.Join(path, "note"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte("x"))
+	if _, err := root.BeginWriteAppend("note", 1, hex.EncodeToString(digest[:])); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("BeginWriteAppend() error = %v, want ErrTooLarge", err)
+	}
+}
+
 func testRoot(t *testing.T) (*Root, string) {
 	t.Helper()
-	path, err := os.MkdirTemp("/tmp", "bocal-workspace-test-")
+	path, err := os.MkdirTemp(os.TempDir(), "bocal-workspace-test-")
 	if err != nil {
 		t.Fatal(err)
 	}

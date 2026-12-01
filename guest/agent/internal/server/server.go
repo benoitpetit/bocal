@@ -360,9 +360,20 @@ func (s *Server) beginWrite(requestID string, payload gsp.FSWriteBeginPayload) e
 	if s.transfer != nil {
 		return s.sendError(requestID, workspace.ErrTransferActive)
 	}
-	transfer, err := s.config.Workspace.BeginWrite(
-		workspacePath(payload.Path), payload.Overwrite, payload.SizeBytes, payload.SHA256,
-	)
+	var transfer *workspace.Transfer
+	var err error
+	if payload.Append {
+		if !payload.Overwrite {
+			return s.sendError(requestID, workspace.ErrInvalidArgument)
+		}
+		transfer, err = s.config.Workspace.BeginWriteAppend(
+			workspacePath(payload.Path), payload.SizeBytes, payload.SHA256,
+		)
+	} else {
+		transfer, err = s.config.Workspace.BeginWrite(
+			workspacePath(payload.Path), payload.Overwrite, payload.SizeBytes, payload.SHA256,
+		)
+	}
 	if err != nil {
 		return s.sendError(requestID, err)
 	}

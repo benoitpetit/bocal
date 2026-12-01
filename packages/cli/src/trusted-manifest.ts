@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { UnkernelImageManifestSchema } from "@bocal/protocol";
+import { BOCAL_IMAGE_ID, IMAGE_MANIFEST_SHA256, UnkernelImageManifestSchema } from "@bocal/protocol";
 
-export const IMAGE_ID = "bocal-unkernel-aarch64-v1";
-export const PINNED_IMAGE_MANIFEST_SHA256 =
-  "15f1970c0e0034945d9b121bd11afed5fa0649de8dedf59570b3aec6a2e2ac3a";
+export const IMAGE_ID = BOCAL_IMAGE_ID;
+export const PINNED_IMAGE_MANIFEST_SHA256 = IMAGE_MANIFEST_SHA256;
 
 export const PINNED_IMAGE_MANIFEST_PATH = fileURLToPath(
   new URL("../resources/bocal-unkernel-aarch64-v1/manifest.json", import.meta.url),

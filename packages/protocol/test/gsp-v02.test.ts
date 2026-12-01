@@ -35,6 +35,24 @@ const helloResponse = {
 };
 
 describe("GSP/0.2 strict message schema", () => {
+  it("accepts an fs.write.begin request that appends to an existing file", () => {
+    const request = {
+      v: 2,
+      type: "request",
+      id: requestId,
+      op: "fs.write.begin",
+      payload: {
+        transfer_id: challenge,
+        path: "/workspace/note",
+        overwrite: true,
+        append: true,
+        size_bytes: 4_194_304,
+        sha256: imageDigest,
+      },
+    };
+    expect(protocol.GspV02MessageSchema.safeParse(request).success).toBe(true);
+  });
+
   it("exports the explicit version constants and parses a challenge-bound hello", () => {
     expect(protocol.GSP_V02_VERSION).toBe("GSP/0.2");
     expect(protocol.GSP_VERSION).toBe("GSP/0.2");

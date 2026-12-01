@@ -67,6 +67,7 @@ type FSWriteBeginPayload struct {
 	TransferID string `json:"transfer_id"`
 	Path       string `json:"path"`
 	Overwrite  bool   `json:"overwrite"`
+	Append     bool   `json:"append,omitempty"`
 	SizeBytes  int64  `json:"size_bytes"`
 	SHA256     string `json:"sha256"`
 }
