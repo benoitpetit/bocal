@@ -7,8 +7,9 @@ bocal [--json] <command> [options]
 ```
 
 With no command, with `-h` or `--help`, the CLI prints help. Every command
-writes its result as JSON on `stdout`: pretty-printed by default, compact on a
-single line with `--json`. Errors and logs go to `stderr`.
+writes a human-readable result on `stdout` by default (tables, statuses and
+decoded contents); `--json` emits a compact machine-readable payload. Errors
+and logs go to `stderr`.
 
 The CLI refuses to run as the `root` user.
 

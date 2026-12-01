@@ -63,18 +63,17 @@ the hardened scope.
 
 ## Supported versions
 
-There is not yet a public Bocal release. The first image release must match
-the pinned manifest and include its corresponding-source materials. The
-current runtime version is pinned in
-[`packages/runtime-unkernel/package.json`](packages/runtime-unkernel/package.json)
-and the image manifest. Other host architectures and operating systems are not
+Bocal is publicly released and installable with `npm install --global bocal`.
+Every image release matches the pinned manifest and includes its
+corresponding-source materials. The product version, runtime package version
+and pinned kernel dependency are published as single constants in
+`@bocal/protocol`. Other host architectures and operating systems are not
 verified.
 
 ## Reporting a vulnerability
 
-GitHub private vulnerability reporting is the intended channel. It must be
-enabled on the public GitHub repository before a public release. No alternate
-security email has been designated. Please do not put sensitive vulnerability
+GitHub private vulnerability reporting is the intended channel on the public
+repository. No alternate security email has been designated. Please do not put sensitive vulnerability
 details in a public issue.
 
 ## Current limits

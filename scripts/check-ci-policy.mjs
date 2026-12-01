@@ -40,6 +40,7 @@ const requiredCommands = [
   "pnpm test:ci-policy",
   "pnpm test:release-readiness",
   "pnpm schemas:check",
+  "pnpm check:package-edges",
 ];
 
 function isRecord(value) {

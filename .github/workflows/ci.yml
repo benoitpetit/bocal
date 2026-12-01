@@ -127,5 +127,8 @@ jobs:
       - name: Check generated schemas
         run: pnpm schemas:check
 
+      - name: Check package boundaries
+        run: pnpm check:package-edges
+
       - name: Check CI policy
         run: pnpm test:ci-policy

@@ -1,5 +1,6 @@
 import { readFile as fsReadFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { RELEASE_STATUS } from "../packages/protocol/dist/index.js";
 
 async function defaultReadFile(path) {
   try {
@@ -38,6 +39,15 @@ export async function checkReleaseReadiness(root, options = {}) {
   });
 
   const security = (await read("SECURITY.md")) ?? "";
+  checks.push({
+    id: "release-status",
+    ...status(
+      RELEASE_STATUS === "published" && !security.includes("not yet a public release"),
+      RELEASE_STATUS === "published"
+        ? "Published release status agrees with SECURITY.md."
+        : "Published release status contradicts SECURITY.md.",
+    ),
+  });
   checks.push({
     id: "security-reporting",
     ...status(

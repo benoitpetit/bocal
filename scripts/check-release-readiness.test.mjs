@@ -17,6 +17,12 @@ test("release readiness records the current distribution gates", async () => {
   assert.equal(report.ready, true);
 });
 
+test("release status agrees with the published security policy", async () => {
+  const report = await checkReleaseReadiness(root);
+  const byId = new Map(report.checks.map((check) => [check.id, check]));
+  assert.equal(byId.get("release-status")?.status, "ok");
+});
+
 test("release readiness rejects a missing security policy", async () => {
   const report = await checkReleaseReadiness(root, {
     readFile: async (path) => {

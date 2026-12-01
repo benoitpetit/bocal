@@ -36,10 +36,12 @@ with their `inputSchema` and `outputSchema`. A success returns an object in
 authorization.
 
 All identifiers are server-generated UUIDs. Parameters are required unless
-marked optional. `request_id` is an optional idempotence UUID for mutating
-operations: the same key with the same input gives the same logical result; the
-same key with a different input returns `CONFLICT`. Keys are kept for at most
-60 minutes.
+marked optional. `request_id` is an optional idempotence UUID on five mutating
+tools: `sandbox_create`, `sandbox_destroy`, `sandbox_exec`, `sandbox_job_cancel`
+and `sandbox_file_write`. The same key with the same input gives the same logical
+result; the same key with a different input returns `CONFLICT`. Retryable
+refusals (`BUSY`, `NOT_READY`, `QUOTA_EXCEEDED`) are never cached, so a retry with
+the same key can succeed. Keys are kept for at most 60 minutes.
 
 ### Lifecycle and information
 
@@ -77,8 +79,9 @@ bytes are kept, the rest are counted. Encoding is canonical base64 RFC 4648
 with padding.
 
 Job states are `queued`, `running`, `succeeded`, `failed`, `cancelled` and
-`timed_out`. One active job per sandbox: a new request receives `BUSY` instead
-of an unlimited queue. File writes and mutating file operations are refused
+`timed_out`. At most `max_concurrent_jobs` jobs per sandbox (1 by default, 2 at
+most): a new request beyond the bound receives `BUSY` instead of an unlimited
+queue. File writes and mutating file operations are refused
 while a job is active.
 
 ### Files
@@ -180,9 +183,9 @@ See [SECURITY.md](../SECURITY.md) for the full policy.
 
 ## Errors
 
-A tool error uses `isError: true` with an object
-`{code, message, retryable, details?}`. Details are bounded and contain no
-stack trace or host path.
+A tool error uses `isError: true` with an envelope
+`{error: {code, message, retryable, details?}}`. Details are bounded and contain
+no stack trace or host path.
 
 Stable codes: `INVALID_ARGUMENT`, `NOT_FOUND` (including a resource owned by
 another principal), `PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`,
