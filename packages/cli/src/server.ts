@@ -18,7 +18,7 @@ import {
   systemdManagerEnvironment,
   UnkernelRuntimeAdapter,
 } from "@bocal/runtime-unkernel";
-import type { OperatorConfig } from "./config.js";
+import { ensureWorkerTempDirectory, type OperatorConfig } from "./config.js";
 import { verifyImage } from "./images.js";
 import {
   IMAGE_ID,
@@ -46,7 +46,13 @@ export function stopOperatorDaemon(dataDirectory: string) {
   return stopDaemon(operatorDaemonOptions(dataDirectory));
 }
 
-export function describeOperatorHostIsolation(config: OperatorConfig): Promise<HostIsolation> {
+export async function describeOperatorHostIsolation(
+  config: OperatorConfig,
+  dataDirectory: string,
+): Promise<HostIsolation> {
+  // The isolation probe writes a bounded seccomp filter to tmpdir before any
+  // service is created, so the worker scratch directory must exist first.
+  await ensureWorkerTempDirectory(dataDirectory);
   return describeHostIsolation(config.host_isolation, {
     resourceMode: "auto",
     managerEnvironment: systemdManagerEnvironment(process.env),
@@ -54,7 +60,7 @@ export function describeOperatorHostIsolation(config: OperatorConfig): Promise<H
   });
 }
 
-export function createOperatorServices(options: {
+export async function createOperatorServices(options: {
   config: OperatorConfig;
   dataDirectory: string;
   logLevel?: BocalLogLevel;
@@ -62,6 +68,7 @@ export function createOperatorServices(options: {
   recoveryRecords?: Array<{ ownerId: string; sandbox: Sandbox }>;
   stateSink?: SandboxStateSink;
 }) {
+  await ensureWorkerTempDirectory(options.dataDirectory);
   const adapter = new UnkernelRuntimeAdapter({
     imageDirectory: join(options.dataDirectory, "images", "bocal-unkernel-aarch64-v1"),
     expectedManifestSha256: PINNED_IMAGE_MANIFEST_SHA256,
@@ -101,11 +108,11 @@ export async function createRecoveredOperatorServices(options: {
   config: OperatorConfig;
   dataDirectory: string;
   logLevel?: BocalLogLevel;
-}): Promise<ReturnType<typeof createOperatorServices>> {
+}): Promise<Awaited<ReturnType<typeof createOperatorServices>>> {
   const store = createFileRecoveryStore(options.dataDirectory);
   const recoveryRecords = await store.load();
-  const hostIsolation = await describeOperatorHostIsolation(options.config);
-  return createOperatorServices({
+  const hostIsolation = await describeOperatorHostIsolation(options.config, options.dataDirectory);
+  return await createOperatorServices({
     ...options,
     hostIsolation,
     recoveryRecords,

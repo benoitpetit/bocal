@@ -107,7 +107,7 @@ async function checkGuestBoot(options: {
   dataDirectory: string;
   hostIsolation: HostIsolation;
 }): Promise<DoctorCheck> {
-  const services = createOperatorServices({
+  const services = await createOperatorServices({
     config: options.config,
     dataDirectory: options.dataDirectory,
     logLevel: "silent",
@@ -172,7 +172,7 @@ export async function inspectDoctor(options: {
 }): Promise<DoctorReport> {
   const config = options.config ?? (await import("./config.js")).defaultOperatorConfig();
   const [hostIsolation, mandatoryAccessControl] = await Promise.all([
-    options.hostIsolationReport ?? describeOperatorHostIsolation(config),
+    options.hostIsolationReport ?? describeOperatorHostIsolation(config, options.dataDirectory),
     options.mandatoryAccessControl ?? readSecurityContext(),
   ]);
   const runtime = [

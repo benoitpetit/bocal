@@ -70,7 +70,7 @@ describe("operator services", () => {
       detail: "Hardened systemd worker scope is active.",
     };
 
-    const services = createOperatorServices({
+    const services = await createOperatorServices({
       config: defaultOperatorConfig(),
       dataDirectory: directory,
       hostIsolation,

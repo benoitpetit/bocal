@@ -56,6 +56,7 @@ const STDERR_TAIL_BYTES = 16_384;
 const MAX_PENDING_GSP_REQUESTS = 64;
 const WORKER_TEST_FIXTURES = new Set([
   "protocol-worker.mjs",
+  "env-worker.mjs",
   "stale-generation-worker.mjs",
   "slow-worker.mjs",
   "stuck-worker.mjs",
@@ -592,6 +593,11 @@ export class WorkerSupervisor {
       PATH: "/usr/bin:/bin",
       LANG: "C",
       TZ: "UTC",
+      // The worker gets a minimal environment: forward only a validated
+      // operator scratch directory so it does not fall back to a constrained /tmp.
+      ...(process.env.TMPDIR && isAbsolute(process.env.TMPDIR)
+        ? { TMPDIR: process.env.TMPDIR }
+        : {}),
       ...(this.imageDirectory ? { BOCAL_IMAGE_DIRECTORY: resolve(this.imageDirectory) } : {}),
       ...(this.expectedManifestSha256
         ? { BOCAL_EXPECTED_IMAGE_MANIFEST_SHA256: this.expectedManifestSha256 }
