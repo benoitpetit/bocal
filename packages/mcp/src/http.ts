@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import type { ToolCallBackend } from "./local-control.js";
@@ -9,7 +10,10 @@ const MAX_BODY_BYTES = 2_097_152;
 export function validateHttpToken(header: string | undefined, token: string): boolean {
   if (!token || !header) return false;
   const [scheme, value, extra] = header.split(" ");
-  return scheme === "Bearer" && value === token && extra === undefined;
+  if (scheme !== "Bearer" || value === undefined || extra !== undefined) return false;
+  const expected = Buffer.from(token, "utf8");
+  const actual = Buffer.from(value, "utf8");
+  return expected.byteLength === actual.byteLength && timingSafeEqual(expected, actual);
 }
 
 function loopbackOrigins(port: number): Set<string> {
@@ -27,7 +31,7 @@ export function validateHttpOrigin(
   return allowedOrigins.some((allowed) => loopback.has(allowed) && allowed === origin);
 }
 
-function validateHost(header: string | undefined, port: number): boolean {
+export function validateHost(header: string | undefined, port: number): boolean {
   if (!header) return false;
   const host = header.toLowerCase();
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
@@ -83,6 +87,10 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
   const server = createServer(async (request, response) => {
     try {
       if (request.method === "GET" && request.url === "/healthz") {
+        if (!validateHost(request.headers.host, port)) {
+          writeJson(response, 403, { error: "host_denied" });
+          return;
+        }
         writeJson(response, 200, { status: "ok" });
         return;
       }

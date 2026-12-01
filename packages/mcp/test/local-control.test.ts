@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { lstat, mkdtemp, rm, stat } from "node:fs/promises";
-import { createServer, type Server } from "node:net";
+import { createServer, Socket, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +14,7 @@ import {
   type LocalControlBackend,
   LocalControlClient,
   LocalControlServer,
+  LocalTerminal,
   MAX_CONTROL_FRAME_BYTES,
   startDaemon,
   stopDaemon,
@@ -69,6 +70,17 @@ async function start(dataDir: string, control = backend()) {
 }
 
 const execFileAsync = promisify(execFile);
+
+describe("local terminal disconnection", () => {
+  it("resolves pending reads on disconnect and refuses new ones", async () => {
+    const terminal = new LocalTerminal("terminal-1", new Socket());
+    const pending = terminal.read();
+    terminal.disconnect();
+    await expect(pending).resolves.toMatchObject({ ended: { type: "lost" } });
+    await expect(terminal.read()).rejects.toMatchObject({ code: "RUNTIME_LOST" });
+    await expect(terminal.ended).resolves.toEqual({ type: "lost" });
+  });
+});
 
 describe("private local control socket", () => {
   it("validates tool calls and rejects malformed or oversized frames", async () => {

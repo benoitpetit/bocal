@@ -364,7 +364,7 @@ export class LocalControlServer {
   }
 }
 
-class LocalTerminal implements RuntimeTerminal {
+export class LocalTerminal implements RuntimeTerminal {
   private readonly reader = new FrameReader();
   private readonly waiters: Array<
     (value: { data: Uint8Array; ended: TerminalEnd | null }) => void
@@ -415,8 +415,18 @@ class LocalTerminal implements RuntimeTerminal {
     }
   }
 
+  /** Public disconnection hook used by the CLI relay and by socket failures. */
+  disconnect(): void {
+    this.fail(new Error("Local control terminal disconnected."));
+  }
+
   private fail(error: Error): void {
-    for (const waiter of this.waiters.splice(0)) void waiter;
+    if (this.closed) return;
+    this.closed = true;
+    const lost = { data: new Uint8Array(0), ended: { type: "lost" } as const };
+    for (const waiter of this.waiters.splice(0)) waiter(lost);
+    this.queued.length = 0;
+    this.queuedBytes = 0;
     this.resolveEnded({ type: "lost" });
     void error;
   }

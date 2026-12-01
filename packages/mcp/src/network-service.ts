@@ -5,13 +5,14 @@ import { CoreError } from "@bocal/core";
 
 const MAX_RESPONSE_BYTES = 1_048_576;
 
-function isPrivateAddress(address: string): boolean {
+export function isPrivateAddress(address: string): boolean {
   if (address.startsWith("::ffff:")) return isPrivateAddress(address.slice(7));
   if (
     address === "::1" ||
     address === "::" ||
     address.startsWith("fc") ||
-    address.startsWith("fd")
+    address.startsWith("fd") ||
+    /^fe[89ab]/i.test(address)
   ) {
     return true;
   }
@@ -24,7 +25,10 @@ function isPrivateAddress(address: string): boolean {
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
+    (a === 198 && b >= 18 && b <= 19) ||
+    (a === 192 && b === 0 && address.split(".")[2] === "0") ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a >= 224 && a <= 255)
   );
 }
 

@@ -187,5 +187,7 @@ function isMainModule() {
 }
 
 if (isMainModule()) {
-  process.exitCode = await runCli(process.argv.slice(2));
+  const cliExitCode = await runCli(process.argv.slice(2));
+  // Never erase a failure already recorded by the stdio/HTTP server.
+  if (process.exitCode === undefined) process.exitCode = cliExitCode;
 }
