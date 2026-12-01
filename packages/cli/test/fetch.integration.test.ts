@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { access, link, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { Agent, createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -177,6 +177,25 @@ describe("verified image HTTPS transfers", () => {
         });
         expect(diagnosed.stderr).toBe("");
         expect(origin.requests).toHaveLength(sourceFiles.size);
+      } finally {
+        origin.agent.destroy();
+        await origin.close();
+      }
+    },
+    120_000,
+  );
+
+  it.skipIf(actualAssets.size !== sourceFiles.size)(
+    "replaces an invalid cached image instead of blocking the upgrade",
+    async () => {
+      const directory = await scratch("bocal-cli-fetch-invalid-");
+      const cache = join(directory, "images", "bocal-unkernel-aarch64-v1");
+      await mkdir(cache, { recursive: true, mode: 0o700 });
+      await writeFile(join(cache, "manifest.json"), "not-a-manifest", { mode: 0o600 });
+      const origin = await actualAssetOrigin();
+      try {
+        const result = await fetchFrom(origin, directory);
+        expect(result.verified).toBe(true);
       } finally {
         origin.agent.destroy();
         await origin.close();
