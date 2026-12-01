@@ -31,7 +31,7 @@ export const CLI_HELP = [
   "Options: --config <path> --data-dir <path> --log-level <level>",
   "         --json --yes --shell <bash|sh|ash>",
   "",
-  "Structured results are indented JSON by default; --json prints compact JSON.",
+  "Results are readable by default; --json prints compact JSON.",
 ].join("\n");
 
 export interface CommandContext {

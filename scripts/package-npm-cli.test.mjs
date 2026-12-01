@@ -79,6 +79,21 @@ test("packed CLI installs globally with every runtime dependency", {
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, /Usage: bocal/);
 
+    const images = run(bin, ["image", "list", "--data-dir", dataDirectory]);
+    assert.equal(images.status, 0, images.stderr);
+    assert.match(images.stdout, /^ID\s+ARCH\s+RUNTIME\s+STATUS/m);
+    assert.doesNotMatch(images.stdout, /^\s*[[{]/);
+
+    const imagesJson = run(bin, ["image", "list", "--json", "--data-dir", dataDirectory]);
+    assert.equal(imagesJson.status, 0, imagesJson.stderr);
+    assert.ok(Array.isArray(JSON.parse(imagesJson.stdout)));
+
+    const invalid = run(bin, ["image", "doctor", "--json"]);
+    assert.equal(invalid.status, 1);
+    const invalidDiagnostic = JSON.parse(invalid.stderr);
+    assert.equal(invalidDiagnostic.command, "image doctor");
+    assert.equal(invalidDiagnostic.code, "INVALID_ARGUMENT");
+
     const doctor = run(bin, ["doctor", "--json", "--data-dir", dataDirectory]);
     const checks = JSON.parse(doctor.stdout).checks;
     const runtime = checks.find((check) => check.name === "runtime");

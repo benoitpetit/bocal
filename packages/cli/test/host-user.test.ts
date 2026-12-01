@@ -15,16 +15,16 @@ describe("host process privilege", () => {
     try {
       await expect(runCli(["doctor"])).resolves.toBe(1);
       expect(stderrWrite).toHaveBeenCalledWith(
-        `${JSON.stringify(
-          {
-            event: "cli.error",
-            command: "unknown",
-            code: "PERMISSION_DENIED",
-            detail: "Refusing to run as root.",
-          },
-          null,
-          2,
-        )}\n`,
+        "bocal: Refusing to run as root. [PERMISSION_DENIED]\n",
+      );
+      await expect(runCli(["doctor", "--json"])).resolves.toBe(1);
+      expect(stderrWrite).toHaveBeenCalledWith(
+        `${JSON.stringify({
+          event: "cli.error",
+          command: "doctor",
+          code: "PERMISSION_DENIED",
+          detail: "Refusing to run as root.",
+        })}\n`,
       );
     } finally {
       effectiveUid.mockRestore();

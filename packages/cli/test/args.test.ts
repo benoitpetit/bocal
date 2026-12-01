@@ -87,5 +87,10 @@ describe("CLI arguments", () => {
       /unexpected argument/i,
     );
     expect(() => parseArgs(["doctor", "--data-dir", "relative/path"])).toThrow(/absolute/i);
+    expect(() => parseArgs(["image", "doctor"])).toThrow(/unknown image action/i);
+    expect(() => parseArgs(["sandbox", "doctor"])).toThrow(/unknown sandbox action/i);
+    expect(() => parseArgs(["sandbox", "job", "id", "inspect", "job-id"])).toThrow(
+      /unknown sandbox job action/i,
+    );
   });
 });

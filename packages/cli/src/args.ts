@@ -136,6 +136,9 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       ...base,
     };
   }
+  if (first === "image" && second && !["list", "fetch", "verify"].includes(second)) {
+    throw new Error(`Unknown image action: ${second}. Use list, fetch <id>, or verify <id>.`);
+  }
   if (first === "serve" && second === "--stdio" && third === undefined && extra.length === 0)
     return { command: "serve-stdio", ...base };
   if (first === "serve" && second === "--http" && third === undefined && extra.length === 0)
@@ -147,13 +150,23 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     third === undefined
   )
     return { command: "daemon", action: second as string, ...base };
-  if (first === "sandbox" && second !== undefined)
+  if (first === "sandbox" && second !== undefined) {
+    if (!["create", "list", "status", "destroy", "exec", "shell", "job", "file"].includes(second)) {
+      throw new Error(`Unknown sandbox action: ${second}.`);
+    }
+    if (second === "job" && extra[0] && !["status", "cancel"].includes(extra[0])) {
+      throw new Error(`Unknown sandbox job action: ${extra[0]}. Use status or cancel.`);
+    }
+    if (second === "file" && extra[0] && !["read", "write", "list"].includes(extra[0])) {
+      throw new Error(`Unknown sandbox file action: ${extra[0]}. Use read, write, or list.`);
+    }
     return {
       command: "sandbox",
       action: second,
       ...base,
       rest: [third, ...extra].filter((item) => item !== undefined),
     };
+  }
   if (extra.length > 0 || (first === "image" && second === "verify" && third === undefined)) {
     throw new Error("Unexpected argument.");
   }

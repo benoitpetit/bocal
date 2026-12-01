@@ -1,5 +1,6 @@
+import { Buffer } from "node:buffer";
 import type { DaemonStatus } from "@bocal/mcp";
-import type { ToolOutput } from "@bocal/protocol";
+import type { Sandbox, ToolOutput } from "@bocal/protocol";
 import type { DoctorReport } from "./doctor.js";
 import type { ImageSummary, VerifiedImageRecord } from "./images.js";
 
@@ -23,18 +24,162 @@ export type CliDiagnostic =
   | { event: "cli.debug_logging_enabled"; warning: string }
   | { event: "cli.error"; command: string; code: string; detail: string };
 
-function formatJson(value: unknown, compact: boolean) {
-  return JSON.stringify(value, null, compact ? 0 : 2) ?? "null";
+function table(headings: string[], rows: string[][]): string {
+  const widths = headings.map((heading, index) =>
+    Math.max(heading.length, ...rows.map((row) => (row[index] ?? "").length)),
+  );
+  const row = (cells: string[]) =>
+    cells
+      .map((cell, index) => cell.padEnd(widths[index] ?? 0))
+      .join("  ")
+      .trimEnd();
+  return [row(headings), ...rows.map(row)].join("\n");
 }
 
-export function writeCliOutput(write: (line: string) => void, compact: boolean, output: CliOutput) {
-  write(formatJson(output.data, compact));
+function sandboxDetails(sandbox: Sandbox): string {
+  return [
+    `Sandbox ${sandbox.sandbox_id}`,
+    `  State: ${sandbox.state}`,
+    `  Runtime: ${sandbox.runtime} (${sandbox.arch})`,
+    `  Image: ${sandbox.image}`,
+    `  Created: ${sandbox.created_at}`,
+    `  Expires: ${sandbox.expires_at}`,
+    `  Memory: ${sandbox.limits.memory_mib} MiB`,
+    `  Capabilities: ${sandbox.capabilities.join(", ") || "none"}`,
+  ].join("\n");
+}
+
+function contentBlock(label: string, base64: string, truncated = false): string {
+  const bytes = Buffer.from(base64, "base64");
+  if (bytes.length === 0 && !truncated) return "";
+  let content: string;
+  let binary = false;
+  try {
+    content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    content = base64;
+    binary = true;
+  }
+  return `${label}${binary ? " (base64)" : ""}${truncated ? " (truncated)" : ""}:\n${content || "(empty)"}`;
+}
+
+function humanOutput(output: CliOutput): string {
+  switch (output.kind) {
+    case "doctor":
+      return [
+        `Bocal: ${output.data.ready ? "ready" : "not ready"}`,
+        ...output.data.checks.map(
+          (check) =>
+            `${check.status.toUpperCase().padEnd(11)} ${check.name.replaceAll("_", " ").padEnd(26)} ${check.detail}`,
+        ),
+      ].join("\n");
+    case "image-list":
+      return output.data.length
+        ? table(
+            ["ID", "ARCH", "RUNTIME", "STATUS"],
+            output.data.map((image) => [image.id, image.arch, image.runtime, image.status]),
+          )
+        : "No cached images.";
+    case "image-fetched":
+    case "image-verified":
+      return [
+        `Image ${output.kind === "image-fetched" ? "fetched and verified" : "verified"}: ${output.data.id}`,
+        `  Architecture: ${output.data.arch}`,
+        `  Runtime: ${output.data.runtime}`,
+        `  Directory: ${output.data.directory}`,
+        `  Image digest: ${output.data.imageDigest}`,
+        `  Manifest SHA-256: ${output.data.manifestSha256}`,
+        ...output.data.assets.map(
+          (asset) => `  Asset: ${asset.file} (${asset.sizeBytes} bytes, SHA-256 ${asset.sha256})`,
+        ),
+      ].join("\n");
+    case "daemon":
+      return `Daemon: ${output.data.active ? "running" : "stopped"}${output.data.pid ? ` (PID ${output.data.pid})` : ""}`;
+    case "sandbox-create":
+      return `Created\n${sandboxDetails(output.data.sandbox)}`;
+    case "sandbox-list":
+      return [
+        output.data.sandboxes.length
+          ? table(
+              ["ID", "STATE", "RUNTIME", "IMAGE", "EXPIRES"],
+              output.data.sandboxes.map((sandbox) => [
+                sandbox.sandbox_id,
+                sandbox.state,
+                sandbox.runtime,
+                sandbox.image,
+                sandbox.expires_at,
+              ]),
+            )
+          : "No sandboxes.",
+        ...(output.data.next_cursor ? [`Next page cursor: ${output.data.next_cursor}`] : []),
+      ].join("\n");
+    case "sandbox-status":
+      return [
+        sandboxDetails(output.data.sandbox),
+        ...(output.data.active_job_id ? [`  Active job: ${output.data.active_job_id}`] : []),
+        ...(output.data.last_error
+          ? [`  Last error: ${output.data.last_error.code}: ${output.data.last_error.message}`]
+          : []),
+      ].join("\n");
+    case "sandbox-destroy":
+      return `Sandbox ${output.data.sandbox_id}: ${output.data.state}`;
+    case "sandbox-exec":
+      return `Job ${output.data.job_id}: ${output.data.state}`;
+    case "sandbox-job-status": {
+      const { result } = output.data;
+      return [
+        `Job ${output.data.job_id}: ${output.data.state}`,
+        ...(result
+          ? [
+              `  Exit code: ${result.exit_code ?? "none"}`,
+              `  Duration: ${result.duration_ms} ms`,
+              ...(result.termination ? [`  Termination: ${result.termination}`] : []),
+              contentBlock("Stdout", result.stdout_b64, result.stdout_truncated),
+              contentBlock("Stderr", result.stderr_b64, result.stderr_truncated),
+            ]
+          : []),
+        ...(output.data.error
+          ? [`  Error: ${output.data.error.code}: ${output.data.error.message}`]
+          : []),
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+    case "sandbox-job-cancel":
+      return `Job ${output.data.job_id}: ${output.data.state}${output.data.cancel_requested ? " (cancellation requested)" : ""}`;
+    case "sandbox-file-read":
+      return [
+        `${output.data.path} (${output.data.size_bytes} bytes, SHA-256 ${output.data.sha256})`,
+        contentBlock("Content", output.data.data_b64),
+      ]
+        .filter(Boolean)
+        .join("\n");
+    case "sandbox-file-write":
+      return `Wrote ${output.data.path} (${output.data.size_bytes} bytes, SHA-256 ${output.data.sha256})`;
+    case "sandbox-file-list":
+      return [
+        output.data.entries.length
+          ? table(
+              ["NAME", "TYPE", "SIZE"],
+              output.data.entries.map((entry) => [entry.name, entry.type, `${entry.size_bytes} B`]),
+            )
+          : "Directory is empty.",
+        ...(output.data.next_cursor ? [`Next page cursor: ${output.data.next_cursor}`] : []),
+      ].join("\n");
+  }
+}
+
+export function writeCliOutput(write: (line: string) => void, json: boolean, output: CliOutput) {
+  write(json ? JSON.stringify(output.data) : humanOutput(output));
 }
 
 export function writeCliDiagnostic(
   write: (line: string) => void,
-  compact: boolean,
+  json: boolean,
   diagnostic: CliDiagnostic,
 ) {
-  write(formatJson(diagnostic, compact));
+  if (json) write(JSON.stringify(diagnostic));
+  else if (diagnostic.event === "cli.error")
+    write(`bocal: ${diagnostic.detail} [${diagnostic.code}]`);
+  else write(`bocal: ${diagnostic.warning}`);
 }

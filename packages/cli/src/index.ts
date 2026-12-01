@@ -45,19 +45,29 @@ function cliCommandLabel(args: CliArguments) {
   }
 }
 
+function attemptedCommandLabel(argv: readonly string[]): string {
+  const index = argv.findIndex((value) =>
+    ["doctor", "image", "daemon", "sandbox", "serve"].includes(value),
+  );
+  if (index < 0) return "unknown";
+  const name = argv[index] ?? "unknown";
+  const action = argv[index + 1];
+  return action && !action.startsWith("-") ? `${name} ${action}` : name;
+}
+
 export async function runCli(argv: readonly string[]): Promise<number> {
   let jsonOutput = argv.includes("--json");
+  let commandName = attemptedCommandLabel(argv);
   if (isRootHostUser(process.geteuid?.())) {
     writeCliDiagnostic((line) => process.stderr.write(`${line}\n`), jsonOutput, {
       event: "cli.error",
-      command: "unknown",
+      command: commandName,
       code: "PERMISSION_DENIED",
       detail: "Refusing to run as root.",
     });
     return 1;
   }
 
-  let commandName = "unknown";
   try {
     let args: CliArguments;
     try {

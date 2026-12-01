@@ -6,6 +6,21 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.1.4] — 2026-12-01
+
+### Fixed
+
+- CLI results now show readable statuses, tables, and decoded file or job
+  contents by default. `--json` retains the compact machine-readable payload.
+
+## [0.1.3] — 2026-12-01
+
+### Changed
+
+- CLI command results use consistent JSON formatting: indented by default and
+  compact with `--json`. Error diagnostics and debug notices use the same
+  formatting on stderr.
+
 ## [0.1.2] — 2026-11-30
 
 ### Added

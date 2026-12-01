@@ -139,7 +139,7 @@ describe("verified image HTTPS transfers", () => {
       };
       try {
         const fetched = await runBocal(
-          ["image", "fetch", "bocal-unkernel-aarch64-v1", ...args],
+          ["image", "fetch", "bocal-unkernel-aarch64-v1", "--json", ...args],
           env,
         );
         expect(JSON.parse(fetched.stdout)).toMatchObject({
@@ -148,7 +148,7 @@ describe("verified image HTTPS transfers", () => {
         });
         expect(fetched.stderr).toBe("");
 
-        const listed = await runBocal(["image", "list", ...args], env);
+        const listed = await runBocal(["image", "list", "--json", ...args], env);
         expect(JSON.parse(listed.stdout)).toEqual([
           {
             id: "bocal-unkernel-aarch64-v1",
@@ -157,8 +157,11 @@ describe("verified image HTTPS transfers", () => {
             status: "verified",
           },
         ]);
+        const listedHuman = await runBocal(["image", "list", ...args], env);
+        expect(listedHuman.stdout).toMatch(/^ID\s+ARCH\s+RUNTIME\s+STATUS/m);
+        expect(listedHuman.stdout).toContain("verified");
         const verified = await runBocal(
-          ["image", "verify", "bocal-unkernel-aarch64-v1", ...args],
+          ["image", "verify", "bocal-unkernel-aarch64-v1", "--json", ...args],
           env,
         );
         expect(JSON.parse(verified.stdout)).toMatchObject({
@@ -166,7 +169,7 @@ describe("verified image HTTPS transfers", () => {
           id: "bocal-unkernel-aarch64-v1",
         });
 
-        const diagnosed = await runBocal(["doctor", ...args], env);
+        const diagnosed = await runBocal(["doctor", "--json", ...args], env);
         const report = JSON.parse(diagnosed.stdout);
         expect(report.ready).toBe(true);
         expect(report.checks.find((check) => check.name === "guest_boot")).toMatchObject({
