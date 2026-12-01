@@ -75,9 +75,9 @@ export interface CapabilityResolutionOptions {
   adapterCapabilities: CapabilitySet;
   operatorAllowlist?: CapabilitySet;
   flags?: {
-    allowAgentTerminal?: boolean;
-    allowSnapshots?: boolean;
-    allowBrowserWorkers?: boolean;
+    allowAgentTerminal: boolean | undefined;
+    allowSnapshots: boolean | undefined;
+    allowBrowserWorkers?: boolean | undefined;
   };
   network?: "none" | "allowlist";
 }

@@ -55,7 +55,15 @@ async function connectTools(
             defaultImage: "bocal-unkernel-aarch64-v1",
             allowedRuntimes: ["mock"],
             allowedImages: ["bocal-unkernel-aarch64-v1"],
-            allowedCapabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list"],
+            allowedCapabilities: [
+              "shell.exec",
+              "shell.cancel",
+              "fs.read",
+              "fs.write",
+              "fs.list",
+              ...(options.allowAgentTerminal ? (["terminal"] as const) : []),
+              ...(options.allowSnapshots ? (["snapshot"] as const) : []),
+            ],
             maxSandboxes: 2,
             maxMemoryMiB: 256,
             maxTtlMs: 3_600_000,
@@ -126,6 +134,43 @@ async function waitForJob(
   }
   throw new Error("Mock job did not reach a terminal state.");
 }
+
+describe("effective capability contract", () => {
+  it("announces only the intersection of runtime, operator and flags", () => {
+    const services = createBocalServices({
+      adapter: new MockRuntimeAdapter(),
+      ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      allowAgentTerminal: true,
+      networkAllowlist: ["https://example.com"],
+      policy: {
+        defaultRuntime: "mock",
+        defaultImage: "bocal-unkernel-aarch64-v1",
+        allowedRuntimes: ["mock"],
+        allowedImages: ["bocal-unkernel-aarch64-v1"],
+        allowedCapabilities: ["shell.exec", "fs.read"],
+        maxSandboxes: 1,
+        maxMemoryMiB: 256,
+        maxTtlMs: 3_600_000,
+      },
+    });
+    servicesForCleanup.push(services);
+    const capabilities = services.capabilities();
+    expect(capabilities.runtimes[0]?.capabilities).toEqual(["shell.exec", "fs.read"]);
+  });
+
+  it("rejects a network request for a sandbox the principal does not own", async () => {
+    const { client } = await connectTools();
+    const result = await client.callTool({
+      name: "sandbox_network_request",
+      arguments: {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        url: "https://example.com",
+        method: "GET",
+      },
+    });
+    expect(result).toMatchObject({ isError: true });
+  });
+});
 
 describe("Bocal MCP tools", () => {
   it("advertises operator configured execution and file limits", async () => {

@@ -33,7 +33,9 @@ function runtimeChecks(config: OperatorConfig) {
   const memoryBytes = freemem();
   const requestedMemoryBytes = config.memory_mib_max * 1024 * 1024;
   const descriptor = new UnkernelRuntimeAdapter().describe();
-  const networkNone = config.network === "none" && descriptor.capabilities.includes("network.none");
+  const networkConfigured =
+    (config.network === "none" && descriptor.capabilities.includes("network.none")) ||
+    (config.network === "allowlist" && config.network_allowlist.length > 0);
   const secureFsAvailable =
     typeof constants.O_NOFOLLOW === "number" &&
     typeof constants.O_DIRECTORY === "number" &&
@@ -58,10 +60,13 @@ function runtimeChecks(config: OperatorConfig) {
     },
     {
       name: "network",
-      status: networkNone ? "ok" : "failed",
-      detail: networkNone
-        ? "The Unkernel guest profile exposes network:none."
-        : "The runtime network policy could not be confirmed as disabled.",
+      status: networkConfigured ? "ok" : "failed",
+      detail:
+        config.network === "allowlist"
+          ? `HTTPS allowlist with ${config.network_allowlist.length} origin(s) is configured.`
+          : networkConfigured
+            ? "The Unkernel guest profile exposes network:none."
+            : "The runtime network policy could not be confirmed.",
     },
     {
       name: "filesystem_protections",

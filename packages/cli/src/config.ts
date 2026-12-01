@@ -3,6 +3,7 @@ import { mkdir, open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, resolve, win32 } from "node:path";
 import { z } from "zod";
+import { BOCAL_CAPABILITIES, CapabilitySchema } from "@bocal/protocol";
 import { IMAGE_ID } from "./trusted-manifest.js";
 
 const MAX_CONFIG_BYTES = 64 * 1024;
@@ -62,6 +63,10 @@ const OperatorConfigSchema = z
     allow_agent_terminal: z.boolean().default(false),
     allow_snapshots: z.boolean().default(false),
     allow_browser_workers: z.boolean().default(false),
+    allowed_capabilities: z
+      .array(CapabilitySchema)
+      .max(16)
+      .default([...BOCAL_CAPABILITIES]),
     allowed_origins: z
       .array(z.string().max(512).refine(isCanonicalHttpsOrigin))
       .max(32)
@@ -71,6 +76,13 @@ const OperatorConfigSchema = z
       .default({ [IMAGE_ID]: OFFICIAL_IMAGE_SOURCE }),
   })
   .superRefine((config, context) => {
+    if (config.network === "allowlist" && config.network_allowlist.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message: "network: allowlist requires at least one HTTPS origin.",
+        path: ["network_allowlist"],
+      });
+    }
     if (config.network === "none" && config.network_allowlist.length > 0) {
       context.addIssue({
         code: z.ZodIssueCode.custom,

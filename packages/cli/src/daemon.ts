@@ -12,7 +12,7 @@ if (!dataDirectoryEnv) {
   process.exit(1);
 }
 
-const config = await loadOperatorConfig();
+const config = await loadOperatorConfig(process.env.BOCAL_CONFIG_PATH);
 const dataDirectory = resolveDataDirectory({
   ...(config.data_directory === undefined
     ? {}

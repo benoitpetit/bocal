@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { inspectDoctor } from "../src/doctor.js";
+import { parseOperatorConfig } from "../src/config.js";
 
 const scratchDirectories: string[] = [];
 
@@ -15,6 +16,24 @@ afterEach(async () => {
 });
 
 describe("doctor", () => {
+  it("accepts an HTTPS allowlist configuration", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-"));
+    scratchDirectories.push(directory);
+    const config = parseOperatorConfig({
+      network: "allowlist",
+      network_allowlist: ["https://example.com"],
+    });
+    const report = await inspectDoctor({ dataDirectory: directory, config });
+    expect(report.checks.find((check) => check.name === "network")).toMatchObject({
+      status: "ok",
+    });
+  });
+
+  it("reports allowed capabilities from operator config", () => {
+    const config = parseOperatorConfig({ allowed_capabilities: ["shell.exec"] });
+    expect(config.allowed_capabilities).toEqual(["shell.exec"]);
+  });
+
   it("reports the effective host isolation mode", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-"));
     scratchDirectories.push(directory);

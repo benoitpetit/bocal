@@ -191,7 +191,7 @@ const annotations: Record<
   },
   sandbox_snapshot_create: {
     title: "Create workspace snapshot",
-    readOnlyHint: true,
+    readOnlyHint: false,
     destructiveHint: false,
     idempotentHint: false,
     openWorldHint: false,
@@ -281,8 +281,10 @@ export function createServiceToolBackend(
       services.snapshots.create(services.ownerId, input.sandbox_id),
     sandbox_snapshot_restore: async (input) =>
       services.snapshots.restore(services.ownerId, input.snapshot_id, input.sandbox_id),
-    sandbox_network_request: async (input) =>
-      services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000),
+    sandbox_network_request: async (input) => {
+      services.sandboxes.assertOwned(services.ownerId, input.sandbox_id);
+      return services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
+    },
   };
 
   return {

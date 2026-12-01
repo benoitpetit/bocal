@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
 import { serveBocalHttp } from "@bocal/mcp";
@@ -80,6 +81,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     }
     jsonOutput = args.json;
     commandName = cliCommandLabel(args);
+    if (args.configPath) process.env.BOCAL_CONFIG_PATH = resolve(args.configPath);
     const config = await loadOperatorConfig(args.configPath);
     const dataDirectory = resolveDataDirectory({
       ...(config.data_directory === undefined
@@ -159,7 +161,6 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         services,
         port: args.port,
         token,
-        allowedOrigins: config.allowed_origins,
       });
       return 0;
     }

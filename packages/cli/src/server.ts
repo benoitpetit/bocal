@@ -83,7 +83,7 @@ export function createOperatorServices(options: {
       defaultImage: options.config.allowed_images[0] ?? IMAGE_ID,
       allowedRuntimes: [options.config.default_runtime],
       allowedImages: options.config.allowed_images,
-      allowedCapabilities: descriptor.capabilities,
+      allowedCapabilities: options.config.allowed_capabilities,
       maxSandboxes: options.config.max_sandboxes,
       maxConcurrentJobs: options.config.max_concurrent_jobs,
       maxMemoryMiB: options.config.memory_mib_max,
