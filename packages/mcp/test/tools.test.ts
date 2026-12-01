@@ -24,6 +24,7 @@ async function connectTools(
     logLines?: string[];
     allowAgentTerminal?: boolean;
     allowSnapshots?: boolean;
+    allowBrowserWorkers?: boolean;
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -74,6 +75,7 @@ async function connectTools(
     ...(options.logLines ? { logSink: (line: string) => options.logLines?.push(line) } : {}),
     ...(options.allowAgentTerminal ? { allowAgentTerminal: true } : {}),
     ...(options.allowSnapshots ? { allowSnapshots: true } : {}),
+    ...(options.allowBrowserWorkers ? { allowBrowserWorkers: true } : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -156,6 +158,17 @@ describe("effective capability contract", () => {
     servicesForCleanup.push(services);
     const capabilities = services.capabilities();
     expect(capabilities.runtimes[0]?.capabilities).toEqual(["shell.exec", "fs.read"]);
+  });
+
+  it("advertises the browser runtime only when the operator flag is set", async () => {
+    const { client } = await connectTools({ allowBrowserWorkers: true });
+    const capabilities = structured<{
+      runtimes: Array<{ id: string; capabilities: string[] }>;
+    }>(await client.callTool({ name: "sandbox_capabilities", arguments: {} }));
+    const browser = capabilities.runtimes.find((runtime) => runtime.id === "browser-worker");
+    expect(browser).toBeDefined();
+    expect(browser?.capabilities).toEqual(["shell.exec", "shell.cancel"]);
+    expect(browser?.capabilities).not.toContain("fs.read");
   });
 
   it("rejects a network request for a sandbox the principal does not own", async () => {

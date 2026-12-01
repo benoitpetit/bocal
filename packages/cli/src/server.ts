@@ -77,6 +77,7 @@ export function createOperatorServices(options: {
     ...(options.stateSink ? { stateSink: options.stateSink } : {}),
     allowAgentTerminal: options.config.allow_agent_terminal,
     allowSnapshots: options.config.allow_snapshots,
+    allowBrowserWorkers: options.config.allow_browser_workers,
     networkAllowlist: options.config.network_allowlist,
     policy: {
       defaultRuntime: options.config.default_runtime,

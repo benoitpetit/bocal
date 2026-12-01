@@ -15,6 +15,7 @@ import {
   SystemClock,
 } from "@bocal/core";
 import {
+  BROWSER_WORKER_CAPABILITIES,
   type CapabilitySet,
   type HostIsolation,
   type RuntimeDescriptor,
@@ -45,6 +46,7 @@ export interface BocalServicesOptions {
   stateSink?: SandboxStateSink;
   allowAgentTerminal?: boolean;
   allowSnapshots?: boolean;
+  allowBrowserWorkers?: boolean;
   networkAllowlist?: readonly string[];
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
@@ -214,6 +216,25 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     },
     networkAllowlist,
   );
+  if (options.allowBrowserWorkers) {
+    effectiveRuntimes.push(
+      RuntimeDescriptorSchema.parse({
+        id: "browser-worker",
+        kind: "linux-wasm-browser",
+        version: descriptor.version,
+        architectures: descriptor.architectures,
+        images: descriptor.images,
+        capabilities: resolveCapabilities({
+          adapterCapabilities: BROWSER_WORKER_CAPABILITIES,
+          operatorAllowlist: policyConfig.allowedCapabilities as CapabilitySet,
+          flags: { allowAgentTerminal: false, allowSnapshots: false },
+          network: "none",
+        }),
+        limits: descriptor.limits,
+        isolation: "wasm",
+      }),
+    );
+  }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
   const mutations = createFileMutationService(jobs, sandboxes);
   const snapshots = createSnapshotService(files, mutations, options.allowSnapshots === true);

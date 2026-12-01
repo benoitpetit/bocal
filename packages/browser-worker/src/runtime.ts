@@ -1,3 +1,4 @@
+import { newGspRequestId } from "@bocal/protocol/browser";
 import { decodeGspFrames, encodeGspFrame } from "./frames.js";
 
 export interface BrowserVsockConnection {
@@ -42,7 +43,7 @@ export interface BrowserGuestInfo {
 }
 
 function id(): string {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  return newGspRequestId();
 }
 
 interface WireMessage {
@@ -55,10 +56,11 @@ interface WireMessage {
 }
 
 export interface BrowserWorkerInstance {
-  ready(): Promise<BrowserGuestInfo>;
+  ready(signal?: AbortSignal): Promise<BrowserGuestInfo>;
   exec(
     command: string,
     timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<{ exit_code: number | null; stdout_b64: string; stderr_b64: string }>;
   destroy(): Promise<void>;
 }
@@ -106,13 +108,30 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
     predicate: (message: WireMessage) => boolean,
     timeoutMs: number,
     onMessage?: (message: WireMessage) => void,
+    signal?: AbortSignal,
   ): Promise<WireMessage> {
     if (!reader) throw new Error("Browser guest is not connected.");
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const { done, value } = await reader.read();
-      if (done) throw new Error("Browser guest closed its stream.");
-      for (const message of append(value ?? new Uint8Array(0))) {
+      if (signal?.aborted) throw new Error("Browser worker request aborted.");
+      const remaining = deadline - Date.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let result: ReadableStreamReadResult<Uint8Array>;
+      try {
+        result = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("Browser guest response timed out.")),
+              remaining,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (result.done) throw new Error("Browser guest closed its stream.");
+      for (const message of append(result.value ?? new Uint8Array(0))) {
         onMessage?.(message);
         if (predicate(message)) return message;
       }
@@ -121,7 +140,8 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
   }
 
   return {
-    async ready() {
+    async ready(signal?: AbortSignal) {
+      if (signal?.aborted) throw new Error("Browser worker request aborted.");
       if (ready) return ready;
       if (readyPromise) return readyPromise;
       readyPromise = (async () => {
@@ -149,6 +169,8 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
         const response = await readUntil(
           (message) => message?.type === "response" && message?.id === challenge,
           bootTimeoutMs,
+          undefined,
+          signal,
         );
         if (!response.ok) throw new Error("Browser guest rejected the hello challenge.");
         const guest = response.payload ?? {};
@@ -166,10 +188,11 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
       })();
       return readyPromise;
     },
-    async exec(command, timeoutMs = 10_000) {
-      await this.ready();
+    async exec(command, timeoutMs = 10_000, signal?: AbortSignal) {
+      await this.ready(signal);
       const jobId = idFactory();
-      const chunks: Uint8Array[] = [];
+      const stdout: Uint8Array[] = [];
+      const stderr: Uint8Array[] = [];
       await send({
         v: 2,
         type: "request",
@@ -188,23 +211,26 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
         (message) => message?.type === "response" && message?.id === jobId,
         timeoutMs + 5_000,
         (message) => {
-          if (message?.op === "exec.chunk" && message?.payload?.stream === "stdout") {
-            const data = globalThis.atob?.(String(message.payload.data_b64 ?? ""));
+          if (message?.op === "exec.chunk") {
+            const stream = message.payload?.stream;
+            if (stream !== "stdout" && stream !== "stderr") return;
+            const data = globalThis.atob?.(String(message.payload?.data_b64 ?? ""));
             if (data) {
               const bytes = new Uint8Array(data.length);
               for (let index = 0; index < data.length; index += 1)
                 bytes[index] = data.charCodeAt(index);
-              chunks.push(bytes);
+              (stream === "stdout" ? stdout : stderr).push(bytes);
             }
           }
         },
+        signal,
       );
       if (!response.ok)
         throw new Error(`Browser guest exec failed: ${response.error?.code ?? "INTERNAL"}`);
       return {
         exit_code: Number(response.payload?.exit_code ?? 0),
-        stdout_b64: uint8ToBase64(concat(chunks)),
-        stderr_b64: "",
+        stdout_b64: uint8ToBase64(concat(stdout)),
+        stderr_b64: uint8ToBase64(concat(stderr)),
       };
     },
     async destroy() {

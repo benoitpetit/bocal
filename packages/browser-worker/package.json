@@ -16,6 +16,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run test"
   },
+  "dependencies": {
+    "@bocal/protocol": "workspace:*"
+  },
   "devDependencies": {
     "vitest": "5.1.2"
   }
