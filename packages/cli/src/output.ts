@@ -3,8 +3,11 @@ import type { DaemonStatus } from "@bocal/mcp";
 import type { Sandbox, ToolOutput } from "@bocal/protocol";
 import type { DoctorReport } from "./doctor.js";
 import type { ImageSummary, VerifiedImageRecord } from "./images.js";
+import { formatVersion } from "./version.js";
 
 export type CliOutput =
+  | { kind: "version"; data: import("./version.js").VersionInfo }
+  | { kind: "update"; data: import("./update.js").UpdateResult }
   | { kind: "doctor"; data: DoctorReport }
   | { kind: "image-list"; data: ImageSummary[] }
   | { kind: "image-fetched" | "image-verified"; data: VerifiedImageRecord }
@@ -65,6 +68,14 @@ function contentBlock(label: string, base64: string, truncated = false): string 
 
 function humanOutput(output: CliOutput): string {
   switch (output.kind) {
+    case "version":
+      return formatVersion(output.data);
+    case "update":
+      return output.data.updated
+        ? `Updated to ${output.data.latest}; image and doctor refreshed.`
+        : output.data.update_available
+          ? `Update available: ${output.data.current} -> ${output.data.latest} (use --yes to install).`
+          : `Bocal ${output.data.current} is up to date.`;
     case "doctor":
       return [
         `Bocal: ${output.data.ready ? "ready" : "not ready"}`,

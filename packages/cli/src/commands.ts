@@ -7,11 +7,15 @@ import type { CliArguments } from "./args.js";
 import { type CliOutput, writeCliOutput } from "./output.js";
 import { inspectOperatorDaemon, startOperatorDaemon, stopOperatorDaemon } from "./server.js";
 import { type ResizeSignal, relayTerminal, type TerminalStreams } from "./terminal.js";
+import { createUpdateCommand, defaultUpdateDependencies } from "./update.js";
+import { getVersionInfo } from "./version.js";
 
 export const CLI_HELP = [
   "Usage: bocal [--json] <command> [options]",
   "",
   "Commands:",
+  "  version                        Print product, runtime and image versions",
+  "  update [--check] [--yes]       Update npm package, image and doctor",
   "  doctor                         Check the local installation",
   "  image list                     List cached guest images",
   "  image fetch <id>               Fetch a pinned image",
@@ -287,6 +291,18 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
 export async function runOperatorCommand(context: CommandContext): Promise<number> {
   if (context.args.command === "help") {
     context.write(CLI_HELP);
+    return 0;
+  }
+  if (context.args.command === "version") {
+    emit(context, { kind: "version", data: getVersionInfo() });
+    return 0;
+  }
+  if (context.args.command === "update") {
+    const update = createUpdateCommand(defaultUpdateDependencies());
+    emit(context, {
+      kind: "update",
+      data: await update({ check: context.args.check, yes: context.args.yes }),
+    });
     return 0;
   }
   if (context.args.command === "daemon") return runDaemonCommand(context);

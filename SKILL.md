@@ -46,7 +46,12 @@ This builds or verifies the pinned image, installs `~/.local/bin/bocal` idempote
 
 ```sh
 bocal doctor
+bocal version          # product, runtime pin, image, contract and release status
+bocal update --check   # report available updates without changing anything
 ```
+
+`bocal update [--yes]` updates the global npm package, refreshes the pinned
+image and reruns `doctor`. A local-checkout install refuses self-update.
 
 Exit code `0` means every check is `ok` or `warning`. The report checks Node.js, filesystem protections, network policy, host isolation, mandatory access control, image integrity, and an actual guest boot with the GSP/0.2 handshake. If the image is missing or invalid, `guest_boot` is reported as `not_run`.
 

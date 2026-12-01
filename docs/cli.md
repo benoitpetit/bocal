@@ -13,6 +13,12 @@ and logs go to `stderr`.
 
 The CLI refuses to run as the `root` user.
 
+`bocal version` prints the product version, runtime pin, pinned image, contract
+version and release status (readable or `--json`). `bocal update` checks npm for
+a newer release: `--check` only reports, `--yes` applies the update (npm global
+package, pinned image fetch, then `doctor`). A Bocal installed from a local
+checkout refuses self-update with a `pnpm setup:local` hint.
+
 ## Global options
 
 | Option | Value | Detail |

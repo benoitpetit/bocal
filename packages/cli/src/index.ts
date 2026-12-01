@@ -25,6 +25,10 @@ function cliCommandLabel(args: CliArguments) {
   switch (args.command) {
     case "help":
       return "help";
+    case "version":
+      return "version";
+    case "update":
+      return "update";
     case "doctor":
       return "doctor";
     case "image-list":
@@ -97,7 +101,13 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       });
     }
 
-    if (args.command === "help" || args.command === "daemon" || args.command === "sandbox") {
+    if (
+      args.command === "help" ||
+      args.command === "version" ||
+      args.command === "update" ||
+      args.command === "daemon" ||
+      args.command === "sandbox"
+    ) {
       return await runOperatorCommand({
         args,
         dataDirectory,
