@@ -50,6 +50,9 @@ export function createUpdateCommand(dependencies: UpdateDependencies) {
       if (typeof response.version !== "string" || response.version.length === 0) {
         throw new CoreError("RUNTIME_UNAVAILABLE", "The registry did not report a version.");
       }
+      if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(response.version)) {
+        throw new CoreError("RUNTIME_UNAVAILABLE", "The registry reported an invalid version.");
+      }
       latest = response.version;
     } catch (error) {
       if (error instanceof CoreError) throw error;
@@ -85,7 +88,26 @@ export function defaultUpdateDependencies(): UpdateDependencies {
     exec: async (command) => {
       const { execFile } = await import("node:child_process");
       const { promisify } = await import("node:util");
-      await promisify(execFile)("/bin/sh", ["-c", command]);
+      const npmPrefix = "npm install --global bocal@";
+      const imagePrefix = "bocal image fetch ";
+      if (command.startsWith(npmPrefix)) {
+        await promisify(execFile)("npm", [
+          "install",
+          "--global",
+          `bocal@${command.slice(npmPrefix.length)}`,
+        ]);
+      } else if (command.startsWith(imagePrefix)) {
+        await promisify(execFile)(process.execPath, [
+          process.argv[1] ?? "",
+          "image",
+          "fetch",
+          command.slice(imagePrefix.length),
+        ]);
+      } else if (command === "bocal doctor") {
+        await promisify(execFile)(process.execPath, [process.argv[1] ?? "", "doctor"]);
+      } else {
+        throw new CoreError("INVALID_ARGUMENT", "Unknown update step.");
+      }
     },
     confirm: async () => false,
     isGlobalInstall: () => {

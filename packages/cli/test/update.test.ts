@@ -54,6 +54,12 @@ describe("bocal update", () => {
     expect(exec).not.toHaveBeenCalled();
   });
 
+  it("rejects a non-semver version from the registry before executing anything", async () => {
+    const { command, exec } = harness({ fetchJson: async () => ({ version: "1.0.0; rm -rf /" }) });
+    await expect(command({ yes: true })).rejects.toMatchObject({ code: "RUNTIME_UNAVAILABLE" });
+    expect(exec).not.toHaveBeenCalled();
+  });
+
   it("does nothing when already up to date", async () => {
     const { command, exec } = harness({ fetchJson: async () => ({ version: "0.1.4" }) });
     expect(await command({ yes: true })).toMatchObject({ update_available: false });

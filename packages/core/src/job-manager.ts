@@ -1,7 +1,13 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { ErrorInfo, ExecResult, JobState, ToolInput, ToolOutput } from "@bocal/protocol";
-import { canonicalBase64Schema, UuidSchema, validateInput, validateOutput } from "@bocal/protocol";
+import {
+  canonicalBase64Schema,
+  RESERVED_ENV_NAMES,
+  UuidSchema,
+  validateInput,
+  validateOutput,
+} from "@bocal/protocol";
 import type { Clock } from "./clock.js";
 import { CoreError } from "./errors.js";
 import type { IdempotencyStore } from "./idempotency-store.js";
@@ -11,39 +17,7 @@ import type { StructuredLogger } from "./structured-logger.js";
 
 type TerminalJobState = "succeeded" | "failed" | "cancelled" | "timed_out";
 
-const reservedEnvironmentNames = new Set([
-  "PATH",
-  "HOME",
-  "SHELL",
-  "TMPDIR",
-  "PWD",
-  "OLDPWD",
-  "IFS",
-  "ENV",
-  "BASH_ENV",
-  "BASHOPTS",
-  "SHELLOPTS",
-  "BASH_XTRACEFD",
-  "CDPATH",
-  "GLOBIGNORE",
-  "PROMPT_COMMAND",
-  "LD_PRELOAD",
-  "LD_LIBRARY_PATH",
-  "LD_AUDIT",
-  "LD_DEBUG",
-  "LD_BIND_NOW",
-  "LD_ORIGIN_PATH",
-  "GCONV_PATH",
-  "NODE_OPTIONS",
-  "NODE_PATH",
-  "PYTHONPATH",
-  "PYTHONHOME",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "LC_MESSAGES",
-  "TZ",
-]);
+const reservedEnvironmentNames = new Set<string>(RESERVED_ENV_NAMES);
 
 interface JobRecord {
   ownerId: string;

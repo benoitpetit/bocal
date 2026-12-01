@@ -229,6 +229,8 @@ export class WorkerSupervisor {
   private firstFailure?: string;
   private stderrBytes = Buffer.alloc(0);
   private readonly pending = new Map<string, PendingRequest>();
+  /** Reads abandoned on timeout/abort; their late responses must be ignored. */
+  private readonly abandonedRequestIds = new Set<string>();
   private readonly gspByIpcRequest = new Map<string, string>();
   private readonly ipcByGspId = new Map<string, string>();
   private readonly gspListeners = new Set<(message: GspV02Message) => void>();
@@ -480,7 +482,16 @@ export class WorkerSupervisor {
     }
   }
 
+  private abandonTerminalRead(readRequestId: string): void {
+    if (this.abandonedRequestIds.size >= 256) {
+      const oldest = this.abandonedRequestIds.values().next().value;
+      if (oldest) this.abandonedRequestIds.delete(oldest);
+    }
+    this.abandonedRequestIds.add(readRequestId);
+  }
+
   private cancelTerminalRead(terminalId: string, readRequestId: string): void {
+    this.abandonTerminalRead(readRequestId);
     const child = this.child;
     if (!child || !child.connected || this.closed) return;
     const request = parseIpcMessage({
@@ -866,6 +877,7 @@ export class WorkerSupervisor {
   }
 
   private acceptResponse(response: Extract<IpcMessage, { type: "response" }>): void {
+    if (this.abandonedRequestIds.delete(response.request_id)) return;
     const pending = this.pending.get(response.request_id);
     if (!pending) {
       throw new WorkerSupervisorError("Worker sent an unknown or duplicate IPC response ID.");

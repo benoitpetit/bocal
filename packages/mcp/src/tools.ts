@@ -282,7 +282,7 @@ export function createServiceToolBackend(
     sandbox_snapshot_restore: async (input) =>
       services.snapshots.restore(services.ownerId, input.snapshot_id, input.sandbox_id),
     sandbox_network_request: async (input) => {
-      services.sandboxes.assertOwned(services.ownerId, input.sandbox_id);
+      services.sandboxes.assertReady(services.ownerId, input.sandbox_id);
       return services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
     },
   };

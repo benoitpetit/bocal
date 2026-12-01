@@ -143,19 +143,33 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
   });
 
   let stopPromise: Promise<void> | undefined;
+  let finish: (() => void) | undefined;
+  const stopped = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const onSignal = () => void stop();
   const stop = () => {
     if (stopPromise) return stopPromise;
     stopPromise = (async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      await handler.close();
-      if (options.shutdown) await options.shutdown();
-      else if (options.services) await options.services.shutdown();
+      try {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await handler.close();
+        if (options.shutdown) await options.shutdown();
+        else if (options.services) await options.services.shutdown();
+      } finally {
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
+        process.off("BOCAL_HTTP_STOP", onStop);
+        finish?.();
+      }
     })();
     return stopPromise;
   };
-  process.once("SIGINT", () => void stop());
-  process.once("SIGTERM", () => void stop());
-  await new Promise<void>((resolve) =>
-    process.once("BOCAL_HTTP_STOP", () => void stop().then(resolve)),
-  );
+  function onStop() {
+    void stop();
+  }
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  process.once("BOCAL_HTTP_STOP", onStop);
+  await stopped;
 }

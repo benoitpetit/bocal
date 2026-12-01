@@ -31,6 +31,29 @@ afterEach(async () => {
   await Promise.all(supervisors.splice(0).map((supervisor) => supervisor.destroy()));
 });
 
+describe("abandoned terminal reads", () => {
+  it("ignores a late response without poisoning the supervisor", async () => {
+    const supervisor = createSupervisor();
+    await supervisor.start(96);
+    const readRequestId = "8f5c0c2e-0d9b-4b6f-9c21-4f4e3f43c8a1";
+    const internal = supervisor as unknown as {
+      abandonTerminalRead(id: string): void;
+      acceptChildMessage(message: unknown): void;
+    };
+    internal.abandonTerminalRead(readRequestId);
+    internal.acceptChildMessage({
+      v: 1,
+      type: "response",
+      request_id: readRequestId,
+      generation: 17,
+      op: "terminal.read",
+      ok: true,
+      payload: { data_b64: "", ended: false },
+    });
+    expect(supervisor.failure).toBeUndefined();
+  });
+});
+
 describe("Unkernel child process supervision", () => {
   it("identifies root so no sandbox worker can be launched with host privileges", () => {
     expect(isRootWorkerUser(0)).toBe(true);

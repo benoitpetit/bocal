@@ -232,6 +232,11 @@ export class SandboxManager {
     this.requireOwned(ownerId, sandboxId);
   }
 
+  /** Public guard for non-file host operations scoped to a sandbox. */
+  assertReady(ownerId: string, sandboxId: string) {
+    this.requireReady(ownerId, sandboxId);
+  }
+
   acquireJob(
     ownerId: string,
     sandboxId: string,

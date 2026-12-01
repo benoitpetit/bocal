@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const protocol = await import("../src/index.js");
@@ -53,6 +54,17 @@ describe("protocol single source of truth", () => {
     expect([...(protocol.RESERVED_ENV_NAMES as readonly string[])]).toEqual(
       EXPECTED_RESERVED_ENV_NAMES,
     );
+  });
+
+  it("stays in sync with the guest agent reserved environment list", () => {
+    const source = readFileSync(
+      new URL("../../../guest/agent/internal/gsp/messages.go", import.meta.url),
+      "utf8",
+    );
+    const block = source.match(/reservedEnv\s*=\s*map\[string\]struct\{\}\{([\s\S]*?)\n\t\}/)?.[1];
+    expect(block).toBeDefined();
+    const guestNames = [...block!.matchAll(/"([A-Z][A-Z0-9_]*)":/g)].map((match) => match[1]);
+    expect([...guestNames].sort()).toEqual([...protocol.RESERVED_ENV_NAMES].sort());
   });
 
   it("exposes the declared capability sets", () => {

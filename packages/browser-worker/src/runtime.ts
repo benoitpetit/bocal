@@ -104,6 +104,15 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
     await writer.write(encodeGspFrame(message));
   }
 
+  async function releaseReader(): Promise<void> {
+    const active = reader;
+    reader = undefined;
+    writer = undefined;
+    ready = undefined;
+    readyPromise = undefined;
+    await active?.cancel().catch(() => undefined);
+  }
+
   async function readUntil(
     predicate: (message: WireMessage) => boolean,
     timeoutMs: number,
@@ -113,7 +122,10 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
     if (!reader) throw new Error("Browser guest is not connected.");
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if (signal?.aborted) throw new Error("Browser worker request aborted.");
+      if (signal?.aborted) {
+        await releaseReader();
+        throw new Error("Browser worker request aborted.");
+      }
       const remaining = deadline - Date.now();
       let timer: ReturnType<typeof setTimeout> | undefined;
       let result: ReadableStreamReadResult<Uint8Array>;
@@ -127,6 +139,9 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
             );
           }),
         ]);
+      } catch (error) {
+        await releaseReader();
+        throw error;
       } finally {
         clearTimeout(timer);
       }
