@@ -54,6 +54,21 @@ describe("abandoned terminal reads", () => {
   });
 });
 
+describe("worker environment", () => {
+  it("propagates TMPDIR so the worker can use an operator-owned scratch directory", async () => {
+    const previous = process.env.TMPDIR;
+    const marker = "/tmp/bocal-worker-env-test";
+    process.env.TMPDIR = marker;
+    const supervisor = createSupervisor("env-worker.mjs");
+    try {
+      const guest = await supervisor.start(96);
+      expect(guest.image_id).toBe(marker);
+    } finally {
+      process.env.TMPDIR = previous;
+    }
+  });
+});
+
 describe("Unkernel child process supervision", () => {
   it("identifies root so no sandbox worker can be launched with host privileges", () => {
     expect(isRootWorkerUser(0)).toBe(true);

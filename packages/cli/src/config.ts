@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
-import { mkdir, open } from "node:fs/promises";
+import { lstat, mkdir, open } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, resolve, win32 } from "node:path";
+import { isAbsolute, join, resolve, win32 } from "node:path";
 import { BOCAL_CAPABILITIES, CapabilitySchema } from "@bocal/protocol";
 import { z } from "zod";
 import { IMAGE_ID } from "./trusted-manifest.js";
@@ -214,6 +214,21 @@ export async function ensurePrivateDirectory(path: string) {
     await handle.close();
   }
   return resolve(path);
+}
+
+/**
+ * Ensures the worker has a private scratch directory inside the Bocal data
+ * directory. The worker process receives a minimal environment, so TMPDIR is
+ * only usable when the CLI sets it explicitly.
+ */
+export async function ensureWorkerTempDirectory(dataDirectory: string): Promise<string> {
+  const directory = join(resolve(dataDirectory), "tmp");
+  await ensurePrivateDirectory(directory);
+  const info = await lstat(directory);
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw new Error("The Bocal worker temp directory must be a real private directory.");
+  }
+  return directory;
 }
 
 export function platformDefaultDataDirectory() {

@@ -44,6 +44,8 @@ export interface UnkernelRuntimeAdapterOptions {
   workerEntryForTests?: string;
   /** Operator-selected directory containing the pinned image and manifest. */
   imageDirectory?: string;
+  /** Private scratch directory forwarded to the worker as TMPDIR. */
+  workerTempDirectory?: string;
   /** Must match the manifest trust root compiled into this adapter. */
   expectedManifestSha256?: string;
   /** Path to the trusted image manifest; defaults to the source-tree location. */
@@ -144,6 +146,9 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
         ? { workerEntryForTests: this.options.workerEntryForTests }
         : {}),
       imageDirectory: this.imageDirectory,
+      ...(this.options.workerTempDirectory
+        ? { workerTempDirectory: this.options.workerTempDirectory }
+        : {}),
       expectedManifestSha256: this.expectedManifestSha256,
       ...(this.trustedManifestPath ? { trustedManifestPath: this.trustedManifestPath } : {}),
       ...(this.options.hostResourceLimits

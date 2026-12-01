@@ -89,6 +89,6 @@ describe("doctor", () => {
       /bocal-unkernel-aarch64-v1.*aarch64/i,
     );
     expect(report.checks.find((check) => check.name === "guest_boot")?.status).toBe("not_run");
-    expect(await readdir(directory)).toEqual([]);
+    expect(await readdir(directory)).toEqual(["tmp"]);
   });
 });

@@ -2,7 +2,7 @@ import type { Capability } from "./schemas/common.js";
 
 /** Contract version published in every generated schema. */
 export const SPEC_VERSION = "0.2.0" as const;
-export const PRODUCT_VERSION = "0.1.7" as const;
+export const PRODUCT_VERSION = "0.1.8" as const;
 export const RELEASE_STATUS = "published" as const;
 
 export const BOCAL_IMAGE_ID = "bocal-unkernel-aarch64-v1" as const;

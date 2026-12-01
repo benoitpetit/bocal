@@ -6,6 +6,7 @@ import {
   defaultDataDirectory,
   defaultOperatorConfig,
   ensurePrivateDirectory,
+  ensureWorkerTempDirectory,
   loadOperatorConfig,
   parseOperatorConfig,
   resolveDataDirectory,
@@ -42,6 +43,17 @@ const operatorConfig = {
   allowed_origins: [],
   image_sources: {},
 };
+
+describe("worker scratch directory", () => {
+  it("creates a private directory under the data directory", async () => {
+    const dataDirectory = await scratch();
+    const directory = await ensureWorkerTempDirectory(dataDirectory);
+    expect(directory).toBe(join(dataDirectory, "tmp"));
+    const info = await import("node:fs/promises").then((fs) => fs.lstat(directory));
+    expect(info.isDirectory()).toBe(true);
+    expect(info.mode & 0o777).toBe(0o700);
+  });
+});
 
 describe("operator configuration", () => {
   it("keeps the checked-in example within the current fail-closed config schema", async () => {
