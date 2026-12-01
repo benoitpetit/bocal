@@ -2,8 +2,9 @@ import { Buffer } from "node:buffer";
 import { setTimeout as delay } from "node:timers/promises";
 import { CoreError } from "@bocal/core";
 import { LocalControlClient } from "@bocal/mcp";
-import { UuidSchema } from "@bocal/protocol";
+import { UuidSchema, type ToolOutput } from "@bocal/protocol";
 import type { CliArguments } from "./args.js";
+import { type CliOutput, writeCliOutput } from "./output.js";
 import { inspectOperatorDaemon, startOperatorDaemon, stopOperatorDaemon } from "./server.js";
 import { type ResizeSignal, relayTerminal, type TerminalStreams } from "./terminal.js";
 
@@ -29,6 +30,8 @@ export const CLI_HELP = [
   "",
   "Options: --config <path> --data-dir <path> --log-level <level>",
   "         --json --yes --shell <bash|sh|ash>",
+  "",
+  "Structured results are indented JSON by default; --json prints compact JSON.",
 ].join("\n");
 
 export interface CommandContext {
@@ -47,8 +50,8 @@ function requiredId(value: string | undefined): string {
   return value;
 }
 
-function emit(context: CommandContext, value: unknown): void {
-  context.write(context.args.json ? JSON.stringify(value) : JSON.stringify(value, null, 2));
+function emit(context: CommandContext, output: CliOutput): void {
+  writeCliOutput(context.write, context.args.json, output);
 }
 
 async function daemonClient(context: CommandContext, start: boolean): Promise<LocalControlClient> {
@@ -91,13 +94,13 @@ export async function waitForJob(
   sandboxId: string,
   jobId: string,
   timeoutMs: number,
-): Promise<Record<string, unknown>> {
+): Promise<ToolOutput<"sandbox_job_status">> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const output = (await callTool("sandbox_job_status", {
       sandbox_id: sandboxId,
       job_id: jobId,
-    })) as Record<string, unknown>;
+    })) as ToolOutput<"sandbox_job_status">;
     if (output.state !== "running" && output.state !== "queued") return output;
     await delay(25);
   }
@@ -112,18 +115,24 @@ async function runDaemonCommand(context: CommandContext): Promise<number> {
         return inspectOperatorDaemon(context.dataDirectory);
       throw error;
     });
-    emit(context, status);
+    emit(context, { kind: "daemon", data: status });
     return 0;
   }
   if (action === "status") {
-    emit(context, await inspectOperatorDaemon(context.dataDirectory));
+    emit(context, {
+      kind: "daemon",
+      data: await inspectOperatorDaemon(context.dataDirectory),
+    });
     return 0;
   }
   if (action === "stop") {
     if (!context.args.yes && !context.args.json) {
       throw new CoreError("INVALID_ARGUMENT", "Pass --yes to confirm daemon shutdown.");
     }
-    emit(context, await stopOperatorDaemon(context.dataDirectory));
+    emit(context, {
+      kind: "daemon",
+      data: await stopOperatorDaemon(context.dataDirectory),
+    });
     return 0;
   }
   throw new CoreError("INVALID_ARGUMENT", "Unknown daemon action.");
@@ -135,19 +144,35 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
   const client = await daemonClient(context, action === "create" || action === "exec");
   try {
     if (action === "create") {
-      emit(context, await client.callTool("sandbox_create", {}));
+      emit(context, {
+        kind: "sandbox-create",
+        data: (await client.callTool("sandbox_create", {})) as ToolOutput<"sandbox_create">,
+      });
       return 0;
     }
     if (action === "list") {
-      emit(context, await client.callTool("sandbox_list", {}));
+      emit(context, {
+        kind: "sandbox-list",
+        data: (await client.callTool("sandbox_list", {})) as ToolOutput<"sandbox_list">,
+      });
       return 0;
     }
     if (action === "status") {
-      emit(context, await client.callTool("sandbox_status", { sandbox_id: requiredId(first) }));
+      emit(context, {
+        kind: "sandbox-status",
+        data: (await client.callTool("sandbox_status", {
+          sandbox_id: requiredId(first),
+        })) as ToolOutput<"sandbox_status">,
+      });
       return 0;
     }
     if (action === "destroy") {
-      emit(context, await client.callTool("sandbox_destroy", { sandbox_id: requiredId(first) }));
+      emit(context, {
+        kind: "sandbox-destroy",
+        data: (await client.callTool("sandbox_destroy", {
+          sandbox_id: requiredId(first),
+        })) as ToolOutput<"sandbox_destroy">,
+      });
       return 0;
     }
     if (action === "exec") {
@@ -162,15 +187,21 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
         if (!started.job_id) throw new CoreError("INTERNAL", "Worker did not return a job id.");
         emit(
           context,
-          await waitForJob(
-            (name, input) => client.callTool(name, input),
-            id,
-            started.job_id,
-            context.args.timeoutMs,
-          ),
+          {
+            kind: "sandbox-job-status",
+            data: await waitForJob(
+              (name, input) => client.callTool(name, input),
+              id,
+              started.job_id,
+              context.args.timeoutMs,
+            ),
+          },
         );
       } else {
-        emit(context, started);
+        emit(context, {
+          kind: "sandbox-exec",
+          data: started as ToolOutput<"sandbox_exec">,
+        });
       }
       return 0;
     }
@@ -191,17 +222,23 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       const id = requiredId(first);
       const jobId = requiredId(third);
       if (second === "status") {
-        emit(
-          context,
-          await client.callTool("sandbox_job_status", { sandbox_id: id, job_id: jobId }),
-        );
+        emit(context, {
+          kind: "sandbox-job-status",
+          data: (await client.callTool("sandbox_job_status", {
+            sandbox_id: id,
+            job_id: jobId,
+          })) as ToolOutput<"sandbox_job_status">,
+        });
         return 0;
       }
       if (second === "cancel") {
-        emit(
-          context,
-          await client.callTool("sandbox_job_cancel", { sandbox_id: id, job_id: jobId }),
-        );
+        emit(context, {
+          kind: "sandbox-job-cancel",
+          data: (await client.callTool("sandbox_job_cancel", {
+            sandbox_id: id,
+            job_id: jobId,
+          })) as ToolOutput<"sandbox_job_cancel">,
+        });
         return 0;
       }
       throw new CoreError("INVALID_ARGUMENT", "Use job <id> status|cancel <job-id>.");
@@ -211,23 +248,35 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       const path = third;
       if (path === undefined) throw new CoreError("INVALID_ARGUMENT", "A guest path is required.");
       if (second === "read") {
-        emit(context, await client.callTool("sandbox_file_read", { sandbox_id: id, path }));
+        emit(context, {
+          kind: "sandbox-file-read",
+          data: (await client.callTool("sandbox_file_read", {
+            sandbox_id: id,
+            path,
+          })) as ToolOutput<"sandbox_file_read">,
+        });
         return 0;
       }
       if (second === "write") {
         const text = rest[0] ?? "";
-        emit(
-          context,
-          await client.callTool("sandbox_file_write", {
+        emit(context, {
+          kind: "sandbox-file-write",
+          data: (await client.callTool("sandbox_file_write", {
             sandbox_id: id,
             path,
             data_b64: Buffer.from(text, "utf8").toString("base64"),
-          }),
-        );
+          })) as ToolOutput<"sandbox_file_write">,
+        });
         return 0;
       }
       if (second === "list") {
-        emit(context, await client.callTool("sandbox_file_list", { sandbox_id: id, path }));
+        emit(context, {
+          kind: "sandbox-file-list",
+          data: (await client.callTool("sandbox_file_list", {
+            sandbox_id: id,
+            path,
+          })) as ToolOutput<"sandbox_file_list">,
+        });
         return 0;
       }
       throw new CoreError("INVALID_ARGUMENT", "Use file <id> read|write|list <path>.");

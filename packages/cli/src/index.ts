@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { CoreError } from "@bocal/core";
 import { serveBocalHttp } from "@bocal/mcp";
-import { parseArgs } from "./args.js";
+import { parseArgs, type CliArguments } from "./args.js";
 import { runOperatorCommand } from "./commands.js";
 import {
   loadOperatorConfig,
@@ -12,26 +13,67 @@ import {
 import { inspectDoctor } from "./doctor.js";
 import { isRootHostUser } from "./host-user.js";
 import { fetchImage, listImages, verifyImage } from "./images.js";
+import { writeCliDiagnostic, writeCliOutput } from "./output.js";
 import {
   createRecoveredOperatorServices,
   runOperatorServer,
   serveOperatorStdioThroughDaemon,
 } from "./server.js";
 
-function writeJson(value: unknown) {
-  process.stdout.write(`${JSON.stringify(value)}\n`);
+function cliCommandLabel(args: CliArguments) {
+  switch (args.command) {
+    case "help":
+      return "help";
+    case "doctor":
+      return "doctor";
+    case "image-list":
+      return "image list";
+    case "image-fetch":
+      return `image fetch ${args.imageId ?? ""}`.trim();
+    case "image-verify":
+      return `image verify ${args.imageId ?? ""}`.trim();
+    case "daemon":
+      return `daemon ${args.action ?? ""}`.trim();
+    case "sandbox": {
+      const subcommand = args.action === "file" || args.action === "job" ? args.rest[1] : undefined;
+      return ["sandbox", args.action, subcommand].filter(Boolean).join(" ");
+    }
+    case "serve-stdio":
+      return "serve --stdio";
+    case "serve-http":
+      return "serve --http";
+  }
 }
 
 export async function runCli(argv: readonly string[]): Promise<number> {
+  let jsonOutput = argv.includes("--json");
   if (isRootHostUser(process.geteuid?.())) {
-    process.stderr.write("bocal: refusing to run as root.\n");
+    writeCliDiagnostic(
+      (line) => process.stderr.write(`${line}\n`),
+      jsonOutput,
+      {
+        event: "cli.error",
+        command: "unknown",
+        code: "PERMISSION_DENIED",
+        detail: "Refusing to run as root.",
+      },
+    );
     return 1;
   }
 
   let commandName = "unknown";
   try {
-    const args = parseArgs(argv);
-    commandName = args.command;
+    let args: CliArguments;
+    try {
+      args = parseArgs(argv);
+    } catch (error) {
+      throw new CoreError(
+        "INVALID_ARGUMENT",
+        error instanceof Error ? error.message : "Invalid command arguments.",
+      );
+    }
+    jsonOutput = args.json;
+    commandName = cliCommandLabel(args);
     const config = await loadOperatorConfig(args.configPath);
     const dataDirectory = resolveDataDirectory({
       ...(config.data_directory === undefined
@@ -41,8 +83,13 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       defaultDirectory: platformDefaultDataDirectory(),
     });
     if (args.logLevel === "debug") {
-      process.stderr.write(
-        '{"event":"cli.debug_logging_enabled","warning":"Debug logs may include operational metadata."}\n',
+      writeCliDiagnostic(
+        (line) => process.stderr.write(`${line}\n`),
+        args.json,
+        {
+          event: "cli.debug_logging_enabled",
+          warning: "Debug logs may include operational metadata.",
+        },
       );
     }
 
@@ -57,26 +104,46 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     }
     if (args.command === "doctor") {
       const report = await inspectDoctor({ config, dataDirectory });
-      writeJson(report);
+      writeCliOutput(
+        (line) => process.stdout.write(`${line}\n`),
+        args.json,
+        { kind: "doctor", data: report },
+      );
       return report.ready ? 0 : 1;
     }
     if (args.command === "image-list") {
-      writeJson(await listImages({ dataDirectory }));
+      writeCliOutput(
+        (line) => process.stdout.write(`${line}\n`),
+        args.json,
+        { kind: "image-list", data: await listImages({ dataDirectory }) },
+      );
       return 0;
     }
     if (args.command === "image-fetch") {
-      writeJson(
-        await fetchImage({
-          imageId: args.imageId ?? "",
-          dataDirectory,
-          imageSources: config.image_sources,
-          allowedOrigins: config.allowed_origins,
-        }),
+      writeCliOutput(
+        (line) => process.stdout.write(`${line}\n`),
+        args.json,
+        {
+          kind: "image-fetched",
+          data: await fetchImage({
+            imageId: args.imageId ?? "",
+            dataDirectory,
+            imageSources: config.image_sources,
+            allowedOrigins: config.allowed_origins,
+          }),
+        },
       );
       return 0;
     }
     if (args.command === "image-verify") {
-      writeJson(await verifyImage({ imageId: args.imageId ?? "", dataDirectory }));
+      writeCliOutput(
+        (line) => process.stdout.write(`${line}\n`),
+        args.json,
+        {
+          kind: "image-verified",
+          data: await verifyImage({ imageId: args.imageId ?? "", dataDirectory }),
+        },
+      );
       return 0;
     }
 
@@ -87,7 +154,16 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     if (args.command === "serve-http") {
       const token = process.env.BOCAL_HTTP_TOKEN;
       if (!token || token.length < 16) {
-        process.stderr.write("bocal: BOCAL_HTTP_TOKEN must contain at least 16 characters.\n");
+        writeCliDiagnostic(
+          (line) => process.stderr.write(`${line}\n`),
+          args.json,
+          {
+            event: "cli.error",
+            command: commandName,
+            code: "INVALID_ARGUMENT",
+            detail: "BOCAL_HTTP_TOKEN must contain at least 16 characters.",
+          },
+        );
         return 1;
       }
       const services = await createRecoveredOperatorServices({ config, dataDirectory });
@@ -103,8 +179,15 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     return 0;
   } catch (error) {
     const detail = error instanceof Error ? error.message : "unknown failure";
-    process.stderr.write(
-      `${JSON.stringify({ event: "cli.error", command: commandName, code: "COMMAND_FAILED", detail })}\n`,
+    writeCliDiagnostic(
+      (line) => process.stderr.write(`${line}\n`),
+      jsonOutput,
+      {
+        event: "cli.error",
+        command: commandName,
+        code: error instanceof CoreError ? error.code : "COMMAND_FAILED",
+        detail,
+      },
     );
     return 1;
   }

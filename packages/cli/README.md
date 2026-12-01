@@ -39,6 +39,16 @@ bocal sandbox list
 bocal sandbox shell <sandbox-id>
 ```
 
+## CLI output
+
+Structured command results are indented JSON by default. Use `--json` for
+compact JSON. Errors and debug notices follow the same formatting and are
+written to stderr. Commands that serve MCP over stdio keep stdout reserved for
+the MCP protocol.
+
+For example, `bocal sandbox list` prints an indented protocol result, while
+`bocal --json sandbox list` prints the same result on one line.
+
 ## Security and licensing
 
 Bocal is experimental and single-user. It is not a boundary for hostile

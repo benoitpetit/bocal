@@ -23,6 +23,11 @@ export interface DoctorCheck {
   detail: string;
 }
 
+export interface DoctorReport {
+  ready: boolean;
+  checks: DoctorCheck[];
+}
+
 function runtimeChecks(config: OperatorConfig) {
   const nodeMajor = Number.parseInt(process.versions.node.split(".")[0] ?? "0", 10);
   const memoryBytes = freemem();
@@ -159,7 +164,7 @@ export async function inspectDoctor(options: {
   dataDirectory: string;
   hostIsolationReport?: HostIsolation;
   mandatoryAccessControl?: SecurityContext;
-}) {
+}): Promise<DoctorReport> {
   const config = options.config ?? (await import("./config.js")).defaultOperatorConfig();
   const [hostIsolation, mandatoryAccessControl] = await Promise.all([
     options.hostIsolationReport ?? describeOperatorHostIsolation(config),
