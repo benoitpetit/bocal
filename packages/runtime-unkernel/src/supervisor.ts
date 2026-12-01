@@ -438,19 +438,41 @@ export class WorkerSupervisor {
   }
 
   async readTerminal(terminalId: string, signal?: AbortSignal): Promise<WorkerTerminalRead> {
-    const response = await this.requestInternal(
-      "terminal.read",
-      { terminal_id: terminalId },
-      { timeoutMs: TERMINAL_READ_TIMEOUT_MS, signal },
-    );
-    if (!response.ok || response.op !== "terminal.read") {
-      throw new WorkerSupervisorError("Worker rejected the terminal read.");
+    const readRequestId = randomUUID();
+    try {
+      const response = await this.requestInternal(
+        "terminal.read",
+        { terminal_id: terminalId },
+        { timeoutMs: TERMINAL_READ_TIMEOUT_MS, signal, requestId: readRequestId },
+      );
+      if (!response.ok || response.op !== "terminal.read") {
+        throw new WorkerSupervisorError("Worker rejected the terminal read.");
+      }
+      const ended = response.payload.ended;
+      if (ended !== false && !TERMINAL_END_SCHEMA.safeParse(ended).success) {
+        throw new WorkerSupervisorError("Worker terminal returned an invalid end result.");
+      }
+      return { data: decodeTerminalData(response.payload.data_b64), ended };
+    } catch (error) {
+      // The worker may still be awaiting data for this read. Release it so the
+      // session is not permanently BUSY after a supervisor timeout or abort.
+      this.cancelTerminalRead(terminalId, readRequestId);
+      throw error;
     }
-    const ended = response.payload.ended;
-    if (ended !== false && !TERMINAL_END_SCHEMA.safeParse(ended).success) {
-      throw new WorkerSupervisorError("Worker terminal returned an invalid end result.");
-    }
-    return { data: decodeTerminalData(response.payload.data_b64), ended };
+  }
+
+  private cancelTerminalRead(terminalId: string, readRequestId: string): void {
+    const child = this.child;
+    if (!child || !child.connected || this.closed) return;
+    const request = parseIpcMessage({
+      v: 1,
+      type: "request",
+      request_id: randomUUID(),
+      generation: this.generation,
+      op: "terminal.read.cancel",
+      payload: { terminal_id: terminalId, read_request_id: readRequestId },
+    });
+    child.send(request, () => undefined);
   }
 
   async resizeTerminal(

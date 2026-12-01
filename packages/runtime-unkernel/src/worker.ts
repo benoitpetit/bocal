@@ -16,6 +16,7 @@ import {
 import { DEFAULT_IMAGE_DIRECTORY, loadVerifiedImage } from "./assets.js";
 import { GspClient } from "./gsp/client.js";
 import { encodeGspFrame, GspFrameDecoder } from "./gsp/frame.js";
+import { splitTerminalChunk } from "./terminal-chunks.js";
 import {
   type IpcRequest,
   MAX_TERMINAL_CHUNK_BYTES,
@@ -27,6 +28,8 @@ import {
 const BOOT_TIMEOUT_MS = 90_000;
 const MAX_PENDING_GSP_REQUESTS = 64;
 const MAX_TERMINAL_QUEUE_BYTES = 65_536;
+const MAX_TERMINAL_SESSIONS = 4;
+const TERMINAL_IDLE_TIMEOUT_MS = 300_000;
 const TERMINAL_PROFILES: Record<TerminalShell, { file: string; args: string[] }> = {
   bash: { file: "/bin/bash", args: ["--login"] },
   sh: { file: "/bin/sh", args: ["-i"] },
@@ -44,9 +47,11 @@ interface TerminalSession {
   queue: Uint8Array[];
   queuedBytes: number;
   pendingRead: ((result: TerminalReadResult) => void) | undefined;
+  pendingReadRequestId?: string;
   ended: TerminalEnd | undefined;
   reading: boolean;
   closed: boolean;
+  idleTimer: ReturnType<typeof setTimeout>;
 }
 
 type WorkerPhase = "new" | "booting" | "ready" | "destroying" | "closed";
@@ -69,6 +74,10 @@ let bootDeadline = 0;
 let disconnectStarted = false;
 const pendingGspRequests = new Map<string, { requestId: string; op: string }>();
 const terminals = new Map<string, TerminalSession>();
+const pendingReads = new Map<
+  string,
+  { terminalId: string; resolve: (result: TerminalReadResult) => void }
+>();
 const decoder = new GspFrameDecoder();
 
 function disconnectWorker(): void {
@@ -136,7 +145,13 @@ function resolveTerminalRead(session: TerminalSession, result: TerminalReadResul
   const pending = session.pendingRead;
   if (!pending) return;
   session.pendingRead = undefined;
+  if (session.pendingReadRequestId) pendingReads.delete(session.pendingReadRequestId);
+  delete session.pendingReadRequestId;
   pending(result);
+}
+
+function touchTerminal(session: TerminalSession): void {
+  session.idleTimer.refresh();
 }
 
 function pumpTerminal(session: TerminalSession): void {
@@ -155,12 +170,20 @@ function pumpTerminal(session: TerminalSession): void {
           break;
         }
         if (!value || value.byteLength === 0) continue;
-        const bytes = Uint8Array.from(value);
+        const chunks = splitTerminalChunk(Uint8Array.from(value));
         if (session.pendingRead) {
-          resolveTerminalRead(session, { data: bytes, ended: false });
+          const first = chunks[0]!;
+          const rest = chunks.slice(1);
+          resolveTerminalRead(session, { data: first, ended: false });
+          for (const chunk of rest) {
+            session.queue.push(chunk);
+            session.queuedBytes += chunk.byteLength;
+          }
         } else {
-          session.queue.push(bytes);
-          session.queuedBytes += bytes.byteLength;
+          for (const chunk of chunks) {
+            session.queue.push(chunk);
+            session.queuedBytes += chunk.byteLength;
+          }
         }
       }
     } catch {
@@ -175,6 +198,7 @@ function pumpTerminal(session: TerminalSession): void {
 }
 
 async function closeTerminalSession(session: TerminalSession, end: TerminalEnd): Promise<void> {
+  clearTimeout(session.idleTimer);
   session.ended = end;
   resolveTerminalRead(session, { data: new Uint8Array(0), ended: end });
   session.closed = true;
@@ -493,6 +517,10 @@ async function handleTerminalOpen(
     await sendError(request, "INVALID_ARGUMENT", "Terminal shell profile is not allowed.", false);
     return;
   }
+  if (terminals.size >= MAX_TERMINAL_SESSIONS) {
+    await sendError(request, "QUOTA_EXCEEDED", "Too many terminal sessions are open.", false);
+    return;
+  }
   try {
     const pty = await withDeadline(
       kernel.spawn(profile.file, profile.args, {
@@ -514,7 +542,13 @@ async function handleTerminalOpen(
       ended: undefined,
       reading: false,
       closed: false,
+      idleTimer: setTimeout(() => {
+        if (!session.closed && !session.ended) {
+          void closeTerminalSession(session, { type: "lost" });
+        }
+      }, TERMINAL_IDLE_TIMEOUT_MS),
     };
+    session.idleTimer.unref?.();
     terminals.set(terminalId, session);
     void pty.ended.then(
       (end) => {
@@ -567,6 +601,7 @@ async function handleTerminalWrite(
     );
     return;
   }
+  touchTerminal(session);
   try {
     await session.pty.write(data);
     await sendSuccess(request, { accepted: true });
@@ -611,13 +646,32 @@ async function handleTerminalRead(
     await sendSuccess(request, { data_b64: "", ended: session.ended });
     return;
   }
+  touchTerminal(session);
   const result = await new Promise<TerminalReadResult>((resolvePromise) => {
+    const requestId = request.request_id;
     session.pendingRead = resolvePromise;
+    session.pendingReadRequestId = requestId;
+    pendingReads.set(requestId, {
+      terminalId: request.payload.terminal_id,
+      resolve: (value) => resolvePromise(value),
+    });
   });
   await sendSuccess(request, {
     data_b64: Buffer.from(result.data).toString("base64"),
     ended: result.ended,
   });
+}
+
+async function handleTerminalReadCancel(
+  request: Extract<IpcRequest, { op: "terminal.read.cancel" }>,
+): Promise<void> {
+  const pending = pendingReads.get(request.payload.read_request_id);
+  if (!pending || pending.terminalId !== request.payload.terminal_id) return;
+  const session = terminals.get(request.payload.terminal_id);
+  if (session) resolveTerminalRead(session, { data: new Uint8Array(0), ended: { type: "lost" } });
+  // No IPC response: the supervisor sends this as a fire-and-forget control
+  // request after its read timed out, and an unsolicited response would
+  // poison the supervisor's request correlation.
 }
 
 async function handleTerminalResize(
@@ -679,6 +733,9 @@ async function handleMessage(value: unknown): Promise<void> {
       return;
     case "terminal.read":
       await handleTerminalRead(parsed);
+      return;
+    case "terminal.read.cancel":
+      await handleTerminalReadCancel(parsed);
       return;
     case "terminal.resize":
       await handleTerminalResize(parsed);

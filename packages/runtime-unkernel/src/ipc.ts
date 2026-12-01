@@ -89,6 +89,14 @@ export const IpcRequestSchema = z.discriminatedUnion("op", [
   }),
   z.strictObject({
     ...requestBase,
+    op: z.literal("terminal.read.cancel"),
+    payload: z.strictObject({
+      terminal_id: terminalIdSchema,
+      read_request_id: z.uuid(),
+    }),
+  }),
+  z.strictObject({
+    ...requestBase,
     op: z.literal("terminal.resize"),
     payload: z.strictObject({ terminal_id: terminalIdSchema, ...terminalDimensionsSchema }),
   }),
@@ -148,6 +156,12 @@ const successResponseSchema = z.discriminatedUnion("op", [
   }),
   z.strictObject({
     ...responseBase,
+    op: z.literal("terminal.read.cancel"),
+    ok: z.literal(true),
+    payload: z.strictObject({ cancelled: z.literal(true) }),
+  }),
+  z.strictObject({
+    ...responseBase,
     op: z.literal("terminal.resize"),
     ok: z.literal(true),
     payload: z.strictObject({ resized: z.literal(true) }),
@@ -194,6 +208,12 @@ const errorResponseSchema = z.discriminatedUnion("op", [
   z.strictObject({
     ...responseBase,
     op: z.literal("terminal.read"),
+    ok: z.literal(false),
+    error: ErrorInfoSchema,
+  }),
+  z.strictObject({
+    ...responseBase,
+    op: z.literal("terminal.read.cancel"),
     ok: z.literal(false),
     error: ErrorInfoSchema,
   }),

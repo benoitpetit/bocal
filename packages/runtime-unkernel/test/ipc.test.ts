@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { splitTerminalChunk } from "../src/terminal-chunks.js";
 import {
   IpcMessageSchema,
   MAX_IPC_MESSAGE_BYTES,
@@ -160,5 +161,27 @@ describe("Unkernel worker IPC boundary", () => {
         payload: { data_b64: "aGVsbG8=", ended: { type: "signal" } },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("terminal output chunks", () => {
+  it("splits an 8 KiB PTY read into chunks the IPC contract accepts", () => {
+    const chunks = splitTerminalChunk(new Uint8Array(8192).fill(0x61));
+    expect(chunks).toHaveLength(2);
+    expect(chunks.every((chunk) => chunk.byteLength <= MAX_TERMINAL_CHUNK_BYTES)).toBe(true);
+    expect(chunks.reduce((total, chunk) => total + chunk.byteLength, 0)).toBe(8192);
+    for (const chunk of chunks) {
+      expect(
+        IpcMessageSchema.safeParse({
+          v: 1,
+          type: "response",
+          request_id: requestId,
+          generation: 1,
+          op: "terminal.read",
+          ok: true,
+          payload: { data_b64: Buffer.from(chunk).toString("base64"), ended: false },
+        }).success,
+      ).toBe(true);
+    }
   });
 });

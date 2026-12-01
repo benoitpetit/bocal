@@ -216,7 +216,7 @@ class UnkernelTerminal implements RuntimeTerminal {
     if (signal?.aborted) throw abortError();
     this.reading = true;
     try {
-      const result = await this.supervisor.readTerminal(this.id);
+      const result = await this.supervisor.readTerminal(this.id, signal);
       const ended = result.ended === false ? null : result.ended;
       if (ended) this.resolveEnded(ended);
       return { data: result.data, ended };
