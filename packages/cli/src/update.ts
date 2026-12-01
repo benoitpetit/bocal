@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
 import { BOCAL_IMAGE_ID, PRODUCT_VERSION } from "@bocal/protocol";
 
@@ -107,7 +109,9 @@ export function createUpdateCommand(dependencies: UpdateDependencies) {
   };
 }
 
-export function defaultUpdateDependencies(): UpdateDependencies {
+export function defaultUpdateDependencies(
+  modulePath: string = fileURLToPath(import.meta.url),
+): UpdateDependencies {
   return {
     fetchJson: async (url) => {
       const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -140,10 +144,16 @@ export function defaultUpdateDependencies(): UpdateDependencies {
     },
     confirm: async () => false,
     isGlobalInstall: () => {
-      const entry = process.argv[1] ?? "";
-      return (
-        entry.includes(`${"node_modules"}/bocal/`) || /\/lib\/node_modules\/bocal\//.test(entry)
-      );
+      const candidates = [modulePath];
+      const entry = process.argv[1];
+      if (entry) {
+        try {
+          candidates.push(realpathSync(entry));
+        } catch {
+          candidates.push(entry);
+        }
+      }
+      return candidates.some((path) => path.includes("node_modules/bocal/"));
     },
   };
 }

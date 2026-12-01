@@ -6,6 +6,12 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.1.6] — 2026-12-01
+
+### Fixed
+
+- `bocal update --check` no longer reports a global npm install as a local checkout when the binary is reached through a shell shim such as mise.
+
 ## [0.1.5] — 2026-12-01
 
 ### Added
@@ -68,7 +74,7 @@ Changelog conventions. **A public release is available**; see
 - Global npm installs now bundle every runtime dependency instead of leaving
   empty package directories, and the CLI entry point resolves the global bin
   symlink before deciding whether to run.
-- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.5.tgz`).
+- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.6.tgz`).
 - False positives `noTemplateCurlyInString` on Alpine shell literals in the
   license scripts.
 

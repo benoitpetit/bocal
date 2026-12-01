@@ -1,6 +1,6 @@
 import { BOCAL_IMAGE_ID } from "@bocal/protocol";
 import { describe, expect, it, vi } from "vitest";
-import { compareVersions, createUpdateCommand } from "../src/update.js";
+import { compareVersions, createUpdateCommand, defaultUpdateDependencies } from "../src/update.js";
 
 function harness(overrides: Record<string, unknown> = {}) {
   const exec = vi.fn(async (command: string) => {
@@ -25,6 +25,19 @@ describe("version comparison", () => {
     expect(compareVersions("1.0.0+build.2", "1.0.0")).toBe(0);
     expect(compareVersions("0.1.4", "0.1.5")).toBeLessThan(0);
     expect(compareVersions("1.0.0", "0.9.9")).toBeGreaterThan(0);
+  });
+});
+
+describe("global install detection", () => {
+  it("recognizes a global npm layout even through a shell shim", () => {
+    expect(
+      defaultUpdateDependencies("/usr/lib/node_modules/bocal/dist/update.js").isGlobalInstall(),
+    ).toBe(true);
+    expect(
+      defaultUpdateDependencies(
+        "/home/user/workspace/bocal/packages/cli/dist/update.js",
+      ).isGlobalInstall(),
+    ).toBe(false);
   });
 });
 
@@ -71,7 +84,7 @@ describe("bocal update", () => {
   });
 
   it("does nothing when already up to date", async () => {
-    const { command, exec } = harness({ fetchJson: async () => ({ version: "0.1.5" }) });
+    const { command, exec } = harness({ fetchJson: async () => ({ version: "0.1.6" }) });
     expect(await command({ yes: true })).toMatchObject({ update_available: false });
     expect(exec).not.toHaveBeenCalled();
   });
