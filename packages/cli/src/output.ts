@@ -27,11 +27,7 @@ function formatJson(value: unknown, compact: boolean) {
   return JSON.stringify(value, null, compact ? 0 : 2) ?? "null";
 }
 
-export function writeCliOutput(
-  write: (line: string) => void,
-  compact: boolean,
-  output: CliOutput,
-) {
+export function writeCliOutput(write: (line: string) => void, compact: boolean, output: CliOutput) {
   write(formatJson(output.data, compact));
 }
 

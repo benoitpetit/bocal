@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { setTimeout as delay } from "node:timers/promises";
 import { CoreError } from "@bocal/core";
 import { LocalControlClient } from "@bocal/mcp";
-import { UuidSchema, type ToolOutput } from "@bocal/protocol";
+import { type ToolOutput, UuidSchema } from "@bocal/protocol";
 import type { CliArguments } from "./args.js";
 import { type CliOutput, writeCliOutput } from "./output.js";
 import { inspectOperatorDaemon, startOperatorDaemon, stopOperatorDaemon } from "./server.js";
@@ -185,18 +185,15 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       })) as { job_id?: string };
       if (context.args.wait) {
         if (!started.job_id) throw new CoreError("INTERNAL", "Worker did not return a job id.");
-        emit(
-          context,
-          {
-            kind: "sandbox-job-status",
-            data: await waitForJob(
-              (name, input) => client.callTool(name, input),
-              id,
-              started.job_id,
-              context.args.timeoutMs,
-            ),
-          },
-        );
+        emit(context, {
+          kind: "sandbox-job-status",
+          data: await waitForJob(
+            (name, input) => client.callTool(name, input),
+            id,
+            started.job_id,
+            context.args.timeoutMs,
+          ),
+        });
       } else {
         emit(context, {
           kind: "sandbox-exec",
