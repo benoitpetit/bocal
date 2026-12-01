@@ -70,7 +70,7 @@ test("real Unkernel PTY delivers more than 4 KiB in one burst without losing the
     "large-output terminal open",
   );
   await terminal.write(
-    Buffer.from("printf 'BOCAL_BURST_START\\n'; head -c 20000 /dev/zero | tr '\\000' 'x'; printf '\\nBOCAL_BURST_END\\n'\n"),
+    Buffer.from("printf 'BOCAL_%s_%s\\n' BURST START; head -c 20000 /dev/zero | tr '\\000' 'x'; printf '\\nBOCAL_%s_%s\\n' BURST END\n"),
   );
   let text = "";
   const deadline = Date.now() + 60_000;
