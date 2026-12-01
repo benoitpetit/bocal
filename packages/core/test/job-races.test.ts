@@ -78,6 +78,59 @@ describe("job terminal-state races", () => {
     ).toBe("cancelled");
   });
 
+  it("keeps an explicitly cancelled job cancelled when exec resolves normally", async () => {
+    const { runtime, clock, manager, sandbox } = await makeReadySandbox();
+    const gate = deferred<ReturnType<typeof resultFor>>();
+    runtime.instance.exec = async () => gate.promise;
+    runtime.instance.cancel = async () => "unconfirmed";
+    const jobs = new JobManager({
+      sandboxes: manager,
+      clock,
+      idFactory: () => "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b",
+    });
+    const started = await jobs.start("owner-a", {
+      sandbox_id: sandbox.sandbox_id,
+      command: "sleep",
+    });
+
+    expect(
+      await jobs.cancel("owner-a", { sandbox_id: sandbox.sandbox_id, job_id: started.job_id }),
+    ).toMatchObject({ state: "running", cancel_requested: true });
+    gate.resolve(resultFor(started.job_id));
+    await flushPromises();
+    expect((await jobs.status("owner-a", sandbox.sandbox_id, started.job_id)).state).toBe(
+      "cancelled",
+    );
+  });
+
+  it("keeps cancellation as the terminal cause when confirmation arrives after the deadline", async () => {
+    const { runtime, clock, manager, sandbox } = await makeReadySandbox();
+    const gate = deferred<"process_group_stopped">();
+    runtime.instance.exec = async () => deferred<ReturnType<typeof resultFor>>().promise;
+    runtime.instance.cancel = async () => gate.promise;
+    const jobs = new JobManager({
+      sandboxes: manager,
+      clock,
+      idFactory: () => "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b",
+    });
+    const started = await jobs.start("owner-a", {
+      sandbox_id: sandbox.sandbox_id,
+      command: "sleep",
+      timeout_ms: 1000,
+    });
+
+    const cancelling = jobs.cancel("owner-a", {
+      sandbox_id: sandbox.sandbox_id,
+      job_id: started.job_id,
+    });
+    clock.advance(1000);
+    gate.resolve("process_group_stopped");
+    await cancelling;
+    expect((await jobs.status("owner-a", sandbox.sandbox_id, started.job_id)).state).toBe(
+      "cancelled",
+    );
+  });
+
   it("marks a timeout only after confirmed stop and retains a running job when stop is uncertain", async () => {
     const { runtime, clock, manager, sandbox } = await makeReadySandbox();
     const gate = deferred<ReturnType<typeof resultFor>>();

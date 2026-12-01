@@ -45,7 +45,7 @@ interface ManagedSandbox {
   activeJobIds: Set<string>;
   activeFileOperations: number;
   activeTerminal?: RuntimeTerminal | undefined;
-  onRuntimeStopped?: (jobState: "cancelled" | "timed_out" | "failed") => void;
+  runtimeStopCallbacks: Map<string, (jobState: "cancelled" | "timed_out" | "failed") => void>;
   lastError: ErrorInfo | null;
   stopPromise?: Promise<StopEvidence>;
 }
@@ -144,6 +144,7 @@ export class SandboxManager {
       abortController: new AbortController(),
       activeJobIds: new Set<string>(),
       activeFileOperations: 0,
+      runtimeStopCallbacks: new Map(),
       lastError: this.copyErrorInfo(error),
     });
     this.options.logger?.log("sandbox.restored", { sandbox_id: restored.sandbox_id });
@@ -178,6 +179,7 @@ export class SandboxManager {
       abortController: new AbortController(),
       activeJobIds: new Set<string>(),
       activeFileOperations: 0,
+      runtimeStopCallbacks: new Map(),
       lastError: null,
       sandbox: {
         sandbox_id: sandboxId,
@@ -244,7 +246,7 @@ export class SandboxManager {
     const runtime = record.instance;
     if (!runtime) throw new CoreError("NOT_READY", "Sandbox runtime is not ready.");
     record.activeJobIds.add(jobId);
-    record.onRuntimeStopped = onRuntimeStopped;
+    record.runtimeStopCallbacks.set(jobId, onRuntimeStopped);
     const generation = record.generation;
     let released = false;
     return {
@@ -256,9 +258,8 @@ export class SandboxManager {
       release: () => {
         if (released) return;
         released = true;
-        if (record.activeJobIds.delete(jobId) && record.activeJobIds.size === 0) {
-          delete record.onRuntimeStopped;
-        }
+        record.activeJobIds.delete(jobId);
+        record.runtimeStopCallbacks.delete(jobId);
       },
       confirmRuntimeStopped: (jobState) =>
         this.confirmRuntimeStopped(record, generation, runtime, jobState),
@@ -491,9 +492,7 @@ export class SandboxManager {
     if (evidence === "runtime_stopped") {
       this.options.policy.release(record.sandbox.sandbox_id, evidence);
       if (record.sandbox.state !== "destroyed") this.transition(record, "destroyed");
-      const onRuntimeStopped = record.onRuntimeStopped;
-      delete record.onRuntimeStopped;
-      onRuntimeStopped?.("cancelled");
+      this.notifyRuntimeStopped(record, "cancelled");
     } else {
       if (record.sandbox.state === "destroyed") return evidence;
       if (record.sandbox.state === "stopping") this.transition(record, "failed");
@@ -504,6 +503,16 @@ export class SandboxManager {
       };
     }
     return evidence;
+  }
+
+  /** Every active job must observe the stop; one callback per job, never just the last. */
+  private notifyRuntimeStopped(
+    record: ManagedSandbox,
+    jobState: "cancelled" | "timed_out" | "failed",
+  ) {
+    const callbacks = [...record.runtimeStopCallbacks.values()];
+    record.runtimeStopCallbacks.clear();
+    for (const callback of callbacks) callback(jobState);
   }
 
   private transition(record: ManagedSandbox, next: SandboxState) {
@@ -556,9 +565,7 @@ export class SandboxManager {
     record.abortController.abort();
     this.options.policy.release(record.sandbox.sandbox_id, "runtime_stopped");
     this.transition(record, "destroyed");
-    const onRuntimeStopped = record.onRuntimeStopped;
-    delete record.onRuntimeStopped;
-    onRuntimeStopped?.(jobState);
+    this.notifyRuntimeStopped(record, jobState);
     this.options.logger?.log("sandbox.destroyed", {
       sandbox_id: record.sandbox.sandbox_id,
       state: "destroyed",

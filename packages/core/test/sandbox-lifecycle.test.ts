@@ -99,6 +99,36 @@ describe("sandbox lifecycle", () => {
     second.release();
   });
 
+  it("notifies every active job when a runtime stops during destroy", async () => {
+    const runtime = makeRuntimeAdapter();
+    const clock = new ManualClock();
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy: makePolicy(1, 2),
+      clock,
+      idFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    });
+    const sandbox = await manager.create("owner-a", {});
+    runtime.readyGate.resolve(readyGuest());
+    await flushPromises();
+
+    const notified: string[] = [];
+    let first!: ReturnType<typeof manager.acquireJob>;
+    let second!: ReturnType<typeof manager.acquireJob>;
+    first = manager.acquireJob("owner-a", sandbox.sandbox_id, "1bf622f0-a9c1-4b38-81b0-9b5c124a43cb", () => {
+      notified.push("first");
+      first.release();
+    });
+    second = manager.acquireJob("owner-a", sandbox.sandbox_id, "2bf622f0-a9c1-4b38-81b0-9b5c124a43cb", () => {
+      notified.push("second");
+      second.release();
+    });
+
+    await manager.destroy("owner-a", sandbox.sandbox_id);
+    expect(notified).toEqual(["first", "second"]);
+    expect((await manager.status("owner-a", sandbox.sandbox_id)).active_job_id).toBeNull();
+  });
+
   it("persists created and destroyed sandboxes through an optional state sink", async () => {
     const runtime = makeRuntimeAdapter();
     const clock = new ManualClock();
