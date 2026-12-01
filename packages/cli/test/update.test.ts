@@ -71,7 +71,7 @@ describe("bocal update", () => {
   });
 
   it("does nothing when already up to date", async () => {
-    const { command, exec } = harness({ fetchJson: async () => ({ version: "0.1.4" }) });
+    const { command, exec } = harness({ fetchJson: async () => ({ version: "0.1.5" }) });
     expect(await command({ yes: true })).toMatchObject({ update_available: false });
     expect(exec).not.toHaveBeenCalled();
   });

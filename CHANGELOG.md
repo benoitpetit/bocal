@@ -6,6 +6,8 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.1.5] — 2026-12-01
+
 ### Added
 
 - `bocal version` reports product, runtime pin, image, contract version and release status.
@@ -66,7 +68,7 @@ Changelog conventions. **A public release is available**; see
 - Global npm installs now bundle every runtime dependency instead of leaving
   empty package directories, and the CLI entry point resolves the global bin
   symlink before deciding whether to run.
-- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.4.tgz`).
+- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.5.tgz`).
 - False positives `noTemplateCurlyInString` on Alpine shell literals in the
   license scripts.
 

@@ -54,9 +54,7 @@ bocal update --check   # report available updates without changing anything
 but only for global npm installs; a local checkout refuses both check and
 update with a `pnpm setup:local` hint. Use `bocal update --yes` to apply the
 update (npm package, pinned image, then `doctor`); without `--yes`, a
-non-interactive update is refused. These commands are available in source
-installs and in the next published release; `bocal@0.1.4` on npm does not
-contain them yet.
+non-interactive update is refused. Both commands are available from `bocal@0.1.5`.
 
 Exit code `0` means every check is `ok` or `warning`. The report checks Node.js, filesystem protections, network policy, host isolation, mandatory access control, image integrity, and an actual guest boot with the GSP/0.2 handshake. If the image is missing or invalid, `guest_boot` is reported as `not_run`.
 
