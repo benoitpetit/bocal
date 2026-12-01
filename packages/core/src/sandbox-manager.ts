@@ -198,7 +198,9 @@ export class SandboxManager {
     this.records.set(sandboxId, record);
     this.persist(record);
     const generation = record.generation;
-    void this.boot(record, generation);
+    void this.boot(record, generation).catch(() => {
+      this.options.logger?.log("worker.resource_limit", { reason: "boot-failed", scope: "sandbox" });
+    });
     this.options.logger?.log("sandbox.created", {
       sandbox_id: sandboxId,
       runtime: effective.runtime,
@@ -401,13 +403,26 @@ export class SandboxManager {
     const expired = [...this.records.values()].filter(
       (record) => record.sandbox.state !== "destroyed" && record.expiresAtMonotonic <= now,
     );
-    await Promise.all(
+    const outcomes = await Promise.allSettled(
       expired.map((record) => this.destroy(record.ownerId, record.sandbox.sandbox_id)),
     );
+    for (const outcome of outcomes) {
+      if (outcome.status === "rejected") {
+        this.options.logger?.log("worker.resource_limit", {
+          reason: "sweep-failed",
+          scope: "sandbox",
+        });
+      }
+    }
     for (const [sandboxId, record] of this.records) {
       if (record.sandbox.state === "destroyed" && record.expiresAtMonotonic <= now) {
         this.records.delete(sandboxId);
-        void this.options.stateSink?.delete(sandboxId);
+        void Promise.resolve(this.options.stateSink?.delete(sandboxId)).catch(() => {
+          this.options.logger?.log("worker.resource_limit", {
+            reason: "state-sink-delete-failed",
+            scope: "sandbox",
+          });
+        });
       }
     }
   }
@@ -585,7 +600,13 @@ export class SandboxManager {
   }
 
   private persist(record: ManagedSandbox): void {
-    void this.options.stateSink?.save(this.copySandbox(record.sandbox), record.ownerId);
+    void Promise.resolve(this.options.stateSink?.save(this.copySandbox(record.sandbox), record.ownerId))
+      .catch(() => {
+        this.options.logger?.log("worker.resource_limit", {
+          reason: "state-sink-save-failed",
+          scope: "sandbox",
+        });
+      });
   }
 
   private copySandbox(sandbox: Sandbox): Sandbox {

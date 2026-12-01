@@ -1,5 +1,9 @@
 import type { ErrorCode, ErrorInfo } from "@bocal/protocol";
 
+export function isRetryableError(error: unknown): boolean {
+  return error instanceof CoreError && error.retryable;
+}
+
 export class CoreError extends Error {
   readonly code: ErrorCode;
   readonly retryable: boolean;
