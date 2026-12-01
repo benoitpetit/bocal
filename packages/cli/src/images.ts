@@ -93,6 +93,32 @@ function isMissing(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
+export class InvalidCachedImageError extends Error {
+  constructor(readonly directory: string) {
+    super("An existing cache image is invalid; refusing to overwrite it.");
+    this.name = "InvalidCachedImageError";
+  }
+}
+
+/** Moves a verified-private but invalid cache aside so a fresh fetch can install. */
+async function quarantineInvalidImage(directory: string): Promise<string> {
+  const info = await lstat(directory);
+  const currentUid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  if (
+    !info.isDirectory() ||
+    info.isSymbolicLink() ||
+    (info.mode & 0o077) !== 0 ||
+    (currentUid !== undefined && info.uid !== currentUid)
+  ) {
+    throw new Error(
+      "The invalid image cache is not a private directory; operator action is required.",
+    );
+  }
+  const quarantined = `${directory}.invalid-${randomBytes(8).toString("hex")}`;
+  await rename(directory, quarantined);
+  return quarantined;
+}
+
 async function verifiedExistingImage(imageId: string, directory: string) {
   try {
     const info = await lstat(directory);
@@ -107,7 +133,7 @@ async function verifiedExistingImage(imageId: string, directory: string) {
   try {
     return await verifyImageDirectory(imageId, directory);
   } catch {
-    throw new Error("An existing cache image is invalid; refusing to overwrite it.");
+    throw new InvalidCachedImageError(directory);
   }
 }
 
@@ -421,7 +447,17 @@ export async function fetchImage(options: {
   const imagesDirectory = await ensurePrivateDirectory(join(dataDirectory, "images"));
   const destination = imageDirectoryFor(dataDirectory, options.imageId);
 
-  const existing = await verifiedExistingImage(options.imageId, destination);
+  const quarantinedDirectories: string[] = [];
+  const existingOrQuarantined = async () => {
+    try {
+      return await verifiedExistingImage(options.imageId, destination);
+    } catch (error) {
+      if (!(error instanceof InvalidCachedImageError)) throw error;
+      quarantinedDirectories.push(await quarantineInvalidImage(error.directory));
+      return undefined;
+    }
+  };
+  const existing = await existingOrQuarantined();
   if (existing) return existing;
 
   const lockPath = join(imagesDirectory, `.${options.imageId}.fetch.lock`);
@@ -439,7 +475,7 @@ export async function fetchImage(options: {
   }
 
   try {
-    const installedWhileLocking = await verifiedExistingImage(options.imageId, destination);
+    const installedWhileLocking = await existingOrQuarantined();
     if (installedWhileLocking) return installedWhileLocking;
     const temporaryDirectory = join(imagesDirectory, `.bocal-${randomBytes(12).toString("hex")}`);
     await mkdir(temporaryDirectory, { mode: 0o700 });
@@ -469,6 +505,9 @@ export async function fetchImage(options: {
         if (!isMissing(error)) throw error;
       }
       await rename(temporaryDirectory, destination);
+      for (const backup of quarantinedDirectories) {
+        await rm(backup, { recursive: true, force: true });
+      }
       await syncDirectory(imagesDirectory);
       return await verifyImageDirectory(options.imageId, destination);
     } catch (error) {

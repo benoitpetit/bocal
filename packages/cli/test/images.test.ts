@@ -116,7 +116,7 @@ describe("image commands", () => {
         },
         allowedOrigins: ["https://images.example.invalid"],
       }),
-    ).rejects.toThrow(/existing cache image is invalid/i);
+    ).rejects.toThrow(/fetch is active|lock/i);
     await expect(
       verifyImage({ imageId: "bocal-unkernel-aarch64-v1", dataDirectory: directory }),
     ).rejects.toThrow();
