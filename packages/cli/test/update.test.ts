@@ -1,6 +1,6 @@
 import { BOCAL_IMAGE_ID } from "@bocal/protocol";
 import { describe, expect, it, vi } from "vitest";
-import { createUpdateCommand } from "../src/update.js";
+import { compareVersions, createUpdateCommand } from "../src/update.js";
 
 function harness(overrides: Record<string, unknown> = {}) {
   const exec = vi.fn(async (command: string) => {
@@ -17,6 +17,16 @@ function harness(overrides: Record<string, unknown> = {}) {
   });
   return { command, exec, confirm };
 }
+
+describe("version comparison", () => {
+  it("orders prereleases before their final release and ignores build metadata", () => {
+    expect(compareVersions("1.0.0-rc.1", "1.0.0")).toBeLessThan(0);
+    expect(compareVersions("1.0.0-rc.2", "1.0.0-rc.10")).toBeLessThan(0);
+    expect(compareVersions("1.0.0+build.2", "1.0.0")).toBe(0);
+    expect(compareVersions("0.1.4", "0.1.5")).toBeLessThan(0);
+    expect(compareVersions("1.0.0", "0.9.9")).toBeGreaterThan(0);
+  });
+});
 
 describe("bocal update", () => {
   it("reports an available version in --check mode without mutating", async () => {

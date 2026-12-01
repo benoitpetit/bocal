@@ -46,15 +46,25 @@ export async function relayTerminal(
   await terminal.resize(initial.cols, initial.rows);
   streams.setRawMode(true);
   streams.resume();
+  let failPendingRead: ((error: Error) => void) | undefined;
+  const keyboardFailure = new Promise<never>((_resolve, reject) => {
+    failPendingRead = reject;
+  });
   const onData = (chunk: Buffer) => {
-    void terminal.write(Uint8Array.from(chunk)).catch(() => undefined);
+    void terminal.write(Uint8Array.from(chunk)).catch((error: unknown) => {
+      failPendingRead?.(
+        error instanceof Error
+          ? error
+          : new CoreError("RUNTIME_LOST", "The operator terminal could not write input."),
+      );
+    });
   };
   let ended: TerminalEnd = { type: "lost" };
   try {
     streams.on("data", onData);
     resizeSignal.on("SIGWINCH", onResize);
     while (true) {
-      const result = await terminal.read();
+      const result = await Promise.race([terminal.read(), keyboardFailure]);
       if (result.data.byteLength > 0) streams.write(result.data);
       if (result.ended) {
         ended = result.ended;

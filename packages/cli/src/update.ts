@@ -23,13 +23,42 @@ export interface UpdateResult {
   updated: boolean;
 }
 
-function compareVersions(left: string, right: string): number {
-  const parts = (value: string) => value.split(/[.-]/).map((part) => Number(part) || 0);
-  const a = parts(left);
-  const b = parts(right);
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+interface ParsedVersion {
+  core: number[];
+  prerelease: string[];
+}
+
+function parseVersion(value: string): ParsedVersion {
+  const [corePart, prerelease] = value.split("+", 1)[0]?.split("-") ?? [];
+  return {
+    core: (corePart ?? "").split(".").map((part) => Number(part) || 0),
+    prerelease: prerelease === undefined ? [] : prerelease.split("."),
+  };
+}
+
+/** Semver ordering: a prerelease is older than its final release. */
+export function compareVersions(left: string, right: string): number {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  for (let index = 0; index < Math.max(a.core.length, b.core.length); index += 1) {
+    const difference = (a.core[index] ?? 0) - (b.core[index] ?? 0);
     if (difference !== 0) return difference;
+  }
+  if (a.prerelease.length === 0 && b.prerelease.length === 0) return 0;
+  if (a.prerelease.length === 0) return 1;
+  if (b.prerelease.length === 0) return -1;
+  for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index += 1) {
+    const leftPart = a.prerelease[index];
+    const rightPart = b.prerelease[index];
+    if (leftPart === undefined) return -1;
+    if (rightPart === undefined) return 1;
+    if (leftPart === rightPart) continue;
+    const leftNumber = Number(leftPart);
+    const rightNumber = Number(rightPart);
+    if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) {
+      return leftNumber - rightNumber;
+    }
+    return leftPart < rightPart ? -1 : 1;
   }
   return 0;
 }
