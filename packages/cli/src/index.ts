@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
 import { serveBocalHttp } from "@bocal/mcp";
@@ -24,6 +25,10 @@ function cliCommandLabel(args: CliArguments) {
   switch (args.command) {
     case "help":
       return "help";
+    case "version":
+      return "version";
+    case "update":
+      return "update";
     case "doctor":
       return "doctor";
     case "image-list":
@@ -80,6 +85,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     }
     jsonOutput = args.json;
     commandName = cliCommandLabel(args);
+    if (args.configPath) process.env.BOCAL_CONFIG_PATH = resolve(args.configPath);
     const config = await loadOperatorConfig(args.configPath);
     const dataDirectory = resolveDataDirectory({
       ...(config.data_directory === undefined
@@ -95,7 +101,13 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       });
     }
 
-    if (args.command === "help" || args.command === "daemon" || args.command === "sandbox") {
+    if (
+      args.command === "help" ||
+      args.command === "version" ||
+      args.command === "update" ||
+      args.command === "daemon" ||
+      args.command === "sandbox"
+    ) {
       return await runOperatorCommand({
         args,
         dataDirectory,
@@ -159,7 +171,6 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         services,
         port: args.port,
         token,
-        allowedOrigins: config.allowed_origins,
       });
       return 0;
     }
@@ -187,5 +198,7 @@ function isMainModule() {
 }
 
 if (isMainModule()) {
-  process.exitCode = await runCli(process.argv.slice(2));
+  const cliExitCode = await runCli(process.argv.slice(2));
+  // Never erase a failure already recorded by the stdio/HTTP server.
+  if (process.exitCode === undefined) process.exitCode = cliExitCode;
 }

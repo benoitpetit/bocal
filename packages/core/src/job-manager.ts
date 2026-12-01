@@ -1,7 +1,13 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { ErrorInfo, ExecResult, JobState, ToolInput, ToolOutput } from "@bocal/protocol";
-import { canonicalBase64Schema, UuidSchema, validateInput, validateOutput } from "@bocal/protocol";
+import {
+  canonicalBase64Schema,
+  RESERVED_ENV_NAMES,
+  UuidSchema,
+  validateInput,
+  validateOutput,
+} from "@bocal/protocol";
 import type { Clock } from "./clock.js";
 import { CoreError } from "./errors.js";
 import type { IdempotencyStore } from "./idempotency-store.js";
@@ -11,39 +17,7 @@ import type { StructuredLogger } from "./structured-logger.js";
 
 type TerminalJobState = "succeeded" | "failed" | "cancelled" | "timed_out";
 
-const reservedEnvironmentNames = new Set([
-  "PATH",
-  "HOME",
-  "SHELL",
-  "TMPDIR",
-  "PWD",
-  "OLDPWD",
-  "IFS",
-  "ENV",
-  "BASH_ENV",
-  "BASHOPTS",
-  "SHELLOPTS",
-  "BASH_XTRACEFD",
-  "CDPATH",
-  "GLOBIGNORE",
-  "PROMPT_COMMAND",
-  "LD_PRELOAD",
-  "LD_LIBRARY_PATH",
-  "LD_AUDIT",
-  "LD_DEBUG",
-  "LD_BIND_NOW",
-  "LD_ORIGIN_PATH",
-  "GCONV_PATH",
-  "NODE_OPTIONS",
-  "NODE_PATH",
-  "PYTHONPATH",
-  "PYTHONHOME",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "LC_MESSAGES",
-  "TZ",
-]);
+const reservedEnvironmentNames = new Set<string>(RESERVED_ENV_NAMES);
 
 interface JobRecord {
   ownerId: string;
@@ -58,6 +32,8 @@ interface JobRecord {
   error: ErrorInfo | null;
   cancelRequested: boolean;
   timeoutRequested: boolean;
+  /** First terminal cause requested; later requests never rewrite it. */
+  cause?: "cancelled" | "timed_out" | "failed";
   failureRequested: boolean;
   failureError: ErrorInfo | null;
   cancelTimer?: () => void;
@@ -140,22 +116,19 @@ export class JobManager {
     let record: JobRecord;
     const lease = this.options.sandboxes.acquireJob(ownerId, sandboxId, jobId, (jobState) => {
       this.noteTimeoutIfExpired(record);
-      if (jobState === "failed" || (jobState === "cancelled" && record.failureRequested)) {
-        this.finish(
-          record,
-          "failed",
-          null,
-          record.failureError ?? {
-            code: "RUNTIME_LOST",
-            message: "The guest runtime stopped during execution.",
-            retryable: true,
-          },
-        );
-      } else if (jobState === "cancelled" && record.timeoutRequested) {
-        this.finish(record, "timed_out", null, null);
-      } else {
-        this.finish(record, jobState, null, null);
-      }
+      const state = this.terminalState(record, jobState === "failed" ? "failed" : jobState);
+      this.finish(
+        record,
+        state,
+        null,
+        state === "failed"
+          ? (record.failureError ?? {
+              code: "RUNTIME_LOST",
+              message: "The guest runtime stopped during execution.",
+              retryable: true,
+            })
+          : null,
+      );
     });
     const startedAt = this.options.clock.monotonicMs();
     record = {
@@ -234,16 +207,15 @@ export class JobManager {
     const record = this.requireOwned(ownerId, input.sandbox_id, input.job_id);
     if (this.isTerminal(record.state)) return this.cancelOutput(record);
     record.cancelRequested = true;
+    this.noteCause(record, "cancelled");
     const evidence = await this.stopJob(record);
-    const timedOut = this.noteTimeoutIfExpired(record);
+    this.noteTimeoutIfExpired(record);
+    const state = this.terminalState(record, "cancelled");
     if (evidence === "process_group_stopped") {
-      if (record.failureRequested) this.finish(record, "failed", null, record.failureError);
-      else if (timedOut) this.finish(record, "timed_out", null, null);
-      else this.finish(record, "cancelled", null, null);
+      this.finish(record, state, null, state === "failed" ? record.failureError : null);
     }
     if (evidence === "runtime_stopped") {
-      const state = record.failureRequested ? "failed" : timedOut ? "timed_out" : "cancelled";
-      record.lease.confirmRuntimeStopped(state);
+      record.lease.confirmRuntimeStopped(this.stopState(record, "cancelled"));
     }
     return this.cancelOutput(record);
   }
@@ -280,12 +252,10 @@ export class JobManager {
       }
       if (runtimeResult.termination === "timeout" || runtimeResult.termination === "cancelled") {
         const evidence = await this.stopJob(record);
-        const timedOut = this.noteTimeoutIfExpired(record);
-        const terminalState: TerminalJobState = record.failureRequested
-          ? "failed"
-          : timedOut || runtimeResult.termination === "timeout"
-            ? "timed_out"
-            : "cancelled";
+        this.noteTimeoutIfExpired(record);
+        const fallback: TerminalJobState =
+          runtimeResult.termination === "timeout" ? "timed_out" : "cancelled";
+        const terminalState = this.terminalState(record, fallback);
         if (evidence === "process_group_stopped") {
           this.finish(
             record,
@@ -294,17 +264,20 @@ export class JobManager {
             terminalState === "failed" ? record.failureError : null,
           );
         } else if (evidence === "runtime_stopped") {
-          record.lease.confirmRuntimeStopped(terminalState);
+          record.lease.confirmRuntimeStopped(this.stopState(record, fallback));
         }
         return;
       }
-      if (record.failureRequested) {
-        this.finish(record, "failed", null, record.failureError);
-        return;
-      }
-      const result = this.normalizeResult(record, runtimeResult);
-      if (this.noteTimeoutIfExpired(record)) this.finish(record, "timed_out", null, null);
-      else this.finish(record, "succeeded", result, null);
+      this.noteTimeoutIfExpired(record);
+      const terminalState = this.terminalState(record, "succeeded");
+      const result =
+        terminalState === "succeeded" ? this.normalizeResult(record, runtimeResult) : null;
+      this.finish(
+        record,
+        terminalState,
+        result,
+        terminalState === "failed" ? record.failureError : null,
+      );
     } catch (error) {
       if (!this.isTerminal(record.state) && !record.lease.signal.aborted) {
         await this.failRuntime(record, error);
@@ -316,18 +289,21 @@ export class JobManager {
     if (record.state !== "running") return;
     record.timeoutRequested = true;
     record.cancelRequested = true;
+    this.noteCause(record, "timed_out");
     const evidence = await this.stopJob(record);
+    const state = this.terminalState(record, "timed_out");
     if (evidence === "process_group_stopped") {
-      if (record.failureRequested) this.finish(record, "failed", null, record.failureError);
-      else this.finish(record, "timed_out", null, null);
+      this.finish(record, state, null, state === "failed" ? record.failureError : null);
     }
-    if (evidence === "runtime_stopped") record.lease.confirmRuntimeStopped("timed_out");
+    if (evidence === "runtime_stopped")
+      record.lease.confirmRuntimeStopped(this.stopState(record, "timed_out"));
   }
 
   private async failRuntime(record: JobRecord, cause?: unknown) {
     if (this.isTerminal(record.state)) return;
     record.failureRequested = true;
     record.failureError = this.errorInfo(cause);
+    this.noteCause(record, "failed");
     const evidence = await this.stopJob(record);
     if (evidence === "process_group_stopped") {
       this.finish(record, "failed", null, record.failureError);
@@ -351,9 +327,28 @@ export class JobManager {
     if (record.timeoutRequested || this.options.clock.monotonicMs() >= record.deadlineAt) {
       record.timeoutRequested = true;
       record.cancelRequested = true;
+      this.noteCause(record, "timed_out");
       return true;
     }
     return false;
+  }
+
+  /** Failure outranks everything; otherwise the first requested cause wins. */
+  private noteCause(record: JobRecord, cause: NonNullable<JobRecord["cause"]>) {
+    if (record.cause === undefined) record.cause = cause;
+  }
+
+  private terminalState(record: JobRecord, fallback: TerminalJobState): TerminalJobState {
+    if (record.failureRequested) return "failed";
+    return record.cause ?? fallback;
+  }
+
+  private stopState(
+    record: JobRecord,
+    fallback: "cancelled" | "timed_out" | "failed",
+  ): "cancelled" | "timed_out" | "failed" {
+    if (record.failureRequested) return "failed";
+    return record.cause ?? fallback;
   }
 
   private normalizeResult(record: JobRecord, runtimeResult: RuntimeExecResult): ExecResult {

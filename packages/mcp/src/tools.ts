@@ -2,6 +2,7 @@ import { CoreError } from "@bocal/core";
 import type { ErrorInfo, ToolInput, ToolName, ToolOutput } from "@bocal/protocol";
 import {
   ErrorInfoSchema,
+  PRODUCT_VERSION,
   ProtocolValidationError,
   ToolSchemas,
   validateInput,
@@ -191,7 +192,7 @@ const annotations: Record<
   },
   sandbox_snapshot_create: {
     title: "Create workspace snapshot",
-    readOnlyHint: true,
+    readOnlyHint: false,
     destructiveHint: false,
     idempotentHint: false,
     openWorldHint: false,
@@ -281,8 +282,10 @@ export function createServiceToolBackend(
       services.snapshots.create(services.ownerId, input.sandbox_id),
     sandbox_snapshot_restore: async (input) =>
       services.snapshots.restore(services.ownerId, input.snapshot_id, input.sandbox_id),
-    sandbox_network_request: async (input) =>
-      services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000),
+    sandbox_network_request: async (input) => {
+      services.sandboxes.assertReady(services.ownerId, input.sandbox_id);
+      return services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
+    },
   };
 
   return {
@@ -294,7 +297,7 @@ export function createServiceToolBackend(
 }
 
 export function createBocalMcpServer(backend: ToolCallBackend) {
-  const server = new McpServer({ name: "bocal", version: "0.1.0" });
+  const server = new McpServer({ name: "bocal", version: PRODUCT_VERSION });
   for (const name of Object.keys(ToolSchemas) as ToolName[]) {
     const schema = ToolSchemas[name];
     server.registerTool(

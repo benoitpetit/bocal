@@ -7,10 +7,20 @@ bocal [--json] <command> [options]
 ```
 
 With no command, with `-h` or `--help`, the CLI prints help. Every command
-writes its result as JSON on `stdout`: pretty-printed by default, compact on a
-single line with `--json`. Errors and logs go to `stderr`.
+writes a human-readable result on `stdout` by default (tables, statuses and
+decoded contents); `--json` emits a compact machine-readable payload. Errors
+and logs go to `stderr`.
 
 The CLI refuses to run as the `root` user.
+
+`bocal version` prints the product version, runtime pin, pinned image, contract
+version and release status (readable or `--json`). `bocal update` checks npm for
+a newer release: `--check` only reports, `--yes` applies the update (npm global
+package, pinned image fetch, then `doctor`). A Bocal installed from a local
+checkout refuses both check and update with a `pnpm setup:local` hint. Without
+`--yes`, a non-interactive update is refused with `PERMISSION_DENIED`. These two
+commands are present in source installs and in the next published release; the
+currently published `bocal@0.1.4` npm package does not contain them yet.
 
 ## Global options
 
@@ -20,7 +30,8 @@ The CLI refuses to run as the `root` user.
 | `--config <path>` | path | Operator configuration JSON file. |
 | `--data-dir <path>` | absolute path | Private data directory; overrides configuration. |
 | `--log-level <level>` | `silent`, `error`, `info`, `debug` | `info` by default. `debug` warns that logs may contain operational metadata. |
-| `--yes` | — | Confirms destructive actions, in particular `daemon stop`. |
+| `--yes` | — | Confirms destructive actions (`daemon stop`) and `bocal update`. |
+| `--check` | — | With `update`, reports available updates without installing. |
 | `--shell <name>` | `bash`, `sh`, `ash` | PTY shell for `sandbox shell`. `bash` by default. |
 | `--wait` | — | With `sandbox exec`, wait for the job result instead of returning only the `job_id`. |
 | `--timeout <ms>` | 1 to 60000 | Wait timeout for `--wait`. 10000 ms by default. |
@@ -39,9 +50,9 @@ Prints help and the command list.
 
 ### `bocal doctor`
 
-Checks the local installation and prints a JSON report
-`{ "ready": boolean, "checks": [...] }`. Exit code is `0` if `ready` is true,
-`1` otherwise.
+Checks the local installation and prints a readable report by default. With
+`--json` it emits the compact `{ "ready": boolean, "checks": [...] }` payload.
+Exit code is `0` if every check is `ok` or `warning`, `1` otherwise.
 
 ```sh
 bocal doctor
@@ -141,12 +152,16 @@ bocal sandbox exec <id> 'make test' --wait --timeout 60000
 ```
 
 With `--wait`, the CLI polls `sandbox_job_status` until the job finishes or the
-`--timeout` expires, then prints the result: `exit_code`, `signal`,
-`duration_ms`, `stdout_b64`, `stderr_b64`, byte counts and truncation flags.
+`--timeout` expires, then prints a readable summary (exit code, duration,
+termination and decoded stdout/stderr). With `--json`, the full payload includes
+`exit_code`, `signal`, `duration_ms`, `stdout_b64`, `stderr_b64`, byte counts and
+truncation flags.
 
 The working directory is `/workspace`. Shell state (`cd`, `export`) does not
-persist between jobs, but files persist in the sandbox. Only one active job per
-sandbox; a new request receives `BUSY` instead of being queued.
+persist between jobs, but files persist in the sandbox. `max_concurrent_jobs`
+defaults to 1 and may be raised to 2 by the operator; a request beyond that
+bound receives `BUSY` instead of being queued. An open terminal still blocks
+all jobs.
 
 ### `bocal sandbox shell <id> [--shell bash|sh|ash]`
 
@@ -210,8 +225,10 @@ bocal serve --stdio
 ### `bocal serve --http --port <port>`
 
 Runs the local HTTP transport on `127.0.0.1`. This mode requires
-`BOCAL_HTTP_TOKEN` (at least 16 characters), a loopback `Host` header, origins
-allowed by configuration and JSON POST bodies.
+`BOCAL_HTTP_TOKEN` (at least 16 characters), a loopback `Host` header, JSON POST
+bodies and an absent or loopback `Origin` header. The `allowed_origins` config
+key applies to image sources only; non-loopback browser origins are not
+accepted.
 
 ```sh
 BOCAL_HTTP_TOKEN='a-secret-of-at-least-16-characters' bocal serve --http --port 3000

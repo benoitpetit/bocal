@@ -1,5 +1,11 @@
 import { readFile as fsReadFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import {
+  KERNEL_DEPENDENCY_PIN,
+  RELEASE_STATUS,
+  SPEC_VERSION,
+  UNKERNEL_RUNTIME_VERSION,
+} from "../packages/protocol/dist/index.js";
 
 async function defaultReadFile(path) {
   try {
@@ -39,6 +45,15 @@ export async function checkReleaseReadiness(root, options = {}) {
 
   const security = (await read("SECURITY.md")) ?? "";
   checks.push({
+    id: "release-status",
+    ...status(
+      RELEASE_STATUS === "published" && !security.includes("not yet a public release"),
+      RELEASE_STATUS === "published"
+        ? "Published release status agrees with SECURITY.md."
+        : "Published release status contradicts SECURITY.md.",
+    ),
+  });
+  checks.push({
     id: "security-reporting",
     ...status(
       security.includes("Reporting a vulnerability"),
@@ -62,6 +77,28 @@ export async function checkReleaseReadiness(root, options = {}) {
       manifest?.id === "bocal-unkernel-aarch64-v1"
         ? "Pinned image manifest is present."
         : "Pinned image manifest is absent or invalid.",
+    ),
+  });
+
+  const runtimePackageSource = await read("packages/runtime-unkernel/package.json");
+  let runtimePackage;
+  try {
+    runtimePackage = runtimePackageSource ? JSON.parse(runtimePackageSource) : undefined;
+  } catch {
+    runtimePackage = undefined;
+  }
+  const pinsAligned =
+    Boolean(manifest) &&
+    manifest.runtime_version === UNKERNEL_RUNTIME_VERSION &&
+    runtimePackage?.dependencies?.unkernel === KERNEL_DEPENDENCY_PIN &&
+    SPEC_VERSION === "0.2.0";
+  checks.push({
+    id: "pin-alignment",
+    ...status(
+      pinsAligned,
+      pinsAligned
+        ? "Protocol constants, image manifest and runtime dependency pin agree."
+        : "Protocol constants, image manifest and runtime dependency pin diverge.",
     ),
   });
 

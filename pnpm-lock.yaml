@@ -25,6 +25,10 @@ importers:
         version: 2.9.1
 
   packages/browser-worker:
+    dependencies:
+      '@bocal/protocol':
+        specifier: workspace:*
+        version: link:../protocol
     devDependencies:
       vitest:
         specifier: 5.1.2

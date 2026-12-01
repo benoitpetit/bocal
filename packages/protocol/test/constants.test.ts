@@ -1,0 +1,128 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const protocol = await import("../src/index.js");
+
+const EXPECTED_RESERVED_ENV_NAMES = [
+  "PATH",
+  "HOME",
+  "SHELL",
+  "TMPDIR",
+  "PWD",
+  "OLDPWD",
+  "IFS",
+  "ENV",
+  "BASH_ENV",
+  "BASHOPTS",
+  "SHELLOPTS",
+  "BASH_XTRACEFD",
+  "CDPATH",
+  "GLOBIGNORE",
+  "PROMPT_COMMAND",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "LD_AUDIT",
+  "LD_DEBUG",
+  "LD_BIND_NOW",
+  "LD_ORIGIN_PATH",
+  "GCONV_PATH",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "PYTHONPATH",
+  "PYTHONHOME",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "LC_MESSAGES",
+  "TZ",
+];
+
+describe("protocol single source of truth", () => {
+  it("publishes the agreed versions and release status", () => {
+    expect(protocol.SPEC_VERSION).toBe("0.2.0");
+    expect(protocol.PRODUCT_VERSION).toBe("0.1.4");
+    expect(protocol.UNKERNEL_RUNTIME_VERSION).toBe("0.2.0-261128-df6d726");
+    expect(protocol.KERNEL_DEPENDENCY_PIN).toBe("0.2.0-261128-df6d726");
+    expect(protocol.BOCAL_IMAGE_ID).toBe("bocal-unkernel-aarch64-v1");
+    expect(protocol.IMAGE_MANIFEST_SHA256).toBe(
+      "b0eb960ce428dcebfef75f2c95a92bf8dff92b9d47f9f255267decff6dce526f",
+    );
+    expect(protocol.RELEASE_STATUS).toBe("published");
+  });
+
+  it("owns the complete reserved environment list", () => {
+    expect([...(protocol.RESERVED_ENV_NAMES as readonly string[])]).toEqual(
+      EXPECTED_RESERVED_ENV_NAMES,
+    );
+  });
+
+  it("stays in sync with the guest agent reserved environment list", () => {
+    const source = readFileSync(
+      new URL("../../../guest/agent/internal/gsp/messages.go", import.meta.url),
+      "utf8",
+    );
+    const block = source.match(/reservedEnv\s*=\s*map\[string\]struct\{\}\{([\s\S]*?)\n\t\}/)?.[1];
+    expect(block).toBeDefined();
+    const guestNames = [...block!.matchAll(/"([A-Z][A-Z0-9_]*)":/g)].map((match) => match[1]);
+    expect([...guestNames].sort()).toEqual([...protocol.RESERVED_ENV_NAMES].sort());
+  });
+
+  it("exposes the declared capability sets", () => {
+    expect([...protocol.BOCAL_CAPABILITIES]).toEqual([
+      "shell.exec",
+      "shell.cancel",
+      "fs.read",
+      "fs.write",
+      "fs.list",
+      "network.none",
+      "snapshot",
+      "terminal",
+      "network.allowlist",
+    ]);
+    expect([...protocol.UNKERNEL_CAPABILITIES]).toEqual([
+      "shell.exec",
+      "shell.cancel",
+      "fs.read",
+      "fs.write",
+      "fs.list",
+      "network.none",
+    ]);
+    expect([...protocol.BROWSER_WORKER_CAPABILITIES]).toEqual(["shell.exec", "shell.cancel"]);
+  });
+
+  it("resolves capabilities as adapter intersect operator intersect flags and network", () => {
+    expect(
+      protocol.resolveCapabilities({
+        adapterCapabilities: protocol.BOCAL_CAPABILITIES,
+        flags: { allowAgentTerminal: false, allowSnapshots: false },
+        network: "none",
+      }),
+    ).toEqual([...protocol.UNKERNEL_CAPABILITIES]);
+
+    expect(
+      protocol.resolveCapabilities({
+        adapterCapabilities: protocol.BOCAL_CAPABILITIES,
+        operatorAllowlist: ["shell.exec"],
+        flags: { allowAgentTerminal: true, allowSnapshots: true },
+        network: "allowlist",
+      }),
+    ).toEqual(["shell.exec"]);
+
+    expect(
+      protocol.resolveCapabilities({
+        adapterCapabilities: protocol.BOCAL_CAPABILITIES,
+        flags: { allowAgentTerminal: true, allowSnapshots: true },
+        network: "allowlist",
+      }),
+    ).toEqual([
+      "shell.exec",
+      "shell.cancel",
+      "fs.read",
+      "fs.write",
+      "fs.list",
+      "snapshot",
+      "terminal",
+      "network.allowlist",
+    ]);
+  });
+});

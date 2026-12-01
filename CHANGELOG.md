@@ -6,6 +6,25 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+### Added
+
+- `bocal version` reports product, runtime pin, image, contract version and release status.
+- `bocal update` checks npm for a newer release; `--check` reports only and `--yes` applies the npm, image and doctor steps. Local-checkout installs refuse self-update.
+- Atomic `fs.append` with guest-side staging and a final-file digest.
+
+### Changed
+
+- Capabilities, image identity, versions, reserved environment names and release status now come from single constants in `@bocal/protocol`.
+- `clone3` returns `ENOSYS` so glibc keeps using `clone` for threads while namespace creation stays blocked.
+- The guest image was rebuilt and re-pinned together with its trust roots, SBOM, locks and release artifacts.
+
+### Fixed
+
+- Jobs are all notified on runtime stop; cancellation wins over a normal result; retryable errors are no longer cached.
+- PTY output is split into bounded IPC chunks and stale reads no longer poison the worker.
+- Operator configuration now reaches the daemon; stdio/HTTP shutdown and terminal disconnection are reliable.
+- CI enforces package boundaries, schema drift and release-status coherence.
+
 ## [0.1.4] — 2026-12-01
 
 ### Fixed
@@ -47,7 +66,7 @@ Changelog conventions. **A public release is available**; see
 - Global npm installs now bundle every runtime dependency instead of leaving
   empty package directories, and the CLI entry point resolves the global bin
   symlink before deciding whether to run.
-- The npm tarball name in `CONTRIBUTING.md` (`bocal-0.1.0.tgz`).
+- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.4.tgz`).
 - False positives `noTemplateCurlyInString` on Alpine shell literals in the
   license scripts.
 

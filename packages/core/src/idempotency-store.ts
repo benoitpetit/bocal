@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { UuidSchema } from "@bocal/protocol";
 import type { Clock } from "./clock.js";
-import { CoreError } from "./errors.js";
+import { CoreError, isRetryableError } from "./errors.js";
 
 export interface IdempotencyKey {
   principal: string;
@@ -163,8 +163,11 @@ export class IdempotencyStore {
       () => {
         entry.settled = true;
       },
-      () => {
+      (error: unknown) => {
         entry.settled = true;
+        // A transient refusal left no side effect: never cache it under the
+        // request_id, otherwise the documented retry contract is broken.
+        if (isRetryableError(error)) this.deleteEntry(keyString, entry);
       },
     );
     return entry.promise.then(clone);

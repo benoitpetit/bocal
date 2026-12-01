@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IMAGE_MANIFEST_SHA256 } from "../packages/protocol/dist/index.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -84,7 +85,6 @@ export async function buildGuestSbom({ repoRoot = ROOT } = {}) {
     root,
     "packages/cli/resources/bocal-unkernel-aarch64-v1/manifest.json",
   );
-  const trustPath = resolve(root, "packages/cli/src/trusted-manifest.ts");
   const licensePath = resolve(root, "docs/licenses/unkernel/THIRD-PARTY.md");
   const alpineSourceLockPath = resolve(
     root,
@@ -108,7 +108,6 @@ export async function buildGuestSbom({ repoRoot = ROOT } = {}) {
   const [
     manifestBytes,
     cliManifestBytes,
-    trustSource,
     licenseText,
     alpineSourceLockBytes,
     alpineSourceInputsBytes,
@@ -119,7 +118,6 @@ export async function buildGuestSbom({ repoRoot = ROOT } = {}) {
   ] = await Promise.all([
     readFile(manifestPath),
     readFile(cliManifestPath),
-    readFile(trustPath, "utf8"),
     readFile(licensePath, "utf8"),
     readFile(alpineSourceLockPath),
     readFile(alpineSourceInputsPath),
@@ -131,7 +129,7 @@ export async function buildGuestSbom({ repoRoot = ROOT } = {}) {
   assert.ok(manifestBytes.equals(cliManifestBytes), "CLI and image manifests differ");
   const manifestSha = sha256(manifestBytes);
   assert.equal(
-    trustSource.match(/PINNED_IMAGE_MANIFEST_SHA256\s*=\s*"([a-f0-9]{64})"/)?.[1],
+    IMAGE_MANIFEST_SHA256,
     manifestSha,
     "CLI trust root does not match the image manifest",
   );
@@ -173,7 +171,7 @@ export async function buildGuestSbom({ repoRoot = ROOT } = {}) {
   );
 
   const imageRef = `urn:bocal:image:${manifest.image_digest}`;
-  const rootfsRef = packageUrl("generic", "alpine-minirootfs", "3.24.4-aarch64");
+  const rootfsRef = `urn:bocal:rootfs:${manifest.rootfs.sha256}`;
   const agentRef = packageUrl("generic", "bocal-guest-agent", "0.1.0");
   const runtimeRef = packageUrl("npm", "unkernel", manifest.runtime_version);
   const dependencies = manifest.dependencies.map((dependency) => {

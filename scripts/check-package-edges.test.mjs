@@ -18,6 +18,12 @@ test("package edge checker is exported for workspace validation", async () => {
   assert.equal(typeof checker.checkPackageEdges, "function");
 });
 
+test("the real workspace has no forbidden package edges", async () => {
+  assert.equal(typeof checker.checkWorkspaceEdges, "function");
+  if (typeof checker.checkWorkspaceEdges !== "function") return;
+  assert.deepEqual(await checker.checkWorkspaceEdges(root), []);
+});
+
 test("package edge checker rejects core depending on runtime-mock", () => {
   assert.equal(typeof checker.checkPackageEdges, "function");
   if (typeof checker.checkPackageEdges !== "function") return;

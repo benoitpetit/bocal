@@ -52,6 +52,50 @@ describe("Unkernel runtime adapter contract", () => {
     });
   });
 
+  it("refuses guest paths outside /workspace before contacting the worker", async () => {
+    const adapter = new UnkernelRuntimeAdapter({ hostResourceLimits: "disabled" });
+    const instance = await adapter.create(options(adapter), new AbortController().signal);
+    await expect(
+      instance.readFile("/etc/passwd", new AbortController().signal),
+    ).rejects.toMatchObject({ code: "PATH_DENIED" });
+  });
+
+  it("refuses reserved guest environment names before contacting the worker", async () => {
+    const adapter = new UnkernelRuntimeAdapter({ hostResourceLimits: "disabled" });
+    const instance = await adapter.create(options(adapter), new AbortController().signal);
+    await expect(
+      instance.exec(
+        {
+          job_id: randomUUID(),
+          command: "true",
+          cwd: "/workspace",
+          env: { LD_PRELOAD: "x" },
+          timeout_ms: 1_000,
+          max_output_bytes: 1_024,
+        },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  });
+
+  it("refuses a multibyte command above the GSP byte limit", async () => {
+    const adapter = new UnkernelRuntimeAdapter({ hostResourceLimits: "disabled" });
+    const instance = await adapter.create(options(adapter), new AbortController().signal);
+    await expect(
+      instance.exec(
+        {
+          job_id: randomUUID(),
+          command: "é".repeat(16_384),
+          cwd: "/workspace",
+          env: {},
+          timeout_ms: 1_000,
+          max_output_bytes: 1_024,
+        },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
+  });
+
   it("propagates the required host isolation mode to the worker supervisor", async () => {
     const adapter = new UnkernelRuntimeAdapter({
       hostResourceLimits: "disabled",

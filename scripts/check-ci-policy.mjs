@@ -39,6 +39,8 @@ const requiredCommands = [
   "pnpm sbom:record-guest",
   "pnpm test:ci-policy",
   "pnpm test:release-readiness",
+  "pnpm schemas:check",
+  "pnpm check:package-edges",
 ];
 
 function isRecord(value) {
@@ -192,7 +194,6 @@ export function checkCiWorkflow(source) {
               JSON.stringify(cachePaths) !==
                 JSON.stringify(
                   [
-                    ".build/unkernel-source",
                     ".build/unkernel-toolchains",
                     ".build/legal/alpine-aports",
                     ".build/legal/upstream",

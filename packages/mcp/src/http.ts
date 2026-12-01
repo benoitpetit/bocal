@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import type { ToolCallBackend } from "./local-control.js";
@@ -9,7 +10,10 @@ const MAX_BODY_BYTES = 2_097_152;
 export function validateHttpToken(header: string | undefined, token: string): boolean {
   if (!token || !header) return false;
   const [scheme, value, extra] = header.split(" ");
-  return scheme === "Bearer" && value === token && extra === undefined;
+  if (scheme !== "Bearer" || value === undefined || extra !== undefined) return false;
+  const expected = Buffer.from(token, "utf8");
+  const actual = Buffer.from(value, "utf8");
+  return expected.byteLength === actual.byteLength && timingSafeEqual(expected, actual);
 }
 
 function loopbackOrigins(port: number): Set<string> {
@@ -27,7 +31,7 @@ export function validateHttpOrigin(
   return allowedOrigins.some((allowed) => loopback.has(allowed) && allowed === origin);
 }
 
-function validateHost(header: string | undefined, port: number): boolean {
+export function validateHost(header: string | undefined, port: number): boolean {
   if (!header) return false;
   const host = header.toLowerCase();
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
@@ -83,6 +87,10 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
   const server = createServer(async (request, response) => {
     try {
       if (request.method === "GET" && request.url === "/healthz") {
+        if (!validateHost(request.headers.host, port)) {
+          writeJson(response, 403, { error: "host_denied" });
+          return;
+        }
         writeJson(response, 200, { status: "ok" });
         return;
       }
@@ -135,19 +143,33 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
   });
 
   let stopPromise: Promise<void> | undefined;
+  let finish: (() => void) | undefined;
+  const stopped = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const onSignal = () => void stop();
   const stop = () => {
     if (stopPromise) return stopPromise;
     stopPromise = (async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      await handler.close();
-      if (options.shutdown) await options.shutdown();
-      else if (options.services) await options.services.shutdown();
+      try {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await handler.close();
+        if (options.shutdown) await options.shutdown();
+        else if (options.services) await options.services.shutdown();
+      } finally {
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
+        process.off("BOCAL_HTTP_STOP", onStop);
+        finish?.();
+      }
     })();
     return stopPromise;
   };
-  process.once("SIGINT", () => void stop());
-  process.once("SIGTERM", () => void stop());
-  await new Promise<void>((resolve) =>
-    process.once("BOCAL_HTTP_STOP", () => void stop().then(resolve)),
-  );
+  function onStop() {
+    void stop();
+  }
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  process.once("BOCAL_HTTP_STOP", onStop);
+  await stopped;
 }

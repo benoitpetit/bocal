@@ -1,14 +1,14 @@
 {
   "id": "bocal-unkernel-aarch64-v1",
-  "image_digest": "827ae29975aff40de534845c2ffa654af488953c7c7fd3b7ec26b1381e3d988c",
+  "image_digest": "e094582a100da90f1961fc7267ee66a88a4f050ca024f025c430128e1fe792f8",
   "arch": "aarch64",
   "runtime": "unkernel",
   "runtime_version": "0.2.0-261128-df6d726",
   "guest_protocol": "GSP/0.2",
   "rootfs": {
     "file": "bocal.erofs",
-    "size_bytes": 7696384,
-    "sha256": "ddefa2ef30d18927e2a8bede43e7386d4e9f1967cad51081c2607dcad4b17c37",
+    "size_bytes": 7700480,
+    "sha256": "48954175a814d28cad558636aee90bfd11311ec0972f362c68e1029f680d5173",
     "source": "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.4-aarch64.tar.gz",
     "version": "Alpine minirootfs 3.24.4 aarch64",
     "license": "Mixed Alpine Linux rootfs; see docs/licenses/unkernel/THIRD-PARTY.md"

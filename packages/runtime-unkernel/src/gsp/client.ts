@@ -4,10 +4,10 @@ import {
   type ErrorInfo,
   type GspV02Event,
   type GspV02Message,
-  GspV02MessageSchema,
   type GspV02Request,
   GspV02RequestSchema,
   type GspV02Response,
+  parseGspV02MessageBytes,
   Sha256Schema,
   TerminationSchema,
   UuidSchema,
@@ -170,7 +170,7 @@ export class GspClient {
     if (this.failure) throw this.closedError();
     let message: GspV02Message;
     try {
-      message = GspV02MessageSchema.parse(value);
+      message = parseGspV02MessageBytes(new TextEncoder().encode(JSON.stringify(value)));
     } catch (error) {
       this.fail("Guest sent a GSP/0.2 message outside the shared protocol schema.", error);
     }

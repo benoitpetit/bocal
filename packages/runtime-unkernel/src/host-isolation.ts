@@ -109,6 +109,14 @@ function mountReadOnly(source: string, destination: string): string[] {
   ];
 }
 
+function mountReadOnlyIfPresent(source: string, destination: string): string[] {
+  return [
+    `if [ -e ${shellQuote(source)} ]; then`,
+    ...mountReadOnly(source, destination).map((line) => `  ${line}`),
+    "fi",
+  ];
+}
+
 function workerEntryInSandbox(input: WorkerSandboxInvocationInput): string | undefined {
   if (!input.workerEntryPath) return undefined;
   const entryRelativeToRepository = relative(input.repositoryRoot, input.workerEntryPath);
@@ -153,9 +161,9 @@ export function buildWorkerSandboxInvocation(
     "ulimit -n 64",
     "ulimit -u 128",
     "ulimit -c 0",
-    ...mountReadOnly("/usr", "/usr"),
-    ...mountReadOnly("/lib", "/lib"),
-    ...mountReadOnly("/lib64", "/lib64"),
+    ...mountReadOnlyIfPresent("/usr", "/usr"),
+    ...mountReadOnlyIfPresent("/lib", "/lib"),
+    ...mountReadOnlyIfPresent("/lib64", "/lib64"),
     ...mountReadOnly("/etc", "/etc"),
     "mkdir -p /tmp/bocal-repo /tmp/bocal-image /tmp/bocal-node /tmp/bocal-trusted",
     ...mountReadOnly(input.repositoryRoot, repositoryMountPath),

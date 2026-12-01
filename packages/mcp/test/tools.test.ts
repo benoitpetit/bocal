@@ -24,6 +24,7 @@ async function connectTools(
     logLines?: string[];
     allowAgentTerminal?: boolean;
     allowSnapshots?: boolean;
+    allowBrowserWorkers?: boolean;
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -55,7 +56,15 @@ async function connectTools(
             defaultImage: "bocal-unkernel-aarch64-v1",
             allowedRuntimes: ["mock"],
             allowedImages: ["bocal-unkernel-aarch64-v1"],
-            allowedCapabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list"],
+            allowedCapabilities: [
+              "shell.exec",
+              "shell.cancel",
+              "fs.read",
+              "fs.write",
+              "fs.list",
+              ...(options.allowAgentTerminal ? (["terminal"] as const) : []),
+              ...(options.allowSnapshots ? (["snapshot"] as const) : []),
+            ],
             maxSandboxes: 2,
             maxMemoryMiB: 256,
             maxTtlMs: 3_600_000,
@@ -66,6 +75,7 @@ async function connectTools(
     ...(options.logLines ? { logSink: (line: string) => options.logLines?.push(line) } : {}),
     ...(options.allowAgentTerminal ? { allowAgentTerminal: true } : {}),
     ...(options.allowSnapshots ? { allowSnapshots: true } : {}),
+    ...(options.allowBrowserWorkers ? { allowBrowserWorkers: true } : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -126,6 +136,54 @@ async function waitForJob(
   }
   throw new Error("Mock job did not reach a terminal state.");
 }
+
+describe("effective capability contract", () => {
+  it("announces only the intersection of runtime, operator and flags", () => {
+    const services = createBocalServices({
+      adapter: new MockRuntimeAdapter(),
+      ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      allowAgentTerminal: true,
+      networkAllowlist: ["https://example.com"],
+      policy: {
+        defaultRuntime: "mock",
+        defaultImage: "bocal-unkernel-aarch64-v1",
+        allowedRuntimes: ["mock"],
+        allowedImages: ["bocal-unkernel-aarch64-v1"],
+        allowedCapabilities: ["shell.exec", "fs.read"],
+        maxSandboxes: 1,
+        maxMemoryMiB: 256,
+        maxTtlMs: 3_600_000,
+      },
+    });
+    servicesForCleanup.push(services);
+    const capabilities = services.capabilities();
+    expect(capabilities.runtimes[0]?.capabilities).toEqual(["shell.exec", "fs.read"]);
+  });
+
+  it("advertises the browser runtime only when the operator flag is set", async () => {
+    const { client } = await connectTools({ allowBrowserWorkers: true });
+    const capabilities = structured<{
+      runtimes: Array<{ id: string; capabilities: string[] }>;
+    }>(await client.callTool({ name: "sandbox_capabilities", arguments: {} }));
+    const browser = capabilities.runtimes.find((runtime) => runtime.id === "browser-worker");
+    expect(browser).toBeDefined();
+    expect(browser?.capabilities).toEqual(["shell.exec", "shell.cancel"]);
+    expect(browser?.capabilities).not.toContain("fs.read");
+  });
+
+  it("rejects a network request for a sandbox the principal does not own", async () => {
+    const { client } = await connectTools();
+    const result = await client.callTool({
+      name: "sandbox_network_request",
+      arguments: {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        url: "https://example.com",
+        method: "GET",
+      },
+    });
+    expect(result).toMatchObject({ isError: true });
+  });
+});
 
 describe("Bocal MCP tools", () => {
   it("advertises operator configured execution and file limits", async () => {
@@ -305,13 +363,35 @@ describe("Bocal MCP tools", () => {
     );
     expect(mkdir.exit_code).toBe(0);
     await client.callTool({
-      name: "sandbox_file_append",
+      name: "sandbox_file_write",
       arguments: {
         sandbox_id: sandbox.sandbox_id,
         path: "/workspace/newdir/file.txt",
-        data_b64: Buffer.from("hello").toString("base64"),
+        data_b64: Buffer.from("").toString("base64"),
       },
     });
+    const appended = structured<{ exit_code: number | null }>(
+      await client.callTool({
+        name: "sandbox_file_append",
+        arguments: {
+          sandbox_id: sandbox.sandbox_id,
+          path: "/workspace/newdir/file.txt",
+          data_b64: Buffer.from("hello").toString("base64"),
+        },
+      }),
+    );
+    expect(appended.exit_code).toBe(0);
+    const largeAppend = structured<{ exit_code: number | null }>(
+      await client.callTool({
+        name: "sandbox_file_append",
+        arguments: {
+          sandbox_id: sandbox.sandbox_id,
+          path: "/workspace/newdir/file.txt",
+          data_b64: Buffer.alloc(20_000, 0x61).toString("base64"),
+        },
+      }),
+    );
+    expect(largeAppend.exit_code).toBe(0);
     await client.callTool({
       name: "sandbox_file_rename",
       arguments: {
@@ -326,7 +406,7 @@ describe("Bocal MCP tools", () => {
     });
 
     expect(executedCommands.some((command) => command.includes("mkdir -p"))).toBe(true);
-    expect(executedCommands.some((command) => command.includes("base64 -d >>"))).toBe(true);
+    expect(executedCommands.some((command) => command.includes("base64 -d >>"))).toBe(false);
     expect(executedCommands.some((command) => command.includes("mv --"))).toBe(true);
     expect(executedCommands.some((command) => command.includes("rm -rf --"))).toBe(true);
   });

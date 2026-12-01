@@ -40,11 +40,10 @@ jobs:
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306
         with:
           path: |
-            .build/unkernel-source
             .build/unkernel-toolchains
             .build/legal/alpine-aports
             .build/legal/upstream
-          key: unkernel-${{ hashFiles('images/unkernel-aarch64-v1/manifest.json', 'images/unkernel-aarch64-v1/distro/pins.sh', 'images/unkernel-aarch64-v1/distro/build.sh', 'images/unkernel-aarch64-v1/distro/rootfs/sbin/init', 'images/unkernel-aarch64-v1/alpine-packages.lock.json', 'images/unkernel-aarch64-v1/alpine-source-inputs.lock.json', 'scripts/build-unkernel-image.sh', 'scripts/build-unkernel-image.mjs', 'scripts/build-guest-arm64.mjs', 'guest/agent/go.mod', 'guest/agent/go.sum', 'packages/runtime-unkernel/package.json') }}
+          key: unkernel-${{ hashFiles('images/unkernel-aarch64-v1/manifest.json', 'images/unkernel-aarch64-v1/distro/pins.sh', 'images/unkernel-aarch64-v1/distro/build.sh', 'images/unkernel-aarch64-v1/distro/rootfs/sbin/init', 'images/unkernel-aarch64-v1/alpine-packages.lock.json', 'images/unkernel-aarch64-v1/alpine-source-inputs.lock.json', 'scripts/build-unkernel-image.sh', 'scripts/build-unkernel-image.mjs', 'scripts/build-guest-arm64.mjs', 'guest/agent/go.mod', 'guest/agent/go.sum', 'guest/agent/**/*.go', 'packages/runtime-unkernel/package.json') }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -123,6 +122,12 @@ jobs:
 
       - name: Check release readiness
         run: pnpm test:release-readiness
+
+      - name: Check generated schemas
+        run: pnpm schemas:check
+
+      - name: Check package boundaries
+        run: pnpm check:package-edges
 
       - name: Check CI policy
         run: pnpm test:ci-policy

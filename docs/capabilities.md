@@ -10,7 +10,7 @@ operator authorizes. For CLI syntax, see [cli.md](cli.md).
 | **Core Shell 0.1** | current implementation target | Identifiable Linux environment, lifecycle, non-interactive commands, bounded cancellation, files, state, limits and verified absence of guest network. Formal conformance to the profile is not claimed. |
 | **Snapshots 0.1** | implemented, workspace only | Consistent save and restore of `/workspace` only, without VM state or kernel memory. |
 | **Interactive 0.1** | local extension implemented | Operator PTY on the pinned runtime, on a channel separate from RPC. An agent-controlled PTY depends on `allow_agent_terminal`, disabled by default. |
-| **Browser Worker 0.1** | experimental | Package `@bocal/browser-worker`: Unkernel WebAssembly kernel in a Web Worker with GSP framing on the browser side. |
+| **Browser Worker 0.1** | experimental | Private package `@bocal/browser-worker`: browser-side GSP framing and kernel bootstrap when the embedding application supplies a kernel factory. It is not executable through the local daemon. |
 | **Network 0.1** | implemented, host proxy | Optional egress HTTPS through a host proxy with an allowlist, DNS/IP protections against SSRF, forbidden redirects and bounded responses. The guest remains networkless. |
 | **WASI execution** | future | Separate profile, without pretending to provide a full Linux kernel. |
 
@@ -36,10 +36,12 @@ with their `inputSchema` and `outputSchema`. A success returns an object in
 authorization.
 
 All identifiers are server-generated UUIDs. Parameters are required unless
-marked optional. `request_id` is an optional idempotence UUID for mutating
-operations: the same key with the same input gives the same logical result; the
-same key with a different input returns `CONFLICT`. Keys are kept for at most
-60 minutes.
+marked optional. `request_id` is an optional idempotence UUID on five mutating
+tools: `sandbox_create`, `sandbox_destroy`, `sandbox_exec`, `sandbox_job_cancel`
+and `sandbox_file_write`. The same key with the same input gives the same logical
+result; the same key with a different input returns `CONFLICT`. Retryable
+refusals (`BUSY`, `NOT_READY`, `QUOTA_EXCEEDED`) are never cached, so a retry with
+the same key can succeed. Keys are kept for at most 60 minutes.
 
 ### Lifecycle and information
 
@@ -77,8 +79,9 @@ bytes are kept, the rest are counted. Encoding is canonical base64 RFC 4648
 with padding.
 
 Job states are `queued`, `running`, `succeeded`, `failed`, `cancelled` and
-`timed_out`. One active job per sandbox: a new request receives `BUSY` instead
-of an unlimited queue. File writes and mutating file operations are refused
+`timed_out`. At most `max_concurrent_jobs` jobs per sandbox (1 by default, 2 at
+most): a new request beyond the bound receives `BUSY` instead of an unlimited
+queue. File writes and mutating file operations are refused
 while a job is active.
 
 ### Files
@@ -153,8 +156,11 @@ request exceeding policy is refused with `QUOTA_EXCEEDED`.
 | Retained jobs | 64 per sandbox | 128 per sandbox |
 | Local MCP request | 2 MiB | 8 MiB |
 
-These are configuration targets, not benchmarks. A capability whose limit cannot
-be guaranteed is refused or explicitly marked non-conforming to its profile.
+The right-hand column is the protocol/schema ceiling, not a configurable value
+in this release. The effective values are the left-hand column: workspace
+32 MiB, guest processes 32, local MCP body 2 MiB and guest boot 90 s are fixed.
+These are targets, not benchmarks. A capability whose limit cannot be
+guaranteed is refused or explicitly marked non-conforming to its profile.
 
 ## Security and isolation
 
@@ -180,9 +186,9 @@ See [SECURITY.md](../SECURITY.md) for the full policy.
 
 ## Errors
 
-A tool error uses `isError: true` with an object
-`{code, message, retryable, details?}`. Details are bounded and contain no
-stack trace or host path.
+A tool error uses `isError: true` with an envelope
+`{error: {code, message, retryable, details?}}`. Details are bounded and contain
+no stack trace or host path.
 
 Stable codes: `INVALID_ARGUMENT`, `NOT_FOUND` (including a resource owned by
 another principal), `PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`,
@@ -190,8 +196,11 @@ another principal), `PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`,
 `FILE_EXISTS`, `PATH_DENIED`, `OUTPUT_TOO_LARGE`, `TIMEOUT`,
 `RUNTIME_UNAVAILABLE`, `RUNTIME_LOST`, `INTERNAL`.
 
-`NOT_READY` and `BUSY` may be retryable; policy refusals are not. A
-non-idempotent mutation with an uncertain outcome must not be retried
-automatically. For asynchronous boot or execution errors, consult the
+`NOT_READY` and `BUSY` may be retryable. `QUOTA_EXCEEDED` is retryable when a
+slot or memory reservation is temporarily exhausted, and terminal otherwise;
+`PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`, `FILE_*`, `PATH_DENIED` and
+`CONFLICT` are not retryable. Retryable refusals leave no cached idempotence
+result, so a retry with the same `request_id` can succeed. A non-idempotent
+mutation with an uncertain outcome must not be retried automatically. For asynchronous boot or execution errors, consult the
 sandbox's `last_error` or the job's `error`. IDs are not access secrets:
 authorization is checked on every call.

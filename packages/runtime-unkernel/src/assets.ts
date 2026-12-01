@@ -5,13 +5,17 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
-import { UnkernelImageManifestSchema } from "@bocal/protocol";
+import {
+  BOCAL_IMAGE_ID,
+  IMAGE_MANIFEST_SHA256,
+  UNKERNEL_RUNTIME_VERSION as PINNED_RUNTIME_VERSION,
+  UnkernelImageManifestSchema,
+} from "@bocal/protocol";
 
-export const UNKERNEL_IMAGE_ID = "bocal-unkernel-aarch64-v1";
-export const UNKERNEL_RUNTIME_VERSION = "0.2.0-261128-df6d726";
+export const UNKERNEL_IMAGE_ID = BOCAL_IMAGE_ID;
+export const UNKERNEL_RUNTIME_VERSION = PINNED_RUNTIME_VERSION;
 export const UNKERNEL_SOURCE_COMMIT = "df6d726178d9f37b141a8f3af5f355cc36590f67";
-export const TRUSTED_IMAGE_MANIFEST_SHA256 =
-  "15f1970c0e0034945d9b121bd11afed5fa0649de8dedf59570b3aec6a2e2ac3a";
+export const TRUSTED_IMAGE_MANIFEST_SHA256 = IMAGE_MANIFEST_SHA256;
 const MAX_MANIFEST_BYTES = 128 * 1024;
 const MAX_ROOTFS_BYTES = 64 * 1024 * 1024;
 const require = createRequire(import.meta.url);
@@ -70,7 +74,18 @@ function safeFileName(name: string) {
   );
 }
 
+/** Production entry point: the trust root is always the compiled-in digest. */
 export async function loadVerifiedImage(
+  imageDirectory = DEFAULT_IMAGE_DIRECTORY,
+  expectedManifestSha256: string = IMAGE_MANIFEST_SHA256,
+  trustedManifestPath = TRUSTED_IMAGE_MANIFEST_PATH,
+): Promise<VerifiedImage> {
+  if (expectedManifestSha256 !== IMAGE_MANIFEST_SHA256) throw unavailable();
+  return loadImageForTestsOnly(imageDirectory, expectedManifestSha256, trustedManifestPath);
+}
+
+/** Test-only escape hatch with an explicitly supplied self-consistent trust root. */
+export async function loadImageForTestsOnly(
   imageDirectory = DEFAULT_IMAGE_DIRECTORY,
   expectedManifestSha256 = TRUSTED_IMAGE_MANIFEST_SHA256,
   trustedManifestPath = TRUSTED_IMAGE_MANIFEST_PATH,

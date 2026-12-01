@@ -23,8 +23,11 @@ import {
   type ErrorCode,
   GSP_V02_VERSION,
   type GspV02Message,
+  parseGuestPath,
+  RESERVED_ENV_NAMES,
   Sha256Schema,
   TerminationSchema,
+  UNKERNEL_CAPABILITIES,
   UuidSchema,
 } from "@bocal/protocol";
 import { z } from "zod";
@@ -216,7 +219,7 @@ class UnkernelTerminal implements RuntimeTerminal {
     if (signal?.aborted) throw abortError();
     this.reading = true;
     try {
-      const result = await this.supervisor.readTerminal(this.id);
+      const result = await this.supervisor.readTerminal(this.id, signal);
       const ended = result.ended === false ? null : result.ended;
       if (ended) this.resolveEnded(ended);
       return { data: result.data, ended };
@@ -328,6 +331,20 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
   }
 
   async exec(input: ValidatedExec, signal: AbortSignal): Promise<RuntimeExecResult> {
+    // Admission runs before the readiness check: malformed input is refused
+    // with the protocol code even when the guest is not booted yet.
+    const reserved = RESERVED_ENV_NAMES as readonly string[];
+    for (const name of Object.keys(input.env ?? {})) {
+      if (reserved.includes(name)) {
+        throw new CoreError(
+          "INVALID_ARGUMENT",
+          "Environment variable is reserved by the operator.",
+        );
+      }
+    }
+    if (Buffer.byteLength(input.command, "utf8") > 16_384) {
+      throw new CoreError("QUOTA_EXCEEDED", "Guest command exceeds the GSP command limit.");
+    }
     this.assertReady();
     if (!UuidSchema.safeParse(input.job_id).success) {
       throw new CoreError("INVALID_ARGUMENT", "Guest job ID must be a UUID.");
@@ -342,9 +359,6 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
         "QUOTA_EXCEEDED",
         "Guest execution exceeds the effective sandbox limits.",
       );
-    }
-    if (Buffer.byteLength(input.command, "utf8") > 16_384) {
-      throw new CoreError("QUOTA_EXCEEDED", "Guest command exceeds the GSP command limit.");
     }
 
     const stdout: CapturedOutput = {
@@ -384,7 +398,8 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
       if (!response.ok) {
         const error = guestError(response.error);
         if (error.code === "RUNTIME_LOST") await this.failAndStop(error.message);
-        else this.rememberStoppedJob(input.job_id);
+        // An admission error (INVALID_ARGUMENT, BUSY, ...) never starts a
+        // process group, so it must not be remembered as confirmed stop.
         throw error;
       }
       const result = ExecResultPayloadSchema.parse(response.payload);
@@ -456,6 +471,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
   }
 
   async readFile(path: string, signal: AbortSignal): Promise<Uint8Array> {
+    parseGuestPath(path, "file");
     this.assertReady();
     const chunks: Buffer[] = [];
     let receivedBytes = 0;
@@ -498,11 +514,37 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     overwrite: boolean,
     signal: AbortSignal,
   ): Promise<void> {
+    return this.writeTransfer(path, Buffer.from(data), data, overwrite, false, signal);
+  }
+
+  /** Appends bytes with a final-file digest and an atomic guest-side commit. */
+  async appendFile(path: string, data: Uint8Array, signal: AbortSignal): Promise<void> {
+    parseGuestPath(path, "file");
     this.assertReady();
-    if (data.byteLength > this.limits.max_file_bytes || data.byteLength > MAX_GSP_FILE_BYTES) {
+    const existing = await this.readFile(path, signal);
+    const fullBytes = Buffer.concat([Buffer.from(existing), Buffer.from(data)]);
+    if (fullBytes.byteLength > this.limits.max_file_bytes) {
+      throw new CoreError(
+        "QUOTA_EXCEEDED",
+        "Guest file after append exceeds the effective transfer limit.",
+      );
+    }
+    return this.writeTransfer(path, fullBytes, data, true, true, signal);
+  }
+
+  private async writeTransfer(
+    path: string,
+    bytes: Buffer,
+    chunkBytes: Uint8Array,
+    overwrite: boolean,
+    append: boolean,
+    signal: AbortSignal,
+  ): Promise<void> {
+    parseGuestPath(path, "file");
+    this.assertReady();
+    if (bytes.byteLength > this.limits.max_file_bytes || bytes.byteLength > MAX_GSP_FILE_BYTES) {
       throw new CoreError("QUOTA_EXCEEDED", "Guest file exceeds the effective transfer limit.");
     }
-    const bytes = Buffer.from(data);
     const digest = sha256Bytes(bytes);
     const transferId = randomUUID();
     let transferStarted = false;
@@ -515,6 +557,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
           transfer_id: transferId,
           path,
           overwrite,
+          ...(append ? { append: true } : {}),
           size_bytes: bytes.byteLength,
           sha256: digest,
         },
@@ -530,17 +573,17 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
       transferStarted = true;
 
       let sequence = 0;
-      for (let offset = 0; offset < bytes.byteLength; offset += MAX_GSP_CHUNK_BYTES) {
-        const chunk = bytes.subarray(
+      for (let offset = 0; offset < chunkBytes.byteLength; offset += MAX_GSP_CHUNK_BYTES) {
+        const chunk = chunkBytes.subarray(
           offset,
-          Math.min(bytes.byteLength, offset + MAX_GSP_CHUNK_BYTES),
+          Math.min(chunkBytes.byteLength, offset + MAX_GSP_CHUNK_BYTES),
         );
         const response = await this.requestGsp(
           "fs.write.chunk",
           {
             transfer_id: transferId,
             seq: sequence,
-            data_b64: chunk.toString("base64"),
+            data_b64: Buffer.from(chunk).toString("base64"),
           },
           {},
           signal,
@@ -586,6 +629,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     limit: number,
     signal: AbortSignal,
   ): Promise<BoundedDirectoryListing> {
+    parseGuestPath(path, "directory");
     this.assertReady();
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
       throw new CoreError("INVALID_ARGUMENT", "Directory page limit must be between 1 and 100.");
@@ -742,7 +786,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
   }
 
   private supportedCapabilities(): Capability[] {
-    return ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list", "network.none"];
+    return [...UNKERNEL_CAPABILITIES];
   }
 
   private assertReady(): void {

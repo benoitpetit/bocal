@@ -8,6 +8,9 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { UnkernelImageManifestSchema } from "../packages/protocol/dist/index.js";
+import { endpointBindFailure } from "./guest-network-check.mjs";
+
+const requireRealEgressTest = process.env.BOCAL_REQUIRE_REAL_EGRESS_TEST === "1";
 
 const runtimeRequire = createRequire(
   new URL("../packages/runtime-unkernel/package.json", import.meta.url),
@@ -142,7 +145,11 @@ test("boots the pinned Bocal image, handshakes over vsock, transfers binary data
     response.end("unexpected host network access");
   });
   canary.listen(0, "127.0.0.1");
-  await once(canary, "listening");
+  try {
+    await once(canary, "listening");
+  } catch (error) {
+    endpointBindFailure(error, requireRealEgressTest);
+  }
   const address = canary.address();
   assert.ok(address && typeof address === "object");
 

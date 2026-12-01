@@ -1,3 +1,5 @@
+import { BROWSER_WORKER_CAPABILITIES } from "@bocal/protocol";
+
 export * from "./frames.js";
 export * from "./runtime.js";
 
@@ -6,5 +8,5 @@ export const BROWSER_WORKER_PROFILE = {
   kind: "linux-wasm-browser",
   arch: "aarch64",
   isolation: "wasm",
-  capabilities: ["shell.exec", "fs.read", "fs.write", "fs.list", "network.none"],
+  capabilities: [...BROWSER_WORKER_CAPABILITIES],
 } as const;

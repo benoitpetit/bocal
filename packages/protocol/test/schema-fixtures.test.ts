@@ -32,10 +32,11 @@ const expectedTools = [
   "sandbox_network_request",
 ];
 
-describe("Bocal 0.1 contract schemas", () => {
-  it("exports the fixed contract version and all twenty tool names", () => {
+describe("Bocal 0.2 contract schemas", () => {
+  it("exports the fixed contract version and every tool name", () => {
     expect(protocol.SPEC_VERSION).toBe("0.2.0");
     expect(protocol.TOOL_NAMES).toEqual(expectedTools);
+    expect(expectedTools).toEqual(Object.keys(protocol.ToolSchemas));
   });
 
   it("checks in strict Draft 2020-12 schemas for every tool input and output", async () => {
@@ -53,6 +54,13 @@ describe("Bocal 0.1 contract schemas", () => {
         expect(schema).toEqual(protocol.SCHEMA_DOCUMENTS[documentKey]);
         expect(source).toBe(`${JSON.stringify(protocol.SCHEMA_DOCUMENTS[documentKey], null, 2)}\n`);
       }
+    }
+  });
+
+  it("checks in every generated schema document, including common schemas", async () => {
+    for (const [relativePath, schema] of Object.entries(protocol.SCHEMA_DOCUMENTS)) {
+      const source = await readFile(`${schemasDirectory}/${relativePath}`, "utf8");
+      expect(source).toBe(`${JSON.stringify(schema, null, 2)}\n`);
     }
   });
 

@@ -15,11 +15,16 @@ IP checks reject loopback, link-local, private, metadata and IPv6-equivalent
 targets, redirects are denied and responses are bounded. On Linux,
 the worker can additionally be launched inside a hardened scope: a dedicated
 `unshare` bootstrap creates user, mount, PID, network, UTS and IPC namespaces,
-hides the operator's home directory, exposes only the read-only checkout and
-pinned image, mounts a private tmpfs for worker temporaries, and applies file
-descriptor, process and core-dump rlimits. It then applies `no_new_privs` and a
-raw seccomp denylist that kills dangerous syscalls such as `ptrace`, `bpf`,
-`keyctl`, mount operations and namespace creation after setup. When the host
+hides the operator's home directory, exposes the read-only checkout, the pinned
+image and the host system paths (`/usr`, `/lib`, `/lib64`, `/etc` and the Node
+installation) as read-only binds, mounts a private tmpfs for worker temporaries,
+and applies file descriptor, process and core-dump rlimits. It then applies
+`no_new_privs` and a raw seccomp denylist that kills dangerous syscalls such as
+`ptrace`, `bpf`, `keyctl`, mount operations, `unshare`/`setns`, and `clone` with
+`CLONE_NEW*` flags. `clone3` is a deliberate exception: it returns `ENOSYS`
+(errno 38) so glibc falls back to `clone` for thread creation; that fallback is
+killed if it carries namespace flags. Namespace creation is therefore blocked,
+but not every clone-family call is killed. When the host
 provides subordinate UID/GID ranges, the worker runs as the operator's first
 subordinate identity instead of the operator's own host account. Otherwise the
 hardened scope is unavailable. Use a low-privilege host account for untrusted
@@ -63,18 +68,19 @@ the hardened scope.
 
 ## Supported versions
 
-There is not yet a public Bocal release. The first image release must match
-the pinned manifest and include its corresponding-source materials. The
-current runtime version is pinned in
-[`packages/runtime-unkernel/package.json`](packages/runtime-unkernel/package.json)
-and the image manifest. Other host architectures and operating systems are not
+Bocal is publicly released and installable with `npm install --global bocal`.
+Every image release matches the pinned manifest and includes its
+corresponding-source materials. The product version (`PRODUCT_VERSION`), the
+pinned Unkernel runtime version (`UNKERNEL_RUNTIME_VERSION`) and the kernel
+dependency pin (`KERNEL_DEPENDENCY_PIN`) are published as single constants in
+`@bocal/protocol`; the internal `@bocal/runtime-unkernel` package carries its
+own package version. Other host architectures and operating systems are not
 verified.
 
 ## Reporting a vulnerability
 
-GitHub private vulnerability reporting is the intended channel. It must be
-enabled on the public GitHub repository before a public release. No alternate
-security email has been designated. Please do not put sensitive vulnerability
+GitHub private vulnerability reporting is the intended channel on the public
+repository. No alternate security email has been designated. Please do not put sensitive vulnerability
 details in a public issue.
 
 ## Current limits
@@ -87,7 +93,7 @@ details in a public issue.
   best-effort and still not a certified boundary.
 - Guest egress denial, bounded workspace behavior, cancellation and cleanup
   have real-guest tests, but tests cannot rule out runtime escapes.
-- The first image release must include its corresponding-source archive,
+- Every published image release includes its corresponding-source archive,
   notices, SBOM, and checksums. Their integrity checks are engineering
   evidence, not a legal opinion. The separate Unkernel npm runtime scope is
   not covered by this image package; see

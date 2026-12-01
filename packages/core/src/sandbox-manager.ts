@@ -45,7 +45,7 @@ interface ManagedSandbox {
   activeJobIds: Set<string>;
   activeFileOperations: number;
   activeTerminal?: RuntimeTerminal | undefined;
-  onRuntimeStopped?: (jobState: "cancelled" | "timed_out" | "failed") => void;
+  runtimeStopCallbacks: Map<string, (jobState: "cancelled" | "timed_out" | "failed") => void>;
   lastError: ErrorInfo | null;
   stopPromise?: Promise<StopEvidence>;
 }
@@ -63,6 +63,8 @@ export interface SandboxManagerOptions {
   idFactory?: () => string;
   idempotencyStore?: IdempotencyStore;
   logger?: StructuredLogger;
+  /** MCP-layer capabilities (terminal, snapshot, egress) included in the sandbox contract. */
+  additionalCapabilities?: readonly Capability[];
 }
 
 export interface SandboxStatus {
@@ -113,7 +115,10 @@ export class SandboxManager {
       limits: { ...validDescriptor.limits },
     };
     this.idFactory = options.idFactory ?? randomUUID;
+    this.additionalCapabilities = [...(options.additionalCapabilities ?? [])];
   }
+
+  private readonly additionalCapabilities: Capability[];
 
   get policy() {
     return this.options.policy;
@@ -144,6 +149,7 @@ export class SandboxManager {
       abortController: new AbortController(),
       activeJobIds: new Set<string>(),
       activeFileOperations: 0,
+      runtimeStopCallbacks: new Map(),
       lastError: this.copyErrorInfo(error),
     });
     this.options.logger?.log("sandbox.restored", { sandbox_id: restored.sandbox_id });
@@ -178,6 +184,7 @@ export class SandboxManager {
       abortController: new AbortController(),
       activeJobIds: new Set<string>(),
       activeFileOperations: 0,
+      runtimeStopCallbacks: new Map(),
       lastError: null,
       sandbox: {
         sandbox_id: sandboxId,
@@ -196,7 +203,12 @@ export class SandboxManager {
     this.records.set(sandboxId, record);
     this.persist(record);
     const generation = record.generation;
-    void this.boot(record, generation);
+    void this.boot(record, generation).catch(() => {
+      this.options.logger?.log("worker.resource_limit", {
+        reason: "boot-failed",
+        scope: "sandbox",
+      });
+    });
     this.options.logger?.log("sandbox.created", {
       sandbox_id: sandboxId,
       runtime: effective.runtime,
@@ -225,6 +237,11 @@ export class SandboxManager {
     this.requireOwned(ownerId, sandboxId);
   }
 
+  /** Public guard for non-file host operations scoped to a sandbox. */
+  assertReady(ownerId: string, sandboxId: string) {
+    this.requireReady(ownerId, sandboxId);
+  }
+
   acquireJob(
     ownerId: string,
     sandboxId: string,
@@ -244,7 +261,7 @@ export class SandboxManager {
     const runtime = record.instance;
     if (!runtime) throw new CoreError("NOT_READY", "Sandbox runtime is not ready.");
     record.activeJobIds.add(jobId);
-    record.onRuntimeStopped = onRuntimeStopped;
+    record.runtimeStopCallbacks.set(jobId, onRuntimeStopped);
     const generation = record.generation;
     let released = false;
     return {
@@ -256,9 +273,8 @@ export class SandboxManager {
       release: () => {
         if (released) return;
         released = true;
-        if (record.activeJobIds.delete(jobId) && record.activeJobIds.size === 0) {
-          delete record.onRuntimeStopped;
-        }
+        record.activeJobIds.delete(jobId);
+        record.runtimeStopCallbacks.delete(jobId);
       },
       confirmRuntimeStopped: (jobState) =>
         this.confirmRuntimeStopped(record, generation, runtime, jobState),
@@ -400,13 +416,26 @@ export class SandboxManager {
     const expired = [...this.records.values()].filter(
       (record) => record.sandbox.state !== "destroyed" && record.expiresAtMonotonic <= now,
     );
-    await Promise.all(
+    const outcomes = await Promise.allSettled(
       expired.map((record) => this.destroy(record.ownerId, record.sandbox.sandbox_id)),
     );
+    for (const outcome of outcomes) {
+      if (outcome.status === "rejected") {
+        this.options.logger?.log("worker.resource_limit", {
+          reason: "sweep-failed",
+          scope: "sandbox",
+        });
+      }
+    }
     for (const [sandboxId, record] of this.records) {
       if (record.sandbox.state === "destroyed" && record.expiresAtMonotonic <= now) {
         this.records.delete(sandboxId);
-        void this.options.stateSink?.delete(sandboxId);
+        void Promise.resolve(this.options.stateSink?.delete(sandboxId)).catch(() => {
+          this.options.logger?.log("worker.resource_limit", {
+            reason: "state-sink-delete-failed",
+            scope: "sandbox",
+          });
+        });
       }
     }
   }
@@ -470,8 +499,8 @@ export class SandboxManager {
   }
 
   private intersectCapabilities(runtimeAndPolicy: Capability[], guest: Capability[]) {
-    const guestSet = new Set(guest);
-    return runtimeAndPolicy.filter((capability) => guestSet.has(capability));
+    const available = new Set<Capability>([...guest, ...this.additionalCapabilities]);
+    return runtimeAndPolicy.filter((capability) => available.has(capability));
   }
 
   private async closeActiveTerminal(record: ManagedSandbox): Promise<void> {
@@ -491,9 +520,7 @@ export class SandboxManager {
     if (evidence === "runtime_stopped") {
       this.options.policy.release(record.sandbox.sandbox_id, evidence);
       if (record.sandbox.state !== "destroyed") this.transition(record, "destroyed");
-      const onRuntimeStopped = record.onRuntimeStopped;
-      delete record.onRuntimeStopped;
-      onRuntimeStopped?.("cancelled");
+      this.notifyRuntimeStopped(record, "cancelled");
     } else {
       if (record.sandbox.state === "destroyed") return evidence;
       if (record.sandbox.state === "stopping") this.transition(record, "failed");
@@ -504,6 +531,16 @@ export class SandboxManager {
       };
     }
     return evidence;
+  }
+
+  /** Every active job must observe the stop; one callback per job, never just the last. */
+  private notifyRuntimeStopped(
+    record: ManagedSandbox,
+    jobState: "cancelled" | "timed_out" | "failed",
+  ) {
+    const callbacks = [...record.runtimeStopCallbacks.values()];
+    record.runtimeStopCallbacks.clear();
+    for (const callback of callbacks) callback(jobState);
   }
 
   private transition(record: ManagedSandbox, next: SandboxState) {
@@ -556,9 +593,7 @@ export class SandboxManager {
     record.abortController.abort();
     this.options.policy.release(record.sandbox.sandbox_id, "runtime_stopped");
     this.transition(record, "destroyed");
-    const onRuntimeStopped = record.onRuntimeStopped;
-    delete record.onRuntimeStopped;
-    onRuntimeStopped?.(jobState);
+    this.notifyRuntimeStopped(record, jobState);
     this.options.logger?.log("sandbox.destroyed", {
       sandbox_id: record.sandbox.sandbox_id,
       state: "destroyed",
@@ -578,7 +613,14 @@ export class SandboxManager {
   }
 
   private persist(record: ManagedSandbox): void {
-    void this.options.stateSink?.save(this.copySandbox(record.sandbox), record.ownerId);
+    void Promise.resolve(
+      this.options.stateSink?.save(this.copySandbox(record.sandbox), record.ownerId),
+    ).catch(() => {
+      this.options.logger?.log("worker.resource_limit", {
+        reason: "state-sink-save-failed",
+        scope: "sandbox",
+      });
+    });
   }
 
   private copySandbox(sandbox: Sandbox): Sandbox {

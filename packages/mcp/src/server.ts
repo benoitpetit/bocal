@@ -37,34 +37,35 @@ export async function serveBocalStdio({
   const stop = (signal?: NodeJS.Signals) => {
     if (shutdownPromise) return shutdownPromise;
     signalExitCode = signal ? SIGNAL_EXIT_CODES.get(signal) : undefined;
-    process.stdin.off("end", onInputEnd);
-    process.stdin.off("close", onInputEnd);
-    process.off("SIGINT", onSigint);
-    process.off("SIGTERM", onSigterm);
     if (signal) process.stdin.pause();
 
     shutdownPromise = (async () => {
       try {
-        await handle.close();
-      } catch {
-        report("transport_error");
-        process.exitCode = 1;
-      }
+        try {
+          await handle.close();
+        } catch {
+          report("transport_error");
+          process.exitCode = 1;
+        }
 
-      try {
-        if (shutdown) await shutdown();
-        else if (services) await services.shutdown();
-      } catch {
-        report("shutdown_failed");
-        process.exitCode = 1;
-        return;
+        try {
+          if (shutdown) await shutdown();
+          else if (services) await services.shutdown();
+        } catch {
+          report("shutdown_failed");
+          process.exitCode = 1;
+        }
+      } finally {
+        process.stdin.off("end", onInputEnd);
+        process.stdin.off("close", onInputEnd);
+        process.off("SIGINT", onSigint);
+        process.off("SIGTERM", onSigterm);
+        clearInterval(keepAlive);
+        if (signalExitCode !== undefined && process.exitCode !== 1) {
+          process.exitCode = signalExitCode;
+        }
+        finish?.();
       }
-
-      clearInterval(keepAlive);
-      if (signalExitCode !== undefined && process.exitCode !== 1) {
-        process.exitCode = signalExitCode;
-      }
-      finish?.();
     })();
     return shutdownPromise;
   };

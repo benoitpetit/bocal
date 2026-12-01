@@ -4,6 +4,7 @@ import {
   LimitsSchema,
   type RuntimeDescriptor,
   RuntimeDescriptorSchema,
+  UNKERNEL_CAPABILITIES,
   UuidSchema,
 } from "@bocal/protocol";
 import {
@@ -25,7 +26,7 @@ const descriptor = RuntimeDescriptorSchema.parse({
   version: UNKERNEL_RUNTIME_VERSION,
   architectures: ["aarch64"],
   images: [UNKERNEL_IMAGE_ID],
-  capabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list", "network.none"],
+  capabilities: [...UNKERNEL_CAPABILITIES],
   limits: {
     memory_mib: 256,
     ttl_ms: 3_600_000,

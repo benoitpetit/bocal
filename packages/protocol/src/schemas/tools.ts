@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SPEC_VERSION } from "../constants.js";
 import {
   canonicalBase64Schema,
   DirectoryEntrySchema,
@@ -10,7 +11,6 @@ import {
   RuntimeDescriptorSchema,
   SandboxSchema,
   Sha256Schema,
-  SPEC_VERSION,
   UuidSchema,
   utf8String,
 } from "./common.js";
@@ -257,28 +257,5 @@ export type ToolName = keyof typeof ToolSchemas;
 export type ToolInput<T extends ToolName> = z.infer<(typeof ToolSchemas)[T]["input"]>;
 export type ToolOutput<T extends ToolName> = z.infer<(typeof ToolSchemas)[T]["output"]>;
 
-export const TOOL_NAMES = [
-  "sandbox_capabilities",
-  "sandbox_create",
-  "sandbox_list",
-  "sandbox_status",
-  "sandbox_destroy",
-  "sandbox_exec",
-  "sandbox_job_status",
-  "sandbox_job_cancel",
-  "sandbox_file_read",
-  "sandbox_file_write",
-  "sandbox_file_list",
-  "sandbox_terminal_open",
-  "sandbox_terminal_write",
-  "sandbox_terminal_read",
-  "sandbox_terminal_resize",
-  "sandbox_terminal_close",
-  "sandbox_file_mkdir",
-  "sandbox_file_delete",
-  "sandbox_file_rename",
-  "sandbox_file_append",
-  "sandbox_snapshot_create",
-  "sandbox_snapshot_restore",
-  "sandbox_network_request",
-] as const satisfies readonly ToolName[];
+/** Derived from the registry so a new tool can never be left out of validation. */
+export const TOOL_NAMES: readonly ToolName[] = Object.keys(ToolSchemas) as ToolName[];

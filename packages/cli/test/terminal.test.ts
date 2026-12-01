@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import type { RuntimeTerminal } from "@bocal/core";
+import { CoreError, type RuntimeTerminal } from "@bocal/core";
 import { describe, expect, it, vi } from "vitest";
 import { type ResizeSignal, relayTerminal, type TerminalStreams } from "../src/terminal.js";
 
@@ -48,6 +48,30 @@ function fakeTerminal(
 const resizeSignal: ResizeSignal = { on: () => undefined, off: () => undefined };
 
 describe("operator terminal relay", () => {
+  it("surfaces a keyboard write failure instead of silently dropping input", async () => {
+    const streams = fakeStreams();
+    let onData: ((chunk: Buffer) => void) | undefined;
+    Object.assign(streams, {
+      on: (_event: string, listener: (chunk: Buffer) => void) => {
+        onData = listener;
+      },
+    });
+    const { terminal } = fakeTerminal([]);
+    const write = vi.fn(async () => {
+      throw new CoreError("RUNTIME_LOST", "The terminal was lost.");
+    });
+    Object.assign(terminal, {
+      write,
+      read: vi.fn(() => new Promise(() => undefined)),
+    });
+
+    const relaying = relayTerminal(terminal, streams, resizeSignal);
+    while (!onData) await new Promise((resolve) => setTimeout(resolve, 0));
+    onData(Buffer.from("x"));
+    await expect(relaying).rejects.toMatchObject({ code: "RUNTIME_LOST" });
+    expect(streams.modes.at(-1)).toBe(false);
+  });
+
   it("requires a local TTY", async () => {
     const { terminal } = fakeTerminal([]);
     await expect(relayTerminal(terminal, fakeStreams(false), resizeSignal)).rejects.toMatchObject({

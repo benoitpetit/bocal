@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CoreError } from "../src/errors.js";
 import { FileService, IdempotencyStore, JobManager, SandboxManager } from "../src/index.js";
 import {
   deferred,
@@ -19,6 +20,40 @@ const key = {
 };
 
 describe("bounded idempotency reservations", () => {
+  it("allows a retry with the same request_id after a retryable error", async () => {
+    const store = new IdempotencyStore({ clock: new ManualClock(), maxEntries: 10 });
+    let attempts = 0;
+    await expect(
+      store.run(key, { x: 1 }, async () => {
+        attempts += 1;
+        throw new CoreError("BUSY", "A job is already active.", { retryable: true });
+      }),
+    ).rejects.toMatchObject({ code: "BUSY", retryable: true });
+    expect(
+      await store.run(key, { x: 1 }, async () => {
+        attempts += 1;
+        return "ok";
+      }),
+    ).toBe("ok");
+    expect(attempts).toBe(2);
+  });
+
+  it("keeps caching a terminal non-retryable error", async () => {
+    const store = new IdempotencyStore({ clock: new ManualClock(), maxEntries: 10 });
+    let attempts = 0;
+    const operation = async () => {
+      attempts += 1;
+      throw new CoreError("PATH_DENIED", "Path denied.");
+    };
+    await expect(store.run(key, { x: 1 }, operation)).rejects.toMatchObject({
+      code: "PATH_DENIED",
+    });
+    await expect(store.run(key, { x: 1 }, operation)).rejects.toMatchObject({
+      code: "PATH_DENIED",
+    });
+    expect(attempts).toBe(1);
+  });
+
   it("shares concurrent work for the same canonical input regardless of key order", async () => {
     const store = new IdempotencyStore({ clock: new ManualClock(), maxEntries: 10 });
     const gate = deferred<{ sandbox_id: string }>();

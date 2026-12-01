@@ -15,9 +15,12 @@ import {
   SystemClock,
 } from "@bocal/core";
 import {
+  BROWSER_WORKER_CAPABILITIES,
+  type CapabilitySet,
   type HostIsolation,
   type RuntimeDescriptor,
   RuntimeDescriptorSchema,
+  resolveCapabilities,
   SPEC_VERSION,
   type ToolOutput,
   UuidSchema,
@@ -43,6 +46,7 @@ export interface BocalServicesOptions {
   stateSink?: SandboxStateSink;
   allowAgentTerminal?: boolean;
   allowSnapshots?: boolean;
+  allowBrowserWorkers?: boolean;
   networkAllowlist?: readonly string[];
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
@@ -101,13 +105,26 @@ function makeLogger(clock: Clock, level: BocalLogLevel, sink: (line: string) => 
 function effectiveDescriptor(
   descriptor: RuntimeDescriptor,
   config: PolicyConfig,
+  flags: { allowAgentTerminal: boolean | undefined; allowSnapshots: boolean | undefined },
+  networkAllowlist: readonly string[],
 ): RuntimeDescriptor[] {
   if (!config.allowedRuntimes.includes(descriptor.id)) return [];
   const images = descriptor.images.filter((image) => config.allowedImages.includes(image));
   if (images.length === 0) return [];
-  const capabilities = descriptor.capabilities.filter((capability) =>
-    config.allowedCapabilities.includes(capability),
-  );
+  // Terminal, snapshot and egress are implemented at the MCP layer: they are
+  // added to the advertised descriptor before the single intersection gate.
+  const advertisedCapabilities: CapabilitySet = [
+    ...descriptor.capabilities,
+    ...(flags.allowAgentTerminal ? (["terminal"] as const) : []),
+    ...(flags.allowSnapshots ? (["snapshot"] as const) : []),
+    ...(networkAllowlist.length > 0 ? (["network.allowlist"] as const) : []),
+  ];
+  const capabilities = resolveCapabilities({
+    adapterCapabilities: advertisedCapabilities,
+    operatorAllowlist: config.allowedCapabilities as CapabilitySet,
+    flags,
+    network: networkAllowlist.length > 0 ? "allowlist" : "none",
+  });
   return [
     RuntimeDescriptorSchema.parse({
       ...descriptor,
@@ -163,13 +180,28 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     });
   }
   const idempotencyStore = new IdempotencyStore({ clock, maxEntries: 4096 });
-  const policy = new PolicyEngine(policyConfig);
+  const flags = {
+    allowAgentTerminal: options.allowAgentTerminal,
+    allowSnapshots: options.allowSnapshots,
+  };
+  const networkAllowlist = options.networkAllowlist ?? [];
+  const effectiveCapabilities = resolveCapabilities({
+    adapterCapabilities: descriptor.capabilities as CapabilitySet,
+    operatorAllowlist: policyConfig.allowedCapabilities as CapabilitySet,
+    flags,
+    network: networkAllowlist.length > 0 ? "allowlist" : "none",
+  });
+  const policy = new PolicyEngine({
+    ...policyConfig,
+    additionalCapabilities: effectiveCapabilities,
+  });
   const sandboxes = new SandboxManager({
     adapter: options.adapter,
     policy,
     clock,
     idempotencyStore,
     logger,
+    additionalCapabilities: effectiveCapabilities,
     ...(options.stateSink ? { stateSink: options.stateSink } : {}),
   });
   for (const recovered of options.recoveryRecords ?? []) {
@@ -189,25 +221,30 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   const files = new FileService({ sandboxes, clock, idempotencyStore, logger });
   const sandboxList = new SandboxListService(sandboxes, { clock });
 
-  const effectiveRuntimes = effectiveDescriptor(descriptor, policyConfig);
-  if (options.allowAgentTerminal && effectiveRuntimes[0]) {
-    const runtime = effectiveRuntimes[0];
-    effectiveRuntimes[0] = {
-      ...runtime,
-      capabilities: [...new Set([...runtime.capabilities, "terminal" as const])],
-    };
+  const effectiveRuntimes = effectiveDescriptor(descriptor, policyConfig, flags, networkAllowlist);
+  if (options.allowBrowserWorkers) {
+    effectiveRuntimes.push(
+      RuntimeDescriptorSchema.parse({
+        id: "browser-worker",
+        kind: "linux-wasm-browser",
+        version: descriptor.version,
+        architectures: descriptor.architectures,
+        images: descriptor.images,
+        capabilities: resolveCapabilities({
+          adapterCapabilities: BROWSER_WORKER_CAPABILITIES,
+          operatorAllowlist: policyConfig.allowedCapabilities as CapabilitySet,
+          flags: { allowAgentTerminal: false, allowSnapshots: false },
+          network: "none",
+        }),
+        limits: descriptor.limits,
+        isolation: "wasm",
+      }),
+    );
   }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
-  const mutations = createFileMutationService(jobs);
-  if (options.allowSnapshots && effectiveRuntimes[0]) {
-    const runtime = effectiveRuntimes[0];
-    effectiveRuntimes[0] = {
-      ...runtime,
-      capabilities: [...new Set([...runtime.capabilities, "snapshot" as const])],
-    };
-  }
+  const mutations = createFileMutationService(jobs, sandboxes);
   const snapshots = createSnapshotService(files, mutations, options.allowSnapshots === true);
-  const network = createNetworkService(options.networkAllowlist ?? []);
+  const network = createNetworkService(networkAllowlist);
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
       spec_version: SPEC_VERSION,
@@ -224,7 +261,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     throw new RangeError("Sandbox expiry sweep interval is outside the supported bounds.");
   }
   const sweepTimer = setInterval(() => {
-    void sandboxes.sweepExpired().catch(() => {
+    void Promise.all([sandboxes.sweepExpired(), jobs.sweepTimeouts()]).catch(() => {
       if (options.logLevel !== "silent") process.stderr.write('{"event":"sandbox.sweep_failed"}\n');
     });
   }, sweepIntervalMs);

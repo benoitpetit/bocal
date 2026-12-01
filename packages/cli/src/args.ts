@@ -6,6 +6,8 @@ const shellProfiles = new Set<ShellProfile>(["bash", "sh", "ash"]);
 
 export type CliCommand =
   | { command: "help" }
+  | { command: "version" }
+  | { command: "update"; check: boolean }
   | { command: "doctor" }
   | { command: "image-list" }
   | { command: "image-fetch" | "image-verify"; imageId: string }
@@ -21,6 +23,7 @@ export interface CliArguments {
   dataDirectory?: string;
   logLevel: LogLevel;
   json: boolean;
+  check: boolean;
   yes: boolean;
   shell: ShellProfile;
   wait: boolean;
@@ -44,6 +47,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let logLevel: LogLevel = "info";
   let json = false;
   let yes = false;
+  let check = false;
   let shell: ShellProfile = "bash";
   let wait = false;
   let timeoutMs = 10_000;
@@ -75,6 +79,8 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       json = true;
     } else if (argument === "--yes") {
       yes = true;
+    } else if (argument === "--check") {
+      check = true;
     } else if (argument === "--stdio") {
       positionals.push(argument);
     } else if (argument === "--http") {
@@ -112,6 +118,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     ...(dataDirectory ? { dataDirectory } : {}),
     logLevel,
     json,
+    check,
     yes,
     shell,
     wait,
@@ -121,6 +128,8 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   };
   const [first, second, third, ...extra] = positionals;
   if (first === undefined || first === "help") return { command: "help", ...base };
+  if (first === "version" && second === undefined) return { command: "version", ...base };
+  if (first === "update" && second === undefined) return { command: "update", ...base };
   if (first === "doctor" && second === undefined) return { command: "doctor", ...base };
   if (first === "image" && second === "list" && third === undefined)
     return { command: "image-list", ...base };
@@ -171,6 +180,6 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     throw new Error("Unexpected argument.");
   }
   throw new Error(
-    "Usage: bocal [--json] doctor | image list | image fetch <id> | image verify <id> | daemon start|status|stop | sandbox <action> ... | serve --stdio",
+    "Usage: bocal [--json] help | version | update [--check] [--yes] | doctor | image list | image fetch <id> | image verify <id> | daemon start|status|stop | sandbox <action> ... | serve --stdio | serve --http [--port <port>]",
   );
 }

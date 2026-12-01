@@ -43,6 +43,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test": "pnpm -r --if-present build && vitest run packages --exclude '**/*.real.test.mjs' && node --test scripts/check-package-edges.test.mjs scripts/benchmark-host-isolation.test.mjs scripts/check-release-readiness.test.mjs scripts/check-pinned-image-manifest.test.mjs scripts/check-ci-policy.test.mjs scripts/third-party-audit.test.mjs scripts/benchmark-unkernel.test.mjs scripts/record-guest-sbom.test.mjs scripts/record-image-source-lock.test.mjs scripts/parse-alpine-recipe-sources.test.mjs scripts/record-image-source-inputs.test.mjs scripts/prepare-image-source-bundle.test.mjs scripts/package-image-release.test.mjs scripts/package-npm-cli.test.mjs scripts/install-local.test.mjs scripts/bocal-bash-image.test.mjs packages/mcp/test/image-source.test.mjs",
+    "check:package-edges": "node scripts/check-package-edges.mjs",
     "test:ci-policy": "node --test scripts/check-ci-policy.test.mjs",
     "test:release-readiness": "node --test scripts/check-release-readiness.test.mjs",
     "test:cli": "pnpm --filter @bocal/cli... build && pnpm --filter @bocal/cli test",
@@ -52,7 +53,8 @@
     "test:mcp:stdio": "pnpm --filter @bocal/mcp... build && pnpm --filter @bocal/mcp test:stdio",
     "test:local-daemon:real": "pnpm --filter @bocal/cli... build && pnpm --filter @bocal/mcp build && node --test packages/mcp/test/local-daemon.real.mjs",
     "test:security": "pnpm -r --if-present build && vitest run packages/core/test/security.test.ts && node --test scripts/guest-network-check.test.mjs",
-    "schemas:generate": "pnpm --filter @bocal/protocol generate"
+    "schemas:generate": "pnpm --filter @bocal/protocol generate",
+    "schemas:check": "pnpm --filter @bocal/protocol generate:check"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

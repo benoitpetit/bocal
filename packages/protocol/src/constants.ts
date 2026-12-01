@@ -1,0 +1,105 @@
+import type { Capability } from "./schemas/common.js";
+
+/** Contract version published in every generated schema. */
+export const SPEC_VERSION = "0.2.0" as const;
+export const PRODUCT_VERSION = "0.1.4" as const;
+export const RELEASE_STATUS = "published" as const;
+
+export const BOCAL_IMAGE_ID = "bocal-unkernel-aarch64-v1" as const;
+export const IMAGE_MANIFEST_SHA256 =
+  "b0eb960ce428dcebfef75f2c95a92bf8dff92b9d47f9f255267decff6dce526f" as const;
+export const UNKERNEL_RUNTIME_VERSION = "0.2.0-261128-df6d726" as const;
+export const KERNEL_DEPENDENCY_PIN = "0.2.0-261128-df6d726" as const;
+
+export type CapabilitySet = readonly Capability[];
+
+export const BOCAL_CAPABILITIES: CapabilitySet = [
+  "shell.exec",
+  "shell.cancel",
+  "fs.read",
+  "fs.write",
+  "fs.list",
+  "network.none",
+  "snapshot",
+  "terminal",
+  "network.allowlist",
+];
+
+export const UNKERNEL_CAPABILITIES: CapabilitySet = [
+  "shell.exec",
+  "shell.cancel",
+  "fs.read",
+  "fs.write",
+  "fs.list",
+  "network.none",
+];
+
+export const BROWSER_WORKER_CAPABILITIES: CapabilitySet = ["shell.exec", "shell.cancel"];
+
+/** Environment names no guest command may override, shared by protocol and core. */
+export const RESERVED_ENV_NAMES: readonly string[] = [
+  "PATH",
+  "HOME",
+  "SHELL",
+  "TMPDIR",
+  "PWD",
+  "OLDPWD",
+  "IFS",
+  "ENV",
+  "BASH_ENV",
+  "BASHOPTS",
+  "SHELLOPTS",
+  "BASH_XTRACEFD",
+  "CDPATH",
+  "GLOBIGNORE",
+  "PROMPT_COMMAND",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "LD_AUDIT",
+  "LD_DEBUG",
+  "LD_BIND_NOW",
+  "LD_ORIGIN_PATH",
+  "GCONV_PATH",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "PYTHONPATH",
+  "PYTHONHOME",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "LC_MESSAGES",
+  "TZ",
+];
+
+export interface CapabilityResolutionOptions {
+  adapterCapabilities: CapabilitySet;
+  operatorAllowlist?: CapabilitySet;
+  flags?: {
+    allowAgentTerminal: boolean | undefined;
+    allowSnapshots: boolean | undefined;
+    allowBrowserWorkers?: boolean | undefined;
+  };
+  network?: "none" | "allowlist";
+}
+
+/**
+ * Single capability gate: runtime descriptor ∩ operator allowlist ∩
+ * operator flags ∩ effective network mode. Returned in canonical order.
+ */
+export function resolveCapabilities(options: CapabilityResolutionOptions): Capability[] {
+  const operatorAllowlist = new Set<Capability>(options.operatorAllowlist ?? BOCAL_CAPABILITIES);
+  const networkAllowlist = options.network === "allowlist";
+  const resolved: Capability[] = [];
+
+  for (const capability of BOCAL_CAPABILITIES) {
+    if (!options.adapterCapabilities.includes(capability)) continue;
+    if (!operatorAllowlist.has(capability)) continue;
+    if (capability === "terminal" && options.flags?.allowAgentTerminal !== true) continue;
+    if (capability === "snapshot" && options.flags?.allowSnapshots !== true) continue;
+    if (networkAllowlist && capability === "network.none") continue;
+    if (!networkAllowlist && capability === "network.allowlist") continue;
+    resolved.push(capability);
+  }
+
+  return resolved;
+}

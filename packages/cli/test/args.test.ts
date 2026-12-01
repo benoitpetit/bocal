@@ -22,6 +22,7 @@ describe("CLI arguments", () => {
       dataDirectory: "/tmp/bocal-data",
       logLevel: "debug",
       json: false,
+      check: false,
       yes: false,
       shell: "bash",
       wait: false,

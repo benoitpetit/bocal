@@ -1,4 +1,4 @@
-import { type GspV02Message, GspV02MessageSchema } from "@bocal/protocol";
+import { type GspV02Message, GspV02MessageSchema, parseGspV02MessageBytes } from "@bocal/protocol";
 
 export const MAX_GSP_FRAME_PAYLOAD_BYTES = 65_536;
 const MAX_INPUT_CHUNK_BYTES = 1_048_576;
@@ -72,8 +72,7 @@ export class GspFrameDecoder {
       this.payload = undefined;
       this.payloadOffset = 0;
       try {
-        const json = new TextDecoder("utf-8", { fatal: true }).decode(body);
-        messages.push(GspV02MessageSchema.parse(JSON.parse(json)));
+        messages.push(parseGspV02MessageBytes(body));
       } catch (error) {
         return this.fail("GSP frame contains invalid UTF-8, JSON, or schema data.", error);
       }

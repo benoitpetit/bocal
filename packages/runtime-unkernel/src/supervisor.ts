@@ -73,33 +73,52 @@ export function isRootWorkerUser(effectiveUid: number | undefined): boolean {
   return effectiveUid === 0;
 }
 
-let cachedSystemdResourceControls: Promise<boolean> | undefined;
-let cachedHostIsolation: Promise<boolean> | undefined;
+const cachedSystemdResourceControls = new Map<string, Promise<boolean>>();
+const cachedHostIsolation = new Map<string, Promise<boolean>>();
 let fallbackWarningWritten = false;
+
+export function isolationProbeCacheKey(
+  managerEnvironment: Record<string, string>,
+  trustedManifestPath?: string,
+  repositoryRoot?: string,
+): string {
+  return JSON.stringify([managerEnvironment, trustedManifestPath ?? null, repositoryRoot ?? null]);
+}
+
+function systemdProbeCacheKey(
+  systemdPath: string,
+  systemctl: string,
+  managerEnvironment: Record<string, string>,
+): string {
+  return JSON.stringify([systemdPath, systemctl, managerEnvironment]);
+}
 
 function getSystemdResourceControlAvailability(
   systemdPath: string,
   systemctl: string,
   managerEnvironment: Record<string, string>,
 ): Promise<boolean> {
-  if (!cachedSystemdResourceControls) {
-    cachedSystemdResourceControls = probeSystemdResourceControls(
-      systemdPath,
-      systemctl,
-      managerEnvironment,
-    );
+  const key = systemdProbeCacheKey(systemdPath, systemctl, managerEnvironment);
+  let cached = cachedSystemdResourceControls.get(key);
+  if (!cached) {
+    cached = probeSystemdResourceControls(systemdPath, systemctl, managerEnvironment);
+    cachedSystemdResourceControls.set(key, cached);
   }
-  return cachedSystemdResourceControls;
+  return cached;
 }
 
 function getHostIsolationAvailability(
   managerEnvironment: Record<string, string>,
-  trustedManifestPath?: string,
+  trustedManifestPath: string | undefined,
+  repositoryRoot: string,
 ): Promise<boolean> {
-  if (!cachedHostIsolation) {
-    cachedHostIsolation = probeWorkerSandbox(managerEnvironment, trustedManifestPath);
+  const key = isolationProbeCacheKey(managerEnvironment, trustedManifestPath, repositoryRoot);
+  let cached = cachedHostIsolation.get(key);
+  if (!cached) {
+    cached = probeWorkerSandbox(managerEnvironment, trustedManifestPath, repositoryRoot);
+    cachedHostIsolation.set(key, cached);
   }
-  return cachedHostIsolation;
+  return cached;
 }
 
 export type WorkerExit = { code: number | null; signal: NodeJS.Signals | null };
@@ -210,6 +229,8 @@ export class WorkerSupervisor {
   private firstFailure?: string;
   private stderrBytes = Buffer.alloc(0);
   private readonly pending = new Map<string, PendingRequest>();
+  /** Reads abandoned on timeout/abort; their late responses must be ignored. */
+  private readonly abandonedRequestIds = new Set<string>();
   private readonly gspByIpcRequest = new Map<string, string>();
   private readonly ipcByGspId = new Map<string, string>();
   private readonly gspListeners = new Set<(message: GspV02Message) => void>();
@@ -438,19 +459,50 @@ export class WorkerSupervisor {
   }
 
   async readTerminal(terminalId: string, signal?: AbortSignal): Promise<WorkerTerminalRead> {
-    const response = await this.requestInternal(
-      "terminal.read",
-      { terminal_id: terminalId },
-      { timeoutMs: TERMINAL_READ_TIMEOUT_MS, signal },
-    );
-    if (!response.ok || response.op !== "terminal.read") {
-      throw new WorkerSupervisorError("Worker rejected the terminal read.");
+    const readRequestId = randomUUID();
+    try {
+      const response = await this.requestInternal(
+        "terminal.read",
+        { terminal_id: terminalId },
+        { timeoutMs: TERMINAL_READ_TIMEOUT_MS, signal, requestId: readRequestId },
+      );
+      if (!response.ok || response.op !== "terminal.read") {
+        throw new WorkerSupervisorError("Worker rejected the terminal read.");
+      }
+      const ended = response.payload.ended;
+      if (ended !== false && !TERMINAL_END_SCHEMA.safeParse(ended).success) {
+        throw new WorkerSupervisorError("Worker terminal returned an invalid end result.");
+      }
+      return { data: decodeTerminalData(response.payload.data_b64), ended };
+    } catch (error) {
+      // The worker may still be awaiting data for this read. Release it so the
+      // session is not permanently BUSY after a supervisor timeout or abort.
+      this.cancelTerminalRead(terminalId, readRequestId);
+      throw error;
     }
-    const ended = response.payload.ended;
-    if (ended !== false && !TERMINAL_END_SCHEMA.safeParse(ended).success) {
-      throw new WorkerSupervisorError("Worker terminal returned an invalid end result.");
+  }
+
+  private abandonTerminalRead(readRequestId: string): void {
+    if (this.abandonedRequestIds.size >= 256) {
+      const oldest = this.abandonedRequestIds.values().next().value;
+      if (oldest) this.abandonedRequestIds.delete(oldest);
     }
-    return { data: decodeTerminalData(response.payload.data_b64), ended };
+    this.abandonedRequestIds.add(readRequestId);
+  }
+
+  private cancelTerminalRead(terminalId: string, readRequestId: string): void {
+    this.abandonTerminalRead(readRequestId);
+    const child = this.child;
+    if (!child || !child.connected || this.closed) return;
+    const request = parseIpcMessage({
+      v: 1,
+      type: "request",
+      request_id: randomUUID(),
+      generation: this.generation,
+      op: "terminal.read.cancel",
+      payload: { terminal_id: terminalId, read_request_id: readRequestId },
+    });
+    child.send(request, () => undefined);
   }
 
   async resizeTerminal(
@@ -586,7 +638,11 @@ export class WorkerSupervisor {
           systemctl !== undefined &&
           (await getSystemdResourceControlAvailability(systemdPath, systemctl, managerEnvironment));
         const isolationAvailable = resourceControlsAvailable
-          ? await getHostIsolationAvailability(managerEnvironment, this.trustedManifestPath)
+          ? await getHostIsolationAvailability(
+              managerEnvironment,
+              this.trustedManifestPath,
+              workerRepositoryRoot(packageRoot),
+            )
           : false;
         const resolution = resolveHostIsolation({
           platform: process.platform,
@@ -821,6 +877,7 @@ export class WorkerSupervisor {
   }
 
   private acceptResponse(response: Extract<IpcMessage, { type: "response" }>): void {
+    if (this.abandonedRequestIds.delete(response.request_id)) return;
     const pending = this.pending.get(response.request_id);
     if (!pending) {
       throw new WorkerSupervisorError("Worker sent an unknown or duplicate IPC response ID.");
