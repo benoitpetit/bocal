@@ -18,9 +18,8 @@ version and release status (readable or `--json`). `bocal update` checks npm for
 a newer release: `--check` only reports, `--yes` applies the update (npm global
 package, pinned image fetch, then `doctor`). A Bocal installed from a local
 checkout refuses both check and update with a `pnpm setup:local` hint. Without
-`--yes`, a non-interactive update is refused with `PERMISSION_DENIED`. These two
-commands are present in source installs and in the next published release; the
-currently published `bocal@0.1.4` npm package does not contain them yet.
+`--yes`, a non-interactive update is refused with `PERMISSION_DENIED`. Both
+commands are available from `bocal@0.1.5`.
 
 ## Global options
 
