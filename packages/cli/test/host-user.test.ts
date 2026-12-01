@@ -14,7 +14,18 @@ describe("host process privilege", () => {
     const stderrWrite = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
       await expect(runCli(["doctor"])).resolves.toBe(1);
-      expect(stderrWrite).toHaveBeenCalledWith("bocal: refusing to run as root.\n");
+      expect(stderrWrite).toHaveBeenCalledWith(
+        `${JSON.stringify(
+          {
+            event: "cli.error",
+            command: "unknown",
+            code: "PERMISSION_DENIED",
+            detail: "Refusing to run as root.",
+          },
+          null,
+          2,
+        )}\n`,
+      );
     } finally {
       effectiveUid.mockRestore();
       stderrWrite.mockRestore();
