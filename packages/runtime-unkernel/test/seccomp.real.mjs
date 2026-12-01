@@ -45,7 +45,25 @@ if (process.platform !== "linux" || process.arch !== "x64") {
         { encoding: "utf8", timeout: 10_000 },
       );
       assert.equal(blocked.signal, "SIGSYS", `blocked syscall was not killed: ${blocked.stderr}`);
-      process.stdout.write("SECCOMP_ACTIVE allowed=observed clone3=compatible unshare=SIGSYS\n");
+
+      const clone3Script = [
+        "import ctypes",
+        "libc = ctypes.CDLL(None, use_errno=True)",
+        "class CloneArgs(ctypes.Structure):",
+        "    _fields_ = [('flags', ctypes.c_uint64), ('pidfd', ctypes.c_uint64), ('child_tid', ctypes.c_uint64), ('parent_tid', ctypes.c_uint64), ('exit_signal', ctypes.c_uint64), ('stack', ctypes.c_uint64), ('stack_size', ctypes.c_uint64), ('tls', ctypes.c_uint64), ('set_tid', ctypes.c_uint64), ('set_tid_size', ctypes.c_uint64), ('cgroup', ctypes.c_uint64)]",
+        "a = CloneArgs()",
+        "a.flags = 0x10000000 | 0x20000000",
+        "libc.syscall.restype = ctypes.c_long",
+        "res = libc.syscall(435, ctypes.byref(a), ctypes.sizeof(a))",
+        "print('clone3', res, ctypes.get_errno())",
+      ].join("\n");
+      const clone3 = spawnSync(
+        setpriv,
+        ["--nnp", "--seccomp-filter", filter, "--", "python3", "-c", clone3Script],
+        { encoding: "utf8", timeout: 10_000 },
+      );
+      assert.match(clone3.stdout, /clone3 -1 38/, `clone3 was not refused with ENOSYS: ${clone3.stdout} ${clone3.stderr}`);
+      process.stdout.write("SECCOMP_ACTIVE allowed=observed clone3=ENOSYS unshare=SIGSYS\n");
     } finally {
       rmSync(filter, { force: true });
     }

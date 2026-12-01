@@ -5,6 +5,17 @@ const BPF_RET_K = 0x06;
 
 export const SECCOMP_RET_KILL_PROCESS = 0x80000000;
 export const SECCOMP_RET_ALLOW = 0x7fff0000;
+export const SECCOMP_RET_ERRNO = 0x00050000;
+export const ENOSYS = 38;
+
+/**
+ * Syscalls that must report ENOSYS rather than kill. glibc's clone3 wrapper
+ * falls back to clone on ENOSYS, which keeps Node's threads working while
+ * the clone filter still rejects namespace-creation flags.
+ */
+export const ERRNO_X64_SYSCALLS = [
+  435, // clone3
+] as const;
 
 /** x86_64 syscall numbers blocked inside the hardened Node worker. */
 export const BLOCKED_X64_SYSCALLS = [
@@ -89,8 +100,8 @@ function encodeSeccompInstructions(instructions: SeccompInstruction[]): Buffer {
  *
  * The filter is a denylist: everything not explicitly blocked is allowed,
  * which keeps compatibility with Node.js and the pinned Unkernel runtime.
- * `clone3` is deliberately allowed because Node 26 uses it for threads;
- * `clone` is allowed only without namespace-creation flags.
+ * `clone3` reports ENOSYS so glibc uses `clone` for threads; `clone` is
+ * allowed only without namespace-creation flags.
  */
 export function buildSeccompFilter(arch: string): Buffer {
   if (arch !== "x64") {
@@ -100,6 +111,10 @@ export function buildSeccompFilter(arch: string): Buffer {
   for (const nr of BLOCKED_X64_SYSCALLS) {
     instructions.push({ code: BPF_JMP_JEQ_K, jt: 0, jf: 1, k: nr });
     instructions.push({ code: BPF_RET_K, jt: 0, jf: 0, k: SECCOMP_RET_KILL_PROCESS });
+  }
+  for (const nr of ERRNO_X64_SYSCALLS) {
+    instructions.push({ code: BPF_JMP_JEQ_K, jt: 0, jf: 1, k: nr });
+    instructions.push({ code: BPF_RET_K, jt: 0, jf: 0, k: SECCOMP_RET_ERRNO | ENOSYS });
   }
   // clone(2): namespace flags are encoded in arg0, which lives at offset 16.
   instructions.push({ code: BPF_JMP_JEQ_K, jt: 0, jf: 1, k: 56 });
