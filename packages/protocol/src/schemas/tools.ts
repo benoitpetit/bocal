@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SPEC_VERSION } from "../constants.js";
 import {
   canonicalBase64Schema,
   DirectoryEntrySchema,
@@ -10,7 +11,6 @@ import {
   RuntimeDescriptorSchema,
   SandboxSchema,
   Sha256Schema,
-  SPEC_VERSION,
   UuidSchema,
   utf8String,
 } from "./common.js";

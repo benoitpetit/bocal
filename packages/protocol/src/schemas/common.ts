@@ -1,6 +1,10 @@
 import { z } from "zod";
+import {
+  BOCAL_IMAGE_ID,
+  SPEC_VERSION,
+  UNKERNEL_RUNTIME_VERSION,
+} from "../constants.js";
 
-export const SPEC_VERSION = "0.2.0" as const;
 export const GSP_V02_VERSION = "GSP/0.2" as const;
 export const SUPPORTED_GSP_VERSIONS = [GSP_V02_VERSION] as const;
 export type SupportedGspVersion = (typeof SUPPORTED_GSP_VERSIONS)[number];
@@ -172,11 +176,11 @@ export const ImageAssetSchema = z.strictObject({
 });
 
 export const UnkernelImageManifestSchema = z.strictObject({
-  id: z.literal("bocal-unkernel-aarch64-v1"),
+  id: z.literal(BOCAL_IMAGE_ID),
   image_digest: Sha256Schema,
   arch: z.literal("aarch64"),
   runtime: z.literal("unkernel"),
-  runtime_version: z.literal("0.2.0-261128-df6d726"),
+  runtime_version: z.literal(UNKERNEL_RUNTIME_VERSION),
   guest_protocol: z.literal(GSP_V02_VERSION),
   rootfs: ImageAssetSchema,
   source_commits: z

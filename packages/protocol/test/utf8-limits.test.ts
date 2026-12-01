@@ -36,7 +36,7 @@ describe("UTF-8 byte limits", () => {
     if (typeof protocol.validateInput !== "function") return;
 
     const env = {
-      LANG: "x".repeat(4092),
+      LAMX: "x".repeat(4092),
       TERM: "x".repeat(4092),
       COLR: "x".repeat(4092),
       TEST: "x".repeat(4092),

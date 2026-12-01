@@ -3,6 +3,10 @@ import { TextDecoder } from "node:util";
 import { Ajv2020, type AnySchema, type ValidateFunction } from "ajv/dist/2020.js";
 import { z } from "zod";
 import {
+  RESERVED_ENV_NAMES,
+  SPEC_VERSION,
+} from "./constants.js";
+import {
   CommonSchemas,
   type ErrorCode,
   ErrorCodeSchema,
@@ -18,15 +22,7 @@ import {
   ToolSchemas,
 } from "./schemas/tools.js";
 
-const reservedEnvironmentNames = new Set([
-  "PATH",
-  "LD_PRELOAD",
-  "LD_LIBRARY_PATH",
-  "HOME",
-  "IFS",
-  "ENV",
-  "BASH_ENV",
-]);
+const reservedEnvironmentNames = new Set<string>(RESERVED_ENV_NAMES);
 const environmentNamePattern = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -284,7 +280,7 @@ export function parseErrorInfo(value: unknown): ErrorInfo {
 }
 
 export const PROTOCOL_CONSTANTS = {
-  spec_version: "0.1.0",
+  spec_version: SPEC_VERSION,
   guest_protocol: GSP_V02_VERSION,
   gsp_max_payload_bytes: 65_536,
   gsp_max_chunk_bytes: 16_384,
