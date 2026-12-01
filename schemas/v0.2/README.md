@@ -22,6 +22,7 @@ reference validator exported by `@bocal/protocol` (`validateInput`,
 | `x-bocal-frame-max-payload-bytes` | GSP frame payload bound (documentation of the uint32 length prefix). |
 | `x-bocal-frame-length-prefix` | Wire framing format (`uint32-big-endian`). |
 
-Errors from the reference validator carry a stable `ErrorCode` (`PATH_DENIED`
-for path violations, `QUOTA_EXCEEDED` for byte or property limits,
-`INVALID_ARGUMENT` otherwise).
+Errors from `validateInput` carry a stable `ErrorCode` (`PATH_DENIED` for path
+violations, `QUOTA_EXCEEDED` for byte or property limits, `INVALID_ARGUMENT`
+otherwise). `validateOutput` reports `INTERNAL`, and `parseGspV02MessageBytes`
+reports `RUNTIME_LOST` for a message that fails these constraints.

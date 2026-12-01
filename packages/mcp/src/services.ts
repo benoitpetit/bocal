@@ -180,13 +180,28 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     });
   }
   const idempotencyStore = new IdempotencyStore({ clock, maxEntries: 4096 });
-  const policy = new PolicyEngine(policyConfig);
+  const flags = {
+    allowAgentTerminal: options.allowAgentTerminal,
+    allowSnapshots: options.allowSnapshots,
+  };
+  const networkAllowlist = options.networkAllowlist ?? [];
+  const effectiveCapabilities = resolveCapabilities({
+    adapterCapabilities: descriptor.capabilities as CapabilitySet,
+    operatorAllowlist: policyConfig.allowedCapabilities as CapabilitySet,
+    flags,
+    network: networkAllowlist.length > 0 ? "allowlist" : "none",
+  });
+  const policy = new PolicyEngine({
+    ...policyConfig,
+    additionalCapabilities: effectiveCapabilities,
+  });
   const sandboxes = new SandboxManager({
     adapter: options.adapter,
     policy,
     clock,
     idempotencyStore,
     logger,
+    additionalCapabilities: effectiveCapabilities,
     ...(options.stateSink ? { stateSink: options.stateSink } : {}),
   });
   for (const recovered of options.recoveryRecords ?? []) {
@@ -206,16 +221,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   const files = new FileService({ sandboxes, clock, idempotencyStore, logger });
   const sandboxList = new SandboxListService(sandboxes, { clock });
 
-  const networkAllowlist = options.networkAllowlist ?? [];
-  const effectiveRuntimes = effectiveDescriptor(
-    descriptor,
-    policyConfig,
-    {
-      allowAgentTerminal: options.allowAgentTerminal,
-      allowSnapshots: options.allowSnapshots,
-    },
-    networkAllowlist,
-  );
+  const effectiveRuntimes = effectiveDescriptor(descriptor, policyConfig, flags, networkAllowlist);
   if (options.allowBrowserWorkers) {
     effectiveRuntimes.push(
       RuntimeDescriptorSchema.parse({

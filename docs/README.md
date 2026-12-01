@@ -67,16 +67,21 @@ for development commands.
 The private data directory is created in mode `0700`. By default it is under
 `$XDG_DATA_HOME/bocal` (or `~/.local/share/bocal`) on Linux. You can move it
 with `--data-dir <absolute path>` or with the `data_directory` key of the
-configuration file.
+configuration file. With `pnpm setup:local`, the generated launcher pins the
+data directory to `<checkout>/.build/local/data`; the XDG default applies only
+to the npm-installed CLI and to direct invocations without `--data-dir`.
 
 ## Verify the installation
 
 ```sh
 bocal doctor
+bocal version
+bocal update --check
 ```
 
-`doctor` prints a JSON report and returns exit code `0` only if every check is
-`ok` or `warning`. It verifies Node.js, filesystem protections
+`doctor` prints a readable report by default; `--json` emits the compact
+`{ "ready": boolean, "checks": [...] }` payload. It returns exit code `0` only
+if every check is `ok` or `warning`. It verifies Node.js, filesystem protections
 (`O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`), network policy, host isolation,
 mandatory access control, the pinned image and the actual boot of a guest with
 the GSP/0.2 handshake. It never downloads or builds an image. A missing or
@@ -146,8 +151,11 @@ origins and JSON POST bodies. Do not expose it to the Internet.
 - [Capabilities and MCP tools](capabilities.md) — profiles, `sandbox_*` tools,
   configuration, limits and security.
 
-In short, top-level commands are `doctor`, `image`, `daemon`, `sandbox`,
-`serve` and `help`. The `--json` flag makes output compact for scripting.
+In short, top-level commands are `version`, `update`, `doctor`, `image`,
+`daemon`, `sandbox`, `serve` and `help`. The `--json` flag makes output compact
+for scripting. `examples/bocal.config.json` is a template: replace
+`https://images.example.invalid` with a real, operator-trusted HTTPS origin
+before using `bocal image fetch` with `--config`.
 
 ## Configuration
 
@@ -171,7 +179,7 @@ MCP. The most useful settings:
 | `max_file_bytes` | `1048576` | maximum transferred file size |
 | `allow_agent_terminal` | `false` | enables the `sandbox_terminal_*` tools for agents |
 | `allow_snapshots` | `false` | enables `sandbox_snapshot_create` and `sandbox_snapshot_restore` |
-| `allow_browser_workers` | `false` | authorizes the experimental `@bocal/browser-worker` profile (runs in the browser) |
+| `allow_browser_workers` | `false` | advertises the experimental browser profile in `sandbox_capabilities`; it does not add an executable runtime to the local daemon (browser execution requires embedding the private package and supplying a kernel factory) |
 
 There is no MCP `set_policy` tool: policy is defined by the human operator,
 never by the agent. A request that exceeds a limit is refused with

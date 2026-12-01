@@ -8,6 +8,8 @@ export interface PolicyConfig {
   allowedRuntimes: readonly string[];
   allowedImages: readonly string[];
   allowedCapabilities: readonly Capability[];
+  /** MCP-layer capabilities added to the runtime descriptor at admission time. */
+  additionalCapabilities?: readonly Capability[];
   maxSandboxes: number;
   maxMemoryMiB: number;
   maxTtlMs: number;
@@ -144,9 +146,9 @@ export class PolicyEngine {
       memory_mib: memoryMiB,
       ttl_ms: ttlMs,
       limits,
-      capabilities: descriptor.capabilities.filter((capability) =>
-        this.allowedCapabilities.has(capability),
-      ),
+      capabilities: [
+        ...new Set([...descriptor.capabilities, ...(this.config.additionalCapabilities ?? [])]),
+      ].filter((capability) => this.allowedCapabilities.has(capability)),
     };
   }
 

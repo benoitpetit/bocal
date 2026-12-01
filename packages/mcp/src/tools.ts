@@ -2,6 +2,7 @@ import { CoreError } from "@bocal/core";
 import type { ErrorInfo, ToolInput, ToolName, ToolOutput } from "@bocal/protocol";
 import {
   ErrorInfoSchema,
+  PRODUCT_VERSION,
   ProtocolValidationError,
   ToolSchemas,
   validateInput,
@@ -296,7 +297,7 @@ export function createServiceToolBackend(
 }
 
 export function createBocalMcpServer(backend: ToolCallBackend) {
-  const server = new McpServer({ name: "bocal", version: "0.1.0" });
+  const server = new McpServer({ name: "bocal", version: PRODUCT_VERSION });
   for (const name of Object.keys(ToolSchemas) as ToolName[]) {
     const schema = ToolSchemas[name];
     server.registerTool(

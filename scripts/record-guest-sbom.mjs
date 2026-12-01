@@ -171,7 +171,7 @@ export async function buildGuestSbom({ repoRoot = ROOT } = {}) {
   );
 
   const imageRef = `urn:bocal:image:${manifest.image_digest}`;
-  const rootfsRef = packageUrl("generic", "alpine-minirootfs", "3.24.4-aarch64");
+  const rootfsRef = `urn:bocal:rootfs:${manifest.rootfs.sha256}`;
   const agentRef = packageUrl("generic", "bocal-guest-agent", "0.1.0");
   const runtimeRef = packageUrl("npm", "unkernel", manifest.runtime_version);
   const dependencies = manifest.dependencies.map((dependency) => {

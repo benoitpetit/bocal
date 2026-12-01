@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canTransitionSandboxState, SandboxManager } from "../src/index.js";
+import { canTransitionSandboxState, PolicyEngine, SandboxManager } from "../src/index.js";
 import {
   flushPromises,
   IMAGE_ID,
@@ -137,6 +137,45 @@ describe("sandbox lifecycle", () => {
     await manager.destroy("owner-a", sandbox.sandbox_id);
     expect(notified).toEqual(["first", "second"]);
     expect((await manager.status("owner-a", sandbox.sandbox_id)).active_job_id).toBeNull();
+  });
+
+  it("includes MCP-layer capabilities in the sandbox contract", async () => {
+    const runtime = makeRuntimeAdapter();
+    const clock = new ManualClock();
+    const policy = new PolicyEngine({
+      defaultRuntime: RUNTIME_ID,
+      defaultImage: IMAGE_ID,
+      allowedRuntimes: [RUNTIME_ID],
+      allowedImages: [IMAGE_ID],
+      allowedCapabilities: [
+        "shell.exec",
+        "shell.cancel",
+        "fs.read",
+        "fs.write",
+        "fs.list",
+        "network.none",
+        "terminal",
+        "snapshot",
+      ],
+      maxSandboxes: 1,
+      maxMemoryMiB: 256,
+      maxTtlMs: 3_600_000,
+      maxConcurrentJobs: 1,
+      additionalCapabilities: ["terminal", "snapshot"],
+    });
+    const manager = new SandboxManager({
+      adapter: runtime.adapter,
+      policy,
+      clock,
+      idFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      additionalCapabilities: ["terminal", "snapshot"],
+    });
+    const sandbox = await manager.create("owner-a", {});
+    runtime.readyGate.resolve(readyGuest());
+    await flushPromises();
+    const status = await manager.status("owner-a", sandbox.sandbox_id);
+    expect(status.sandbox.capabilities).toContain("terminal");
+    expect(status.sandbox.capabilities).toContain("snapshot");
   });
 
   it("persists created and destroyed sandboxes through an optional state sink", async () => {

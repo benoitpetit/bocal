@@ -4,7 +4,12 @@ import { chmod, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { type ErrorCode, GSP_V02_VERSION, GspV02HelloResponsePayloadSchema } from "@bocal/protocol";
+import {
+  type ErrorCode,
+  GSP_V02_VERSION,
+  GspV02HelloResponsePayloadSchema,
+  UNKERNEL_CAPABILITIES,
+} from "@bocal/protocol";
 import {
   createKernel,
   type KernelHandle,
@@ -258,14 +263,7 @@ function validateGuestHello(
     new Set(guest.capabilities).size !== guest.capabilities.length
   )
     throw new Error("Guest GSP/0.2 identity did not match the verified image.");
-  const allowed = new Set([
-    "shell.exec",
-    "shell.cancel",
-    "fs.read",
-    "fs.write",
-    "fs.list",
-    "network.none",
-  ]);
+  const allowed = new Set<string>(UNKERNEL_CAPABILITIES);
   if (guest.capabilities.some((value) => !allowed.has(value))) {
     throw new Error("Guest advertised a capability outside the Unkernel profile.");
   }

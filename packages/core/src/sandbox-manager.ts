@@ -63,6 +63,8 @@ export interface SandboxManagerOptions {
   idFactory?: () => string;
   idempotencyStore?: IdempotencyStore;
   logger?: StructuredLogger;
+  /** MCP-layer capabilities (terminal, snapshot, egress) included in the sandbox contract. */
+  additionalCapabilities?: readonly Capability[];
 }
 
 export interface SandboxStatus {
@@ -113,7 +115,10 @@ export class SandboxManager {
       limits: { ...validDescriptor.limits },
     };
     this.idFactory = options.idFactory ?? randomUUID;
+    this.additionalCapabilities = [...(options.additionalCapabilities ?? [])];
   }
+
+  private readonly additionalCapabilities: Capability[];
 
   get policy() {
     return this.options.policy;
@@ -494,8 +499,8 @@ export class SandboxManager {
   }
 
   private intersectCapabilities(runtimeAndPolicy: Capability[], guest: Capability[]) {
-    const guestSet = new Set(guest);
-    return runtimeAndPolicy.filter((capability) => guestSet.has(capability));
+    const available = new Set<Capability>([...guest, ...this.additionalCapabilities]);
+    return runtimeAndPolicy.filter((capability) => available.has(capability));
   }
 
   private async closeActiveTerminal(record: ManagedSandbox): Promise<void> {

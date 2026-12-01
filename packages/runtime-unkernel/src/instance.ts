@@ -27,6 +27,7 @@ import {
   RESERVED_ENV_NAMES,
   Sha256Schema,
   TerminationSchema,
+  UNKERNEL_CAPABILITIES,
   UuidSchema,
 } from "@bocal/protocol";
 import { z } from "zod";
@@ -785,7 +786,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
   }
 
   private supportedCapabilities(): Capability[] {
-    return ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list", "network.none"];
+    return [...UNKERNEL_CAPABILITIES];
   }
 
   private assertReady(): void {

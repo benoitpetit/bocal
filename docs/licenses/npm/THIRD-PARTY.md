@@ -18,9 +18,10 @@ Each dependency retains its own package metadata and license files.
 | `unkernel` | `0.2.0-261128-df6d726` | MIT AND GPL-2.0-only | <https://github.com/pithings/unkernel/tree/df6d726178d9f37b141a8f3af5f355cc36590f67> |
 | `zod` | `4.6.7` | MIT | <https://github.com/colinhacks/zod> |
 
-`unkernel` is an npm runtime dependency and is not copied into the Bocal package
-tarball. The package manager obtains it from its own npm package, which carries
-its `LICENSE`, `LICENSE-MIT`, and `THIRD-PARTY.md` files. Bocal's separate guest
+`unkernel` is pinned as an npm runtime dependency and is also bundled into the
+published `bocal` tarball by `scripts/package-npm-cli.mjs` (`bundleDependencies`).
+The bundled copy includes its `LICENSE`, `LICENSE-MIT` and `THIRD-PARTY.md`.
+Bocal's separate guest
 image release has additional Alpine, Go-module, source-bundle and notice
 requirements documented in the [image inventory](https://github.com/benoitpetit/bocal/blob/main/docs/licenses/unkernel/THIRD-PARTY.md).
 These package inventories record declared metadata and notices; they are not a

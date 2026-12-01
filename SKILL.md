@@ -50,8 +50,13 @@ bocal version          # product, runtime pin, image, contract and release statu
 bocal update --check   # report available updates without changing anything
 ```
 
-`bocal update [--yes]` updates the global npm package, refreshes the pinned
-image and reruns `doctor`. A local-checkout install refuses self-update.
+`bocal update --check` reports available updates without changing anything,
+but only for global npm installs; a local checkout refuses both check and
+update with a `pnpm setup:local` hint. Use `bocal update --yes` to apply the
+update (npm package, pinned image, then `doctor`); without `--yes`, a
+non-interactive update is refused. These commands are available in source
+installs and in the next published release; `bocal@0.1.4` on npm does not
+contain them yet.
 
 Exit code `0` means every check is `ok` or `warning`. The report checks Node.js, filesystem protections, network policy, host isolation, mandatory access control, image integrity, and an actual guest boot with the GSP/0.2 handshake. If the image is missing or invalid, `guest_boot` is reported as `not_run`.
 
@@ -91,7 +96,7 @@ bocal sandbox destroy <sandbox-id>
 
 Use `--json` for compact machine-readable output. `sandbox create` returns immediately in `creating` state; boot is asynchronous, so poll `sandbox status` until `ready`. `sandbox exec` returns a `job_id` unless `--wait` is used; poll with `bocal sandbox job <id> status <job-id>`. Use `--timeout <ms>` to bound the wait (1–60000, default 10000).
 
-A sandbox has at most one active job. A second job receives `BUSY`. While an operator shell is open, jobs and file writes are refused; file reads and status remain available. Quitting the shell frees only the PTY: the sandbox stays `ready`.
+`max_concurrent_jobs` defaults to 1 and may be raised to 2 by the operator; a request beyond that bound receives `BUSY`. While an operator shell is open, jobs and file writes are refused; file reads and status remain available. Quitting the shell frees only the PTY: the sandbox stays `ready`.
 
 ## MCP tools
 
@@ -115,7 +120,7 @@ Rules to follow:
 - An unsuccessful shell exit code is a normal result, not an MCP error. MCP errors use `isError: true` with a stable code such as `BUSY`, `NOT_READY`, `QUOTA_EXCEEDED`, `PATH_DENIED`, or `TIMEOUT`.
 - Read any data you want to keep **before** `sandbox_destroy`: sandbox data is ephemeral and the TTL cannot be extended.
 
-`allow_agent_terminal`, `allow_snapshots` and `allow_browser_workers` are all disabled by default. Snapshot tools return `UNSUPPORTED_CAPABILITY` until `allow_snapshots` is enabled. `network` defaults to `none`; `sandbox_network_request` requires an operator-configured HTTPS allowlist.
+`allow_agent_terminal`, `allow_snapshots` and `allow_browser_workers` are all disabled by default. Snapshot tools return `UNSUPPORTED_CAPABILITY` until `allow_snapshots` is enabled. `allow_browser_workers` only advertises the experimental browser profile in `sandbox_capabilities`; it does not add an executable runtime to the local daemon. `network` defaults to `none`; `sandbox_network_request` requires an operator-configured HTTPS allowlist.
 
 ## Configuration
 
@@ -129,7 +134,7 @@ Set `host_isolation` to `"required"` to fail closed when hardened worker namespa
 BOCAL_HTTP_TOKEN='a-secret-of-at-least-16-chars' bocal serve --http --port 3000
 ```
 
-Requires a bearer token of at least 16 characters, a loopback `Host` header, allowed origins, and JSON POST bodies. Keep the token out of URLs and logs, and never expose this server on the public Internet.
+Requires a bearer token of at least 16 characters, a loopback `Host` header, JSON POST bodies and an absent or loopback `Origin` header. The `allowed_origins` config key applies to image sources only. Keep the token out of URLs and logs, and never expose this server on the public Internet.
 
 ## Safety notes
 

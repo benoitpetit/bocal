@@ -17,6 +17,7 @@ test("guest SBOM reflects the built image, guest module graph and Alpine APK dat
     bom.metadata.component.properties.map(({ name, value }) => [name, value]),
   );
   const refs = new Set(bom.components.map((item) => item["bom-ref"]));
+  assert.equal(refs.size, bom.components.length, "CycloneDX bom-ref values must be unique");
 
   assert.equal(bom.bomFormat, "CycloneDX");
   assert.equal(bom.specVersion, "1.7");

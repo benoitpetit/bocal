@@ -180,6 +180,6 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     throw new Error("Unexpected argument.");
   }
   throw new Error(
-    "Usage: bocal [--json] doctor | image list | image fetch <id> | image verify <id> | daemon start|status|stop | sandbox <action> ... | serve --stdio",
+    "Usage: bocal [--json] help | version | update [--check] [--yes] | doctor | image list | image fetch <id> | image verify <id> | daemon start|status|stop | sandbox <action> ... | serve --stdio | serve --http [--port <port>]",
   );
 }

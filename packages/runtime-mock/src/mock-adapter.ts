@@ -15,6 +15,7 @@ import type {
 } from "@bocal/core";
 import { CoreError } from "@bocal/core";
 import type { DirectoryEntry, RuntimeDescriptor } from "@bocal/protocol";
+import { UNKERNEL_CAPABILITIES } from "@bocal/protocol";
 
 export interface MockRuntimeOptions {
   descriptor?: RuntimeDescriptor;
@@ -30,7 +31,7 @@ const defaultDescriptor: RuntimeDescriptor = {
   version: "0.1.0-test",
   architectures: ["aarch64"],
   images: ["bocal-unkernel-aarch64-v1"],
-  capabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list", "network.none"],
+  capabilities: [...UNKERNEL_CAPABILITIES],
   limits: {
     memory_mib: 256,
     ttl_ms: 3_600_000,

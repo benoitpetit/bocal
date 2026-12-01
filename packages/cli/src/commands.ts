@@ -31,9 +31,12 @@ export const CLI_HELP = [
   "  sandbox job <id> status|cancel <job-id>",
   "  sandbox file <id> read|write|list <path> [text]",
   "  serve --stdio                  Serve MCP over stdio through the daemon",
+  "  serve --http [--port <port>]   Serve MCP on loopback HTTP",
+  "  help                           Show this help",
   "",
   "Options: --config <path> --data-dir <path> --log-level <level>",
-  "         --json --yes --shell <bash|sh|ash>",
+  "         --json --yes --check --shell <bash|sh|ash>",
+  "         --wait --timeout <ms> --port <port> --stdio --http",
   "",
   "Results are readable by default; --json prints compact JSON.",
 ].join("\n");

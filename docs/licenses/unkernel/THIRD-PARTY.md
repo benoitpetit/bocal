@@ -33,13 +33,15 @@ bundle remains `pending`.
 
 The pinned npm package carries the GPL-2.0-only Linux WebAssembly kernel and
 its own `LICENSE`, `LICENSE-MIT`, and `THIRD-PARTY.md`. Byte-for-byte copies of
-those three package files are retained in [`upstream/`](upstream/). That
+those three package files are retained in [`upstream/`](upstream/). Path-like
+references inside that retained copy are external Unkernel source paths, not
+links into this repository. That
 upstream inventory identifies BusyBox, virglrenderer/Emscripten, musl,
 compiler-rt, Naga, Rust crates, Vulkan headers, and wland, including the
-notices and license choices attached to the package outputs. Bocal's npm
-package does not copy the Unkernel tarball into its own archive; npm resolves
-the pinned runtime as a dependency and the upstream package carries its
-notices. The corresponding-source image release remains a separate artifact.
+notices and license choices attached to the package outputs. The published
+Bocal npm tarball bundles the pinned Unkernel runtime package together with
+its `LICENSE`, `LICENSE-MIT` and `THIRD-PARTY.md`; it is not embedded in the
+EROFS image. The corresponding-source image release remains a separate artifact.
 
 ## Guest root filesystem
 
@@ -127,8 +129,9 @@ The real image and dependency inventory are checked by
 `pnpm test:image:unkernel` and `pnpm test:third-party`. A `ready` audit means
 the local image and source archive passed these mechanical identity, coverage,
 and checksum checks. It is not legal advice or a decision about legal
-characterization. A private validation prerelease exists and its uploaded
-assets have passed authenticated checksum verification. It does not make the
-CLI's anonymous fetch work while the repository is private; public image
-distribution remains a separate owner-controlled step and must include the
-matching source bundle.
+characterization. The public release provides the pinned image assets and
+their authenticated checksums. The CLI fetches only the allowlisted image from
+the operator-configured HTTPS source (by default
+`https://github.com/benoitpetit/bocal/releases/download/bocal-unkernel-aarch64-v1/`)
+and verifies it against the compiled-in trust root. Every public image
+attachment must include the matching corresponding-source bundle.

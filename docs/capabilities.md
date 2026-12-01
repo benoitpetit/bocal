@@ -10,7 +10,7 @@ operator authorizes. For CLI syntax, see [cli.md](cli.md).
 | **Core Shell 0.1** | current implementation target | Identifiable Linux environment, lifecycle, non-interactive commands, bounded cancellation, files, state, limits and verified absence of guest network. Formal conformance to the profile is not claimed. |
 | **Snapshots 0.1** | implemented, workspace only | Consistent save and restore of `/workspace` only, without VM state or kernel memory. |
 | **Interactive 0.1** | local extension implemented | Operator PTY on the pinned runtime, on a channel separate from RPC. An agent-controlled PTY depends on `allow_agent_terminal`, disabled by default. |
-| **Browser Worker 0.1** | experimental | Package `@bocal/browser-worker`: Unkernel WebAssembly kernel in a Web Worker with GSP framing on the browser side. |
+| **Browser Worker 0.1** | experimental | Private package `@bocal/browser-worker`: browser-side GSP framing and kernel bootstrap when the embedding application supplies a kernel factory. It is not executable through the local daemon. |
 | **Network 0.1** | implemented, host proxy | Optional egress HTTPS through a host proxy with an allowlist, DNS/IP protections against SSRF, forbidden redirects and bounded responses. The guest remains networkless. |
 | **WASI execution** | future | Separate profile, without pretending to provide a full Linux kernel. |
 
@@ -156,8 +156,11 @@ request exceeding policy is refused with `QUOTA_EXCEEDED`.
 | Retained jobs | 64 per sandbox | 128 per sandbox |
 | Local MCP request | 2 MiB | 8 MiB |
 
-These are configuration targets, not benchmarks. A capability whose limit cannot
-be guaranteed is refused or explicitly marked non-conforming to its profile.
+The right-hand column is the protocol/schema ceiling, not a configurable value
+in this release. The effective values are the left-hand column: workspace
+32 MiB, guest processes 32, local MCP body 2 MiB and guest boot 90 s are fixed.
+These are targets, not benchmarks. A capability whose limit cannot be
+guaranteed is refused or explicitly marked non-conforming to its profile.
 
 ## Security and isolation
 
@@ -193,8 +196,11 @@ another principal), `PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`,
 `FILE_EXISTS`, `PATH_DENIED`, `OUTPUT_TOO_LARGE`, `TIMEOUT`,
 `RUNTIME_UNAVAILABLE`, `RUNTIME_LOST`, `INTERNAL`.
 
-`NOT_READY` and `BUSY` may be retryable; policy refusals are not. A
-non-idempotent mutation with an uncertain outcome must not be retried
-automatically. For asynchronous boot or execution errors, consult the
+`NOT_READY` and `BUSY` may be retryable. `QUOTA_EXCEEDED` is retryable when a
+slot or memory reservation is temporarily exhausted, and terminal otherwise;
+`PERMISSION_DENIED`, `UNSUPPORTED_CAPABILITY`, `FILE_*`, `PATH_DENIED` and
+`CONFLICT` are not retryable. Retryable refusals leave no cached idempotence
+result, so a retry with the same `request_id` can succeed. A non-idempotent
+mutation with an uncertain outcome must not be retried automatically. For asynchronous boot or execution errors, consult the
 sandbox's `last_error` or the job's `error`. IDs are not access secrets:
 authorization is checked on every call.
