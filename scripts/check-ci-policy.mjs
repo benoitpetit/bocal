@@ -194,7 +194,6 @@ export function checkCiWorkflow(source) {
               JSON.stringify(cachePaths) !==
                 JSON.stringify(
                   [
-                    ".build/unkernel-source",
                     ".build/unkernel-toolchains",
                     ".build/legal/alpine-aports",
                     ".build/legal/upstream",
