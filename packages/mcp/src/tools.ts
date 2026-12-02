@@ -4,6 +4,7 @@ import {
   ErrorInfoSchema,
   PRODUCT_VERSION,
   ProtocolValidationError,
+  TOOL_CAPABILITIES,
   ToolSchemas,
   validateInput,
   validateOutput,
@@ -288,8 +289,20 @@ export function createServiceToolBackend(
     },
   };
 
+  const enabledCapabilities = new Set(
+    services.capabilities().runtimes.flatMap((runtime) => runtime.capabilities),
+  );
+
   return {
     callTool: (name, input) => {
+      // Enforced here, not just in tools/list, so the local control socket
+      // cannot bypass an operator-disabled capability.
+      const required = TOOL_CAPABILITIES[name];
+      if (required !== undefined && !enabledCapabilities.has(required)) {
+        return Promise.reject(
+          new CoreError("UNSUPPORTED_CAPABILITY", `Tool ${name} requires capability ${required}.`),
+        );
+      }
       const handler = handlers[name] as (value: unknown) => Promise<unknown>;
       return handler(validateInput(name, input));
     },

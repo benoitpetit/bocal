@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Capability } from "../capabilities.js";
 import { SPEC_VERSION } from "../constants.js";
 import {
   canonicalBase64Schema,
@@ -252,6 +253,20 @@ export const ToolSchemas = {
     }),
   },
 } as const;
+
+/**
+ * Capability each tool needs in addition to its own handler checks. A missing
+ * entry means the tool is available to every principal with a ready sandbox.
+ */
+export const TOOL_CAPABILITIES: Partial<Record<ToolName, Capability>> = {
+  sandbox_terminal_open: "terminal",
+  sandbox_terminal_write: "terminal",
+  sandbox_terminal_resize: "terminal",
+  sandbox_terminal_close: "terminal",
+  sandbox_snapshot_create: "snapshot",
+  sandbox_snapshot_restore: "snapshot",
+  sandbox_network_request: "network.allowlist",
+};
 
 export type ToolName = keyof typeof ToolSchemas;
 export type ToolInput<T extends ToolName> = z.infer<(typeof ToolSchemas)[T]["input"]>;

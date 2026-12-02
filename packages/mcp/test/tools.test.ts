@@ -1,3 +1,4 @@
+import { TOOL_CAPABILITIES } from "@bocal/protocol";
 import { MockRuntimeAdapter } from "@bocal/runtime-mock";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -175,6 +176,34 @@ describe("effective capability contract", () => {
     expect(browser).toBeDefined();
     expect(browser?.capabilities).toEqual(["shell.exec", "shell.cancel"]);
     expect(browser?.capabilities).not.toContain("fs.read");
+  });
+
+  it("refuses a capability-gated tool in the backend before its handler runs", async () => {
+    const services = createBocalServices({
+      adapter: new MockRuntimeAdapter(),
+      ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      // The service itself is enabled; only the effective capability is absent.
+      allowSnapshots: true,
+      policy: {
+        defaultRuntime: "mock",
+        defaultImage: "bocal-unkernel-aarch64-v1",
+        allowedRuntimes: ["mock"],
+        allowedImages: ["bocal-unkernel-aarch64-v1"],
+        allowedCapabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list"],
+        maxSandboxes: 1,
+        maxMemoryMiB: 256,
+        maxTtlMs: 3_600_000,
+      },
+      sweepIntervalMs: 60_000,
+    });
+    servicesForCleanup.push(services);
+    const backend = createServiceToolBackend(services);
+    await expect(
+      backend.callTool("sandbox_snapshot_create", {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_CAPABILITY" });
+    expect(TOOL_CAPABILITIES.sandbox_snapshot_create).toBe("snapshot");
   });
 
   it("rejects a network request for a sandbox the principal does not own", async () => {
