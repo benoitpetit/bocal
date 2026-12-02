@@ -22,6 +22,7 @@ Changelog conventions. **A public release is available**; see
 ### Fixed
 
 - DNS pinning in host proxies now returns an address array when Node passes `all: true`, restoring HTTPS egress on current Node versions.
+- `bocal daemon start` now reports the freshly written version and config fingerprint instead of the pre-restart status.
 - `bocal daemon start` records the daemon version and restarts automatically when an older daemon is still listening, with the version shown by `bocal daemon status`.
 
 ## [0.1.8] — 2026-12-01

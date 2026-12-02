@@ -175,7 +175,10 @@ describe("private local control socket", () => {
       entryPath: resolve(import.meta.dirname, "fixtures", "daemon.mjs"),
     };
     expect(await daemonStatus(options)).toMatchObject({ active: false });
-    expect(await startDaemon(options)).toMatchObject({ active: true });
+    expect(await startDaemon(options)).toMatchObject({
+      active: true,
+      version: PRODUCT_VERSION,
+    });
     await expect(startDaemon(options)).rejects.toThrow(/already active/i);
     await stopDaemon(options);
     expect(await daemonStatus(options)).toMatchObject({ active: false });
