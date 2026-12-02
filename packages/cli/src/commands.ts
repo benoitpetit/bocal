@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { setTimeout as delay } from "node:timers/promises";
 import { CoreError } from "@bocal/core";
 import { LocalControlClient } from "@bocal/mcp";
-import { type ToolOutput, UuidSchema } from "@bocal/protocol";
+import { PRODUCT_VERSION, type ToolOutput, UuidSchema } from "@bocal/protocol";
 import type { CliArguments } from "./args.js";
 import { type CliOutput, writeCliDiagnostic, writeCliOutput } from "./output.js";
 
@@ -67,13 +67,17 @@ function emit(context: CommandContext, output: CliOutput): void {
 
 async function daemonClient(context: CommandContext, start: boolean): Promise<LocalControlClient> {
   const status = await inspectOperatorDaemon(context.dataDirectory);
-  if (!status.active) {
-    if (!start) {
+  const stale =
+    status.active &&
+    (status.version !== PRODUCT_VERSION || status.configFingerprint !== context.configFingerprint);
+  if (!status.active || stale) {
+    if (!start && !status.active) {
       throw new CoreError(
         "NOT_READY",
         "The Bocal daemon is not running; run `bocal daemon start`.",
       );
     }
+    if (stale) await stopOperatorDaemon(context.dataDirectory);
     await startOperatorDaemon(context.dataDirectory, context.configFingerprint).catch(
       (error: unknown) => {
         if (error instanceof CoreError && error.code === "CONFLICT") return undefined;

@@ -57,11 +57,19 @@ function harness(archive: Buffer, overrides: Partial<PackageServiceOptions> = {}
   const writes: Array<{ path: string; data_b64: string; overwrite?: boolean }> = [];
   const dirs: string[] = [];
   const appends: string[] = [];
+  const chmods: string[] = [];
   const options: PackageServiceOptions = {
     enabled: true,
     sources: ["https://packages.example.invalid/alpine/main/"],
     pins: [{ ...PIN, sha256: createHash("sha256").update(archive).digest("hex") }],
-    sandboxes: { assertReady: vi.fn() } as never,
+    sandboxes: {
+      assertReady: vi.fn(),
+      status: async () => ({
+        sandbox: {
+          limits: { max_file_bytes: 4_194_304, workspace_bytes: 67_108_864 },
+        },
+      }),
+    } as never,
     files: {
       write: async (_ownerId, input) => {
         writes.push({ path: input.path, data_b64: input.data_b64, overwrite: input.overwrite });
@@ -78,11 +86,16 @@ function harness(archive: Buffer, overrides: Partial<PackageServiceOptions> = {}
         return { exit_code: 0 };
       },
       delete: async () => ({ exit_code: 0 }),
+      rename: async () => ({ exit_code: 0 }),
+      chmod: async (_ownerId, input) => {
+        chmods.push(input.path);
+        return { exit_code: 0 };
+      },
     } as unknown as FileMutationService,
     download: async () => archive,
     ...overrides,
   };
-  return { options, writes, dirs, appends, service: createPackageService(options) };
+  return { options, writes, dirs, appends, chmods, service: createPackageService(options) };
 }
 
 const ownerId = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
@@ -142,7 +155,7 @@ describe("verified package installation", () => {
       { name: "usr/share/htop/config", data: Buffer.from("config") },
       { name: ".SIGN.RSA", data: Buffer.from("signature") },
     ]);
-    const { service, writes, dirs } = harness(archive, {
+    const { service, writes, dirs, chmods } = harness(archive, {
       pins: [{ ...PIN, sha256: createHash("sha256").update(archive).digest("hex") }],
     });
     const result = await service.install(ownerId, sandboxId, "htop");
@@ -152,10 +165,28 @@ describe("verified package installation", () => {
       "/workspace/.pkgs/htop/.SIGN.RSA",
     ]);
     expect(result.bin).toBe("/workspace/.pkgs/htop/usr/bin/htop");
-    expect(dirs).toContain("/workspace/.pkgs/htop/usr/bin");
+    expect(dirs.some((path) => path.includes("/usr/bin"))).toBe(true);
     const firstWrite = writes[0];
-    expect(firstWrite?.path).toBe("/workspace/.pkgs/htop/usr/bin/htop");
+    expect(firstWrite?.path).toMatch(/\/workspace\/\.pkgs\/\.stage-[^/]+\/usr\/bin\/htop$/);
     expect(Buffer.from(firstWrite?.data_b64 ?? "", "base64").toString()).toBe("binary");
+    expect(chmods.some((path) => path.endsWith("/usr/bin/htop"))).toBe(true);
+  });
+
+  it("routes request_id through the idempotency store", async () => {
+    const archive = makeApk([{ name: "usr/bin/htop", data: Buffer.from("binary") }]);
+    const run = vi.fn(async (_key: unknown, _input: unknown, action: () => Promise<unknown>) =>
+      action(),
+    );
+    const { service } = harness(archive, {
+      idempotencyStore: { run } as unknown as PackageServiceOptions["idempotencyStore"],
+    });
+    const requestId = "1e7b2b8c-6c2a-4f5b-a2e5-5f4c4dc6b211";
+    await service.install(ownerId, sandboxId, "htop", undefined, requestId);
+    expect(run).toHaveBeenCalledWith(
+      { principal: ownerId, tool: "sandbox_package_install", request_id: requestId },
+      { sandbox_id: sandboxId, name: "htop", version: null },
+      expect.any(Function),
+    );
   });
 
   it("exposes a pure extractor for inspection without any guest writes", () => {

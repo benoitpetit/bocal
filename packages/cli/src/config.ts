@@ -272,7 +272,8 @@ export async function loadOperatorConfig(path?: string): Promise<OperatorConfig>
  * re-reading a symlinked config file outside the guarded loader.
  */
 export async function configFingerprint(configPath?: string): Promise<string> {
-  const config = await loadOperatorConfig(configPath);
+  const selected = configPath ?? process.env.BOCAL_CONFIG_PATH;
+  const config = await loadOperatorConfig(selected);
   return createHash("sha256").update(JSON.stringify(config)).digest("hex");
 }
 

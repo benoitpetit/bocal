@@ -1,8 +1,13 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { gunzipSync } from "node:zlib";
-import { CoreError, type FileService, type SandboxManager } from "@bocal/core";
+import {
+  CoreError,
+  type FileService,
+  type IdempotencyStore,
+  type SandboxManager,
+} from "@bocal/core";
 import type { FileMutationService } from "./file-mutations.js";
 import { isPrivateAddress } from "./network-service.js";
 
@@ -239,6 +244,7 @@ export interface PackageServiceOptions {
   files: FileService;
   mutations: FileMutationService;
   sandboxes: SandboxManager;
+  idempotencyStore?: IdempotencyStore;
   download?: (url: string, timeoutMs: number) => Promise<Buffer>;
 }
 
@@ -248,86 +254,137 @@ export interface PackageService {
     sandboxId: string,
     name: string,
     version?: string,
+    requestId?: string,
   ): Promise<{ sandbox_id: string; name: string; version: string; files: string[]; bin?: string }>;
 }
 
 export function createPackageService(options: PackageServiceOptions): PackageService {
   const download = options.download ?? downloadPackage;
 
-  return {
-    async install(ownerId, sandboxId, name, version) {
-      try {
-        if (!options.enabled) {
-          throw new CoreError(
-            "UNSUPPORTED_CAPABILITY",
-            "Package installation requires the package.install capability.",
-          );
-        }
-        options.sandboxes.assertReady(ownerId, sandboxId);
-        if (!SAFE_NAME.test(name) || (version !== undefined && !SAFE_VERSION.test(version))) {
-          throw new CoreError("INVALID_ARGUMENT", "Package name or version is invalid.");
-        }
-        const pin = options.pins.find(
-          (candidate) =>
-            candidate.name === name && (version === undefined || candidate.version === version),
+  async function installUncached(
+    ownerId: string,
+    sandboxId: string,
+    name: string,
+    version?: string,
+  ) {
+    let staging: string | undefined;
+    try {
+      if (!options.enabled) {
+        throw new CoreError(
+          "UNSUPPORTED_CAPABILITY",
+          "Package installation requires the package.install capability.",
         );
-        if (!pin) {
-          throw new CoreError("PERMISSION_DENIED", "Package is not in the operator pin set.");
-        }
-        const url = resolvePackageUrl(options.sources, pin);
-        const archive = await download(url, DOWNLOAD_TIMEOUT_MS);
-        const digest = createHash("sha256").update(archive).digest("hex");
-        if (digest !== pin.sha256) {
-          throw new CoreError("PERMISSION_DENIED", "Package digest does not match its pin.");
-        }
-        const entries = extractApk(archive);
-        const root = `/workspace/.pkgs/${name}`;
-        await options.mutations.delete(ownerId, {
-          sandbox_id: sandboxId,
-          path: root,
-          recursive: true,
-        });
-        const directories = new Set<string>([root]);
-        for (const entry of entries) {
-          const slash = entry.path.lastIndexOf("/");
-          if (slash >= 0) directories.add(`${root}/${entry.path.slice(0, slash)}`);
-        }
-        for (const directory of [...directories].sort()) {
-          await options.mutations.mkdir(ownerId, { sandbox_id: sandboxId, path: directory });
-        }
-        const files: string[] = [];
-        for (const entry of entries) {
-          const path = `${root}/${entry.path}`;
-          for (let offset = 0; offset < entry.data.byteLength; offset += APPEND_CHUNK_BYTES) {
-            const chunk = entry.data.subarray(offset, offset + APPEND_CHUNK_BYTES);
-            const data_b64 = chunk.toString("base64");
-            if (offset === 0) {
-              await options.files.write(ownerId, {
-                sandbox_id: sandboxId,
-                path,
-                data_b64,
-                overwrite: true,
-              });
-            } else {
-              await options.mutations.append(ownerId, { sandbox_id: sandboxId, path, data_b64 });
-            }
-          }
-          files.push(path);
-        }
-        const binEntry = entries.find(
-          (entry) => entry.path.startsWith("usr/bin/") || entry.path.startsWith("bin/"),
-        );
-        return {
-          sandbox_id: sandboxId,
-          name,
-          version: pin.version,
-          files,
-          ...(binEntry ? { bin: `${root}/${binEntry.path}` } : {}),
-        };
-      } catch (error) {
-        if (error instanceof CoreError) throw error;
-        throw new CoreError("INTERNAL", "Package installation failed.");
       }
+      const status = await options.sandboxes.status(ownerId, sandboxId);
+      options.sandboxes.assertReady(ownerId, sandboxId);
+      if (!SAFE_NAME.test(name) || (version !== undefined && !SAFE_VERSION.test(version))) {
+        throw new CoreError("INVALID_ARGUMENT", "Package name or version is invalid.");
+      }
+      const pin = options.pins.find(
+        (candidate) =>
+          candidate.name === name && (version === undefined || candidate.version === version),
+      );
+      if (!pin) {
+        throw new CoreError("PERMISSION_DENIED", "Package is not in the operator pin set.");
+      }
+      const url = resolvePackageUrl(options.sources, pin);
+      const archive = await download(url, DOWNLOAD_TIMEOUT_MS);
+      const digest = createHash("sha256").update(archive).digest("hex");
+      if (digest !== pin.sha256) {
+        throw new CoreError("PERMISSION_DENIED", "Package digest does not match its pin.");
+      }
+      const entries = extractApk(archive);
+      const maxFileBytes = Math.min(MAX_FILE_BYTES, status.sandbox.limits.max_file_bytes);
+      let totalBytes = 0;
+      for (const entry of entries) {
+        if (entry.data.byteLength > maxFileBytes) {
+          throw new CoreError("QUOTA_EXCEEDED", "Package file exceeds the sandbox file limit.");
+        }
+        totalBytes += entry.data.byteLength;
+      }
+      if (totalBytes > status.sandbox.limits.workspace_bytes) {
+        throw new CoreError("QUOTA_EXCEEDED", "Package exceeds the workspace limit.");
+      }
+
+      staging = `/workspace/.pkgs/.stage-${randomUUID()}`;
+      const finalRoot = `/workspace/.pkgs/${name}`;
+      const directories = new Set<string>([staging]);
+      for (const entry of entries) {
+        const slash = entry.path.lastIndexOf("/");
+        if (slash >= 0) directories.add(`${staging}/${entry.path.slice(0, slash)}`);
+      }
+      for (const directory of [...directories].sort()) {
+        await options.mutations.mkdir(ownerId, { sandbox_id: sandboxId, path: directory });
+      }
+      for (const entry of entries) {
+        const path = `${staging}/${entry.path}`;
+        for (let offset = 0; offset < entry.data.byteLength; offset += APPEND_CHUNK_BYTES) {
+          const chunk = entry.data.subarray(offset, offset + APPEND_CHUNK_BYTES);
+          const data_b64 = chunk.toString("base64");
+          if (offset === 0) {
+            await options.files.write(ownerId, {
+              sandbox_id: sandboxId,
+              path,
+              data_b64,
+              overwrite: true,
+            });
+          } else {
+            await options.mutations.append(ownerId, { sandbox_id: sandboxId, path, data_b64 });
+          }
+        }
+        if ((entry.mode & 0o111) !== 0) {
+          await options.mutations.chmod(ownerId, {
+            sandbox_id: sandboxId,
+            path,
+            mode: entry.mode & 0o777,
+          });
+        }
+      }
+      await options.mutations.delete(ownerId, {
+        sandbox_id: sandboxId,
+        path: finalRoot,
+        recursive: true,
+      });
+      await options.mutations.rename(ownerId, {
+        sandbox_id: sandboxId,
+        path: staging,
+        new_path: finalRoot,
+      });
+      staging = undefined;
+
+      const binEntry = entries.find(
+        (entry) => entry.path.startsWith("usr/bin/") || entry.path.startsWith("bin/"),
+      );
+      return {
+        sandbox_id: sandboxId,
+        name,
+        version: pin.version,
+        files: entries.map((entry) => `${finalRoot}/${entry.path}`),
+        ...(binEntry ? { bin: `${finalRoot}/${binEntry.path}` } : {}),
+      };
+    } catch (error) {
+      if (staging !== undefined) {
+        await options.mutations
+          .delete(ownerId, { sandbox_id: sandboxId, path: staging, recursive: true })
+          .catch(() => undefined);
+      }
+      if (error instanceof CoreError) throw error;
+      throw new CoreError("INTERNAL", "Package installation failed.");
+    }
+  }
+
+  return {
+    async install(ownerId, sandboxId, name, version, requestId) {
+      if (requestId === undefined) return await installUncached(ownerId, sandboxId, name, version);
+      if (!options.idempotencyStore) {
+        throw new CoreError("INTERNAL", "Idempotency store is required for request_id.");
+      }
+      const input = { sandbox_id: sandboxId, name, version: version ?? null };
+      return await options.idempotencyStore.run(
+        { principal: ownerId, tool: "sandbox_package_install", request_id: requestId },
+        input,
+        () => installUncached(ownerId, sandboxId, name, version),
+      );
     },
   };
 }

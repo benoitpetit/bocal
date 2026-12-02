@@ -284,6 +284,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     files,
     mutations,
     sandboxes,
+    idempotencyStore,
   });
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {

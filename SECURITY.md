@@ -80,8 +80,11 @@ enable any of them through MCP.
 - `allow_guest_root` (`shell.root`) lets a single `sandbox_exec` run as guest
   UID 0. This is **weakened isolation inside the guest only**: the Bocal host
   process still refuses to run as root, the job stays in its cgroup and keeps
-  the timeout, output and stop-evidence limits, and `.bocal-control` remains
-  off-limits. The CLI requires `--root --yes` and emits a warning on stderr.
+  the timeout, output and stop-evidence limits. Guest root can read any guest
+  path, including `.bocal-control`, but file transfers and jobs share the same
+  single active lease, so staging is empty while a root job runs and no
+  in-flight transfer data can be stolen. The CLI requires `--root --yes` and
+  emits a warning on stderr.
 - `allow_tunnel` (`network.tunnel`) adds a bounded HTTPS request proxy with its
   own origin allowlist and request budget. The guest still has no network
   stack; only the host proxy performs DNS and HTTP, with the same SSRF checks

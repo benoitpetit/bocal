@@ -38,9 +38,10 @@ const descriptions: Record<ToolName, string> = {
   sandbox_file_append: "Append bytes to a guest workspace file.",
   sandbox_snapshot_create: "Create a bounded workspace snapshot.",
   sandbox_snapshot_restore: "Restore a workspace snapshot into a sandbox.",
-  sandbox_network_request: "Perform an operator-allowlisted HTTPS request from the host proxy.",
+  sandbox_network_request:
+    "Perform an operator-allowlisted HTTPS request from the host proxy. tunnel: true needs network.tunnel and uses the tunnel allowlist and request budget.",
   sandbox_package_install:
-    "Download a pinned APK from an operator source and extract verified files into /workspace/.pkgs.",
+    "Download a pinned APK from an operator source and extract verified files into /workspace/.pkgs. Requires package.install; does not grant guest root or guest network.",
 };
 
 const annotations: Record<
@@ -298,7 +299,13 @@ export function createServiceToolBackend(
       return service.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
     },
     sandbox_package_install: async (input) =>
-      services.packages.install(services.ownerId, input.sandbox_id, input.name, input.version),
+      services.packages.install(
+        services.ownerId,
+        input.sandbox_id,
+        input.name,
+        input.version,
+        input.request_id,
+      ),
   };
 
   const enabledCapabilities = new Set(
