@@ -6,7 +6,7 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
-## [0.1.10] — 2026-12-02
+## [0.2.0] — 2026-12-02
 
 ### Added
 
@@ -103,7 +103,7 @@ Changelog conventions. **A public release is available**; see
 - Global npm installs now bundle every runtime dependency instead of leaving
   empty package directories, and the CLI entry point resolves the global bin
   symlink before deciding whether to run.
-- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.10.tgz`).
+- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.2.0.tgz`).
 - False positives `noTemplateCurlyInString` on Alpine shell literals in the
   license scripts.
 
