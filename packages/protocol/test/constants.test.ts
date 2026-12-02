@@ -45,7 +45,7 @@ describe("protocol single source of truth", () => {
     expect(protocol.KERNEL_DEPENDENCY_PIN).toBe("0.2.0-261128-df6d726");
     expect(protocol.BOCAL_IMAGE_ID).toBe("bocal-unkernel-aarch64-v1");
     expect(protocol.IMAGE_MANIFEST_SHA256).toBe(
-      "3334848c01fd39ed93e58c2a2350c361e3fccd25b410ae56fd95241e8997c4a8",
+      "cb84a2ebd3f27b58939c1e480f1dc556db0fd936ec9dec6974119eb231dd18da",
     );
     expect(protocol.RELEASE_STATUS).toBe("published");
   });
