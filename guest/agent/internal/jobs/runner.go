@@ -32,6 +32,13 @@ const (
 
 type Request = gsp.ExecStartPayload
 
+func execCredential(root bool) syscall.Credential {
+	if root {
+		return syscall.Credential{Uid: 0, Gid: 0}
+	}
+	return syscall.Credential{Uid: uint32(commandUID), Gid: uint32(commandGID)}
+}
+
 type ChunkEvent struct {
 	JobID  string `json:"job_id"`
 	Stream string `json:"stream"`
@@ -191,12 +198,10 @@ func (m *Manager) Start(request Request) (*Handle, error) {
 	command.Stdout = stdout
 	command.Stderr = stderr
 	command.WaitDelay = commandWaitDelay
+	credential := execCredential(request.Root)
 	command.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid: true,
-		Credential: &syscall.Credential{
-			Uid: uint32(commandUID),
-			Gid: uint32(commandGID),
-		},
+		Credential: &credential,
 		UseCgroupFD: true,
 		CgroupFD:    group.fd(),
 	}

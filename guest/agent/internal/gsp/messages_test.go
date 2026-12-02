@@ -24,6 +24,30 @@ func TestDecodeRequestAcceptsStrictGSPV02HelloAndShutdown(t *testing.T) {
 	}
 }
 
+func TestDecodeRequestAcceptsOptionalRootOnExecStart(t *testing.T) {
+	const id = "4ca62f59-6f09-4919-9c51-299068a2b314"
+	const jobID = "0ec63b83-9b29-4f2b-8dd7-7b4e0ed4b4aa"
+	withRoot := []byte(`{"v":2,"type":"request","id":"` + id + `","op":"exec.start","payload":{"job_id":"` + jobID + `","command":"id -u","cwd":"/workspace","env":{},"timeout_ms":10000,"max_output_bytes":65536,"root":true}}`)
+	request, err := DecodeRequest(withRoot)
+	if err != nil {
+		t.Fatalf("DecodeRequest(exec.start root) error = %v", err)
+	}
+	payload, ok := request.Payload.(ExecStartPayload)
+	if !ok || !payload.Root {
+		t.Fatalf("exec.start payload = %#v; want Root=true", request.Payload)
+	}
+
+	withoutRoot := []byte(`{"v":2,"type":"request","id":"` + id + `","op":"exec.start","payload":{"job_id":"` + jobID + `","command":"id -u","cwd":"/workspace","env":{},"timeout_ms":10000,"max_output_bytes":65536}}`)
+	request, err = DecodeRequest(withoutRoot)
+	if err != nil {
+		t.Fatalf("DecodeRequest(exec.start default) error = %v", err)
+	}
+	payload, ok = request.Payload.(ExecStartPayload)
+	if !ok || payload.Root {
+		t.Fatalf("exec.start payload = %#v; want Root=false", request.Payload)
+	}
+}
+
 func TestDecodeRequestRejectsCrossVersionAndUnknownShutdownFields(t *testing.T) {
 	const id = "4ca62f59-6f09-4919-9c51-299068a2b314"
 	inputs := [][]byte{

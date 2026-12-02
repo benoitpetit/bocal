@@ -12,6 +12,42 @@ import (
 	"time"
 )
 
+func TestExecCredentialUsesGuestRootOnlyWhenRequested(t *testing.T) {
+	unprivileged := execCredential(false)
+	if unprivileged.Uid != commandUID || unprivileged.Gid != commandGID {
+		t.Fatalf("unprivileged credential = %#v; want %d/%d", unprivileged, commandUID, commandGID)
+	}
+	privileged := execCredential(true)
+	if privileged.Uid != 0 || privileged.Gid != 0 {
+		t.Fatalf("root credential = %#v; want 0/0", privileged)
+	}
+}
+
+func TestValidExecRequestDeniesRootAccessToBocalControl(t *testing.T) {
+	base := Request{
+		JobID:          "0ec63b83-9b29-4f2b-8dd7-7b4e0ed4b4aa",
+		Command:        "id -u",
+		CWD:            "/workspace",
+		Env:            map[string]string{},
+		TimeoutMS:      10_000,
+		MaxOutputBytes: 65_536,
+		Root:           true,
+	}
+	if err := validExecRequest(base); err != nil {
+		t.Fatalf("validExecRequest(root) error = %v", err)
+	}
+	denied := base
+	denied.Command = "cat /workspace/.bocal-control/staging/token"
+	if err := validExecRequest(denied); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("validExecRequest(control path) error = %v; want ErrInvalidRequest", err)
+	}
+	deniedCWD := base
+	deniedCWD.CWD = "/workspace/.bocal-control"
+	if err := validExecRequest(deniedCWD); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("validExecRequest(control cwd) error = %v; want ErrInvalidRequest", err)
+	}
+}
+
 func TestBoundedCaptureCountsAllBytesAndKeepsBinaryPrefix(t *testing.T) {
 	capture := newBoundedCapture(5)
 	first := []byte{0x00, 0xff, 0x01, 0x02}

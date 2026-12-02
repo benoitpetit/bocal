@@ -52,6 +52,7 @@ type ExecStartPayload struct {
 	Env            map[string]string `json:"env"`
 	TimeoutMS      int64             `json:"timeout_ms"`
 	MaxOutputBytes int64             `json:"max_output_bytes"`
+	Root           bool              `json:"root,omitempty"`
 }
 
 type ExecCancelPayload struct {
