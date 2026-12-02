@@ -40,7 +40,7 @@ const EXPECTED_RESERVED_ENV_NAMES = [
 describe("protocol single source of truth", () => {
   it("publishes the agreed versions and release status", () => {
     expect(protocol.SPEC_VERSION).toBe("0.2.0");
-    expect(protocol.PRODUCT_VERSION).toBe("0.2.0");
+    expect(protocol.PRODUCT_VERSION).toBe("0.2.1");
     expect(protocol.UNKERNEL_RUNTIME_VERSION).toBe("0.2.0-261128-df6d726");
     expect(protocol.KERNEL_DEPENDENCY_PIN).toBe("0.2.0-261128-df6d726");
     expect(protocol.BOCAL_IMAGE_ID).toBe("bocal-unkernel-aarch64-v1");
