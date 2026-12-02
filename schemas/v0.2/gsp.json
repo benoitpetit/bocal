@@ -846,7 +846,10 @@
                           "network.none",
                           "snapshot",
                           "terminal",
-                          "network.allowlist"
+                          "network.allowlist",
+                          "package.install",
+                          "shell.root",
+                          "network.tunnel"
                         ]
                       }
                     }

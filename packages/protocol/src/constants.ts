@@ -1,4 +1,12 @@
-import type { Capability } from "./schemas/common.js";
+import {
+  ALL_CAPABILITIES,
+  BOCAL_CAPABILITIES,
+  PRIVILEGED_CAPABILITIES,
+} from "./capabilities.js";
+import type { Capability, CapabilitySet } from "./capabilities.js";
+
+export { ALL_CAPABILITIES, BOCAL_CAPABILITIES, PRIVILEGED_CAPABILITIES } from "./capabilities.js";
+export type { CapabilitySet } from "./capabilities.js";
 
 /** Contract version published in every generated schema. */
 export const SPEC_VERSION = "0.2.0" as const;
@@ -10,20 +18,6 @@ export const IMAGE_MANIFEST_SHA256 =
   "b0eb960ce428dcebfef75f2c95a92bf8dff92b9d47f9f255267decff6dce526f" as const;
 export const UNKERNEL_RUNTIME_VERSION = "0.2.0-261128-df6d726" as const;
 export const KERNEL_DEPENDENCY_PIN = "0.2.0-261128-df6d726" as const;
-
-export type CapabilitySet = readonly Capability[];
-
-export const BOCAL_CAPABILITIES: CapabilitySet = [
-  "shell.exec",
-  "shell.cancel",
-  "fs.read",
-  "fs.write",
-  "fs.list",
-  "network.none",
-  "snapshot",
-  "terminal",
-  "network.allowlist",
-];
 
 export const UNKERNEL_CAPABILITIES: CapabilitySet = [
   "shell.exec",
@@ -78,24 +72,38 @@ export interface CapabilityResolutionOptions {
     allowAgentTerminal: boolean | undefined;
     allowSnapshots: boolean | undefined;
     allowBrowserWorkers?: boolean | undefined;
+    allowPackages?: boolean | undefined;
+    allowGuestRoot?: boolean | undefined;
+    allowTunnel?: boolean | undefined;
   };
   network?: "none" | "allowlist";
 }
 
+const PRIVILEGED_FLAG_KEYS = {
+  "package.install": "allowPackages",
+  "shell.root": "allowGuestRoot",
+  "network.tunnel": "allowTunnel",
+} as const satisfies Record<(typeof PRIVILEGED_CAPABILITIES)[number], string>;
+
 /**
  * Single capability gate: runtime descriptor ∩ operator allowlist ∩
- * operator flags ∩ effective network mode. Returned in canonical order.
+ * operator flags ∩ effective network mode. Privileged capabilities also
+ * require their dedicated flag. Returned in canonical order.
  */
 export function resolveCapabilities(options: CapabilityResolutionOptions): Capability[] {
   const operatorAllowlist = new Set<Capability>(options.operatorAllowlist ?? BOCAL_CAPABILITIES);
   const networkAllowlist = options.network === "allowlist";
   const resolved: Capability[] = [];
 
-  for (const capability of BOCAL_CAPABILITIES) {
+  for (const capability of ALL_CAPABILITIES) {
     if (!options.adapterCapabilities.includes(capability)) continue;
     if (!operatorAllowlist.has(capability)) continue;
     if (capability === "terminal" && options.flags?.allowAgentTerminal !== true) continue;
     if (capability === "snapshot" && options.flags?.allowSnapshots !== true) continue;
+    if (capability in PRIVILEGED_FLAG_KEYS) {
+      const flag = PRIVILEGED_FLAG_KEYS[capability as keyof typeof PRIVILEGED_FLAG_KEYS];
+      if (options.flags?.[flag] !== true) continue;
+    }
     if (networkAllowlist && capability === "network.none") continue;
     if (!networkAllowlist && capability === "network.allowlist") continue;
     resolved.push(capability);

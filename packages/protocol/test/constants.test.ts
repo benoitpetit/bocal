@@ -90,6 +90,75 @@ describe("protocol single source of truth", () => {
     expect([...protocol.BROWSER_WORKER_CAPABILITIES]).toEqual(["shell.exec", "shell.cancel"]);
   });
 
+  it("keeps privileged capabilities out of the default set", () => {
+    expect([...protocol.PRIVILEGED_CAPABILITIES]).toEqual([
+      "package.install",
+      "shell.root",
+      "network.tunnel",
+    ]);
+    expect([...protocol.ALL_CAPABILITIES]).toHaveLength(12);
+    expect([...protocol.ALL_CAPABILITIES]).toEqual([
+      ...protocol.BOCAL_CAPABILITIES,
+      ...protocol.PRIVILEGED_CAPABILITIES,
+    ]);
+    for (const capability of protocol.PRIVILEGED_CAPABILITIES) {
+      expect(protocol.BOCAL_CAPABILITIES).not.toContain(capability);
+    }
+    for (const capability of protocol.PRIVILEGED_CAPABILITIES) {
+      expect(protocol.CapabilitySchema.parse(capability)).toBe(capability);
+    }
+  });
+
+  it("gates privileged capabilities behind their dedicated flag", () => {
+    const adapterCapabilities = protocol.ALL_CAPABILITIES;
+    const operatorAllowlist = protocol.ALL_CAPABILITIES;
+    const baseFlags = {
+      allowAgentTerminal: true,
+      allowSnapshots: true,
+      allowBrowserWorkers: true,
+      allowPackages: false,
+      allowGuestRoot: false,
+      allowTunnel: false,
+    };
+
+    const withoutFlags = protocol.resolveCapabilities({
+      adapterCapabilities,
+      operatorAllowlist,
+      flags: baseFlags,
+      network: "none",
+    });
+    expect(withoutFlags.filter((capability) =>
+      (protocol.PRIVILEGED_CAPABILITIES as readonly string[]).includes(capability),
+    )).toEqual([]);
+    expect(withoutFlags).toContain("network.none");
+
+    const withPackages = protocol.resolveCapabilities({
+      adapterCapabilities,
+      operatorAllowlist,
+      flags: { ...baseFlags, allowPackages: true },
+      network: "none",
+    });
+    expect(withPackages).toContain("package.install");
+    expect(withPackages).not.toContain("shell.root");
+    expect(withPackages).not.toContain("network.tunnel");
+    expect(withPackages).toContain("network.none");
+
+    const withAllFlags = protocol.resolveCapabilities({
+      adapterCapabilities,
+      operatorAllowlist,
+      flags: {
+        ...baseFlags,
+        allowPackages: true,
+        allowGuestRoot: true,
+        allowTunnel: true,
+      },
+      network: "none",
+    });
+    expect(withAllFlags).toEqual(
+      protocol.ALL_CAPABILITIES.filter((capability) => capability !== "network.allowlist"),
+    );
+  });
+
   it("resolves capabilities as adapter intersect operator intersect flags and network", () => {
     expect(
       protocol.resolveCapabilities({
