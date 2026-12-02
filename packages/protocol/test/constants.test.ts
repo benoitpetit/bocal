@@ -127,9 +127,11 @@ describe("protocol single source of truth", () => {
       flags: baseFlags,
       network: "none",
     });
-    expect(withoutFlags.filter((capability) =>
-      (protocol.PRIVILEGED_CAPABILITIES as readonly string[]).includes(capability),
-    )).toEqual([]);
+    expect(
+      withoutFlags.filter((capability) =>
+        (protocol.PRIVILEGED_CAPABILITIES as readonly string[]).includes(capability),
+      ),
+    ).toEqual([]);
     expect(withoutFlags).toContain("network.none");
 
     const withPackages = protocol.resolveCapabilities({

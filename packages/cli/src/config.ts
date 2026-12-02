@@ -65,15 +65,20 @@ const OperatorConfigSchema = z
     allow_snapshots: z.boolean().default(false),
     allow_browser_workers: z.boolean().default(false),
     allow_packages: z.boolean().default(false),
-    package_sources: z
-      .array(z.string().max(2048).refine(isHttpsDirectoryUrl))
-      .max(32)
-      .default([]),
+    package_sources: z.array(z.string().max(2048).refine(isHttpsDirectoryUrl)).max(32).default([]),
     package_pins: z
       .array(
         z.strictObject({
-          name: z.string().min(1).max(128),
-          version: z.string().min(1).max(128),
+          name: z
+            .string()
+            .min(1)
+            .max(128)
+            .regex(/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$/),
+          version: z
+            .string()
+            .min(1)
+            .max(128)
+            .regex(/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$/),
           sha256: Sha256Schema,
         }),
       )

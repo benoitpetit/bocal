@@ -533,7 +533,22 @@ describe("Bocal MCP tools", () => {
     await client.close();
   });
 
-  it("registers all 23 shared schemas and maps their calls to the core services", async () => {
+  it("refuses package installation without the privileged capability", async () => {
+    const { client } = await connectTools();
+    const result = await client.callTool({
+      name: "sandbox_package_install",
+      arguments: {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        name: "htop",
+      },
+    });
+    expect(result).toMatchObject({ isError: true });
+    expect(JSON.parse((result.content[0] as { text: string }).text)).toMatchObject({
+      error: { code: "UNSUPPORTED_CAPABILITY" },
+    });
+  });
+
+  it("registers all 24 shared schemas and maps their calls to the core services", async () => {
     const { runtime, services, client } = await connectTools();
     const listed = await client.listTools();
     const tools = new Map(listed.tools.map((tool) => [tool.name, tool]));
@@ -554,6 +569,7 @@ describe("Bocal MCP tools", () => {
       "sandbox_job_status",
       "sandbox_list",
       "sandbox_network_request",
+      "sandbox_package_install",
       "sandbox_snapshot_create",
       "sandbox_snapshot_restore",
       "sandbox_status",

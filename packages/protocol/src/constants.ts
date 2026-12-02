@@ -1,8 +1,4 @@
-import {
-  ALL_CAPABILITIES,
-  BOCAL_CAPABILITIES,
-  PRIVILEGED_CAPABILITIES,
-} from "./capabilities.js";
+import { ALL_CAPABILITIES, BOCAL_CAPABILITIES, PRIVILEGED_CAPABILITIES } from "./capabilities.js";
 import type { Capability, CapabilitySet } from "./capabilities.js";
 
 export { ALL_CAPABILITIES, BOCAL_CAPABILITIES, PRIVILEGED_CAPABILITIES } from "./capabilities.js";

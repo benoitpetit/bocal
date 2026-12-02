@@ -70,9 +70,24 @@ export function createNetworkService(allowlist: readonly string[]): NetworkServi
           {
             method,
             timeout: timeoutMs,
-            lookup: (_hostname, _options, callback) => {
-              const address = addresses[0];
-              callback(null, address?.address ?? "", address?.family ?? 4);
+            lookup: (_hostname, options, callback) => {
+              const opts = options as { all?: boolean; family?: number };
+              const chosen =
+                addresses.find((entry) => entry.family === opts.family) ?? addresses[0]!;
+              if (opts.all) {
+                (
+                  callback as (
+                    error: Error | null,
+                    entries: Array<{ address: string; family: number }>,
+                  ) => void
+                )(null, [chosen]);
+              } else {
+                (callback as (error: Error | null, address: string, family: number) => void)(
+                  null,
+                  chosen.address,
+                  chosen.family,
+                );
+              }
             },
             headers: { accept: "*/*" },
           },

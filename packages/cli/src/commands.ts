@@ -4,7 +4,7 @@ import { CoreError } from "@bocal/core";
 import { LocalControlClient } from "@bocal/mcp";
 import { type ToolOutput, UuidSchema } from "@bocal/protocol";
 import type { CliArguments } from "./args.js";
-import { type CliOutput, writeCliOutput } from "./output.js";
+import { type CliOutput, writeCliDiagnostic, writeCliOutput } from "./output.js";
 
 import { inspectOperatorDaemon, startOperatorDaemon, stopOperatorDaemon } from "./server.js";
 import { type ResizeSignal, relayTerminal, type TerminalStreams } from "./terminal.js";
@@ -31,6 +31,7 @@ export const CLI_HELP = [
   "  sandbox shell <id> [--shell bash|sh|ash]",
   "  sandbox job <id> status|cancel <job-id>",
   "  sandbox file <id> read|write|list <path> [text]",
+  "  sandbox package install <id> <name> [version]",
   "  serve --stdio                  Serve MCP over stdio through the daemon",
   "  serve --http [--port <port>]   Serve MCP on loopback HTTP",
   "  help                           Show this help",
@@ -155,7 +156,10 @@ async function runDaemonCommand(context: CommandContext): Promise<number> {
 async function runSandboxCommand(context: CommandContext): Promise<number> {
   const [first, second, third, ...rest] = context.args.rest;
   const action = context.args.action;
-  const client = await daemonClient(context, action === "create" || action === "exec");
+  const client = await daemonClient(
+    context,
+    action === "create" || action === "exec" || action === "package",
+  );
   try {
     if (action === "create") {
       emit(context, {
@@ -228,6 +232,29 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       } finally {
         await terminal.close().catch(() => undefined);
       }
+    }
+    if (action === "package") {
+      if (first !== "install") {
+        throw new CoreError("INVALID_ARGUMENT", "Use package install <id> <name> [version].");
+      }
+      const id = requiredId(second);
+      if (!third) throw new CoreError("INVALID_ARGUMENT", "A package name is required.");
+      const version = rest[0];
+      writeCliDiagnostic(context.writeError, context.args.json, {
+        event: "cli.warning",
+        command: "sandbox package install",
+        detail:
+          "Package files are extracted into the guest workspace without root; guest isolation is weakened only by the added tools.",
+      });
+      emit(context, {
+        kind: "sandbox-package-install",
+        data: (await client.callTool("sandbox_package_install", {
+          sandbox_id: id,
+          name: third,
+          ...(version === undefined ? {} : { version }),
+        })) as ToolOutput<"sandbox_package_install">,
+      });
+      return 0;
     }
     if (action === "job") {
       const id = requiredId(first);

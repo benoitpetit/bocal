@@ -194,9 +194,14 @@ describe("operator configuration", () => {
         ],
       }),
     ).toMatchObject({ allow_packages: true });
-    expect(() => parseOperatorConfig({ ...operatorConfig, tunnel_allowlist: ["https://example.com"] })).toThrow();
     expect(() =>
-      parseOperatorConfig({ ...operatorConfig, package_sources: ["https://example.invalid/pkgs/"] }),
+      parseOperatorConfig({ ...operatorConfig, tunnel_allowlist: ["https://example.com"] }),
+    ).toThrow();
+    expect(() =>
+      parseOperatorConfig({
+        ...operatorConfig,
+        package_sources: ["https://example.invalid/pkgs/"],
+      }),
     ).toThrow();
   });
 

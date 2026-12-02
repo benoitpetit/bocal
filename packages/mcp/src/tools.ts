@@ -39,6 +39,8 @@ const descriptions: Record<ToolName, string> = {
   sandbox_snapshot_create: "Create a bounded workspace snapshot.",
   sandbox_snapshot_restore: "Restore a workspace snapshot into a sandbox.",
   sandbox_network_request: "Perform an operator-allowlisted HTTPS request from the host proxy.",
+  sandbox_package_install:
+    "Download a pinned APK from an operator source and extract verified files into /workspace/.pkgs.",
 };
 
 const annotations: Record<
@@ -212,6 +214,13 @@ const annotations: Record<
     idempotentHint: true,
     openWorldHint: true,
   },
+  sandbox_package_install: {
+    title: "Install a pinned package into the workspace",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
 };
 
 type ToolHandlers = { [Name in ToolName]: (input: ToolInput<Name>) => Promise<ToolOutput<Name>> };
@@ -287,6 +296,8 @@ export function createServiceToolBackend(
       services.sandboxes.assertReady(services.ownerId, input.sandbox_id);
       return services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
     },
+    sandbox_package_install: async (input) =>
+      services.packages.install(services.ownerId, input.sandbox_id, input.name, input.version),
   };
 
   const enabledCapabilities = new Set(

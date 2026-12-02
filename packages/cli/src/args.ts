@@ -160,8 +160,15 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   )
     return { command: "daemon", action: second as string, ...base };
   if (first === "sandbox" && second !== undefined) {
-    if (!["create", "list", "status", "destroy", "exec", "shell", "job", "file"].includes(second)) {
+    if (
+      !["create", "list", "status", "destroy", "exec", "shell", "job", "file", "package"].includes(
+        second,
+      )
+    ) {
       throw new Error(`Unknown sandbox action: ${second}.`);
+    }
+    if (second === "package" && third && third !== "install") {
+      throw new Error(`Unknown sandbox package action: ${third}. Use install.`);
     }
     if (second === "job" && extra[0] && !["status", "cancel"].includes(extra[0])) {
       throw new Error(`Unknown sandbox job action: ${extra[0]}. Use status or cancel.`);

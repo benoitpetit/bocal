@@ -59,6 +59,28 @@ describe("CLI arguments", () => {
     expect(() => parseArgs(["sandbox", "shell", "id", "--shell", "zsh"])).toThrow(/--shell/);
   });
 
+  it("parses the privileged package install command", () => {
+    expect(
+      parseArgs([
+        "sandbox",
+        "package",
+        "install",
+        "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        "htop",
+        "3.5.3-r0",
+        "--json",
+      ]),
+    ).toMatchObject({
+      command: "sandbox",
+      action: "package",
+      rest: ["install", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb", "htop", "3.5.3-r0"],
+      json: true,
+    });
+    expect(() => parseArgs(["sandbox", "package", "remove", "id", "htop"])).toThrow(
+      /package action/,
+    );
+  });
+
   it("accepts wait and timeout options for sandbox exec", () => {
     const args = parseArgs([
       "sandbox",

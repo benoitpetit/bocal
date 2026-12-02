@@ -651,10 +651,7 @@ export async function daemonStatus(options: DaemonOptions): Promise<DaemonStatus
             config_fingerprint?: unknown;
           };
           if (typeof marker.version === "string" && marker.version) version = marker.version;
-          if (
-            typeof marker.config_fingerprint === "string" &&
-            marker.config_fingerprint
-          ) {
+          if (typeof marker.config_fingerprint === "string" && marker.config_fingerprint) {
             configFingerprint = marker.config_fingerprint;
           }
         } else if (trimmed) {

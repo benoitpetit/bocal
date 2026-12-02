@@ -21,17 +21,10 @@ export const BOCAL_CAPABILITIES = [
  * Privileged capabilities. Each one requires a dedicated operator flag in
  * addition to an explicit allowlist entry. Never included in the default.
  */
-export const PRIVILEGED_CAPABILITIES = [
-  "package.install",
-  "shell.root",
-  "network.tunnel",
-] as const;
+export const PRIVILEGED_CAPABILITIES = ["package.install", "shell.root", "network.tunnel"] as const;
 
 /** Canonical union of every capability known to the protocol. */
-export const ALL_CAPABILITIES = [
-  ...BOCAL_CAPABILITIES,
-  ...PRIVILEGED_CAPABILITIES,
-] as const;
+export const ALL_CAPABILITIES = [...BOCAL_CAPABILITIES, ...PRIVILEGED_CAPABILITIES] as const;
 
 export type CapabilitySet = readonly Capability[];
 

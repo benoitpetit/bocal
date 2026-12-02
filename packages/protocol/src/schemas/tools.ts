@@ -252,6 +252,21 @@ export const ToolSchemas = {
       body_b64: canonicalBase64Schema(1_048_576),
     }),
   },
+  sandbox_package_install: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      name: z.string().min(1).max(128),
+      version: z.string().min(1).max(128).optional(),
+      request_id: UuidSchema.optional(),
+    }),
+    output: z.strictObject({
+      sandbox_id: UuidSchema,
+      name: z.string().max(128),
+      version: z.string().max(128),
+      files: z.array(guestPathSchema("file")).max(256),
+      bin: guestPathSchema("file").optional(),
+    }),
+  },
 } as const;
 
 /**
@@ -266,6 +281,7 @@ export const TOOL_CAPABILITIES: Partial<Record<ToolName, Capability>> = {
   sandbox_snapshot_create: "snapshot",
   sandbox_snapshot_restore: "snapshot",
   sandbox_network_request: "network.allowlist",
+  sandbox_package_install: "package.install",
 };
 
 export type ToolName = keyof typeof ToolSchemas;

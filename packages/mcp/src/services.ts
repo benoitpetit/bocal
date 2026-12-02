@@ -32,6 +32,7 @@ import {
 import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
 import { SandboxListService } from "./list-cursors.js";
 import { createNetworkService, type NetworkService } from "./network-service.js";
+import { createPackageService, type PackageService } from "./package-service.js";
 import type { RecoveryRecord } from "./recovery.js";
 import { createSnapshotService, type SnapshotService } from "./snapshot-service.js";
 import { type AgentTerminalService, createTerminalService } from "./terminal-service.js";
@@ -51,6 +52,8 @@ export interface BocalServicesOptions {
   allowSnapshots?: boolean;
   allowBrowserWorkers?: boolean;
   allowPackages?: boolean;
+  packageSources?: readonly string[];
+  packagePins?: readonly { name: string; version: string; sha256: string }[];
   allowGuestRoot?: boolean;
   allowTunnel?: boolean;
   networkAllowlist?: readonly string[];
@@ -69,6 +72,7 @@ export interface BocalServices {
   readonly mutations: FileMutationService;
   readonly snapshots: SnapshotService;
   readonly network: NetworkService;
+  readonly packages: PackageService;
   capabilities(): ToolOutput<"sandbox_capabilities">;
   shutdown(): Promise<void>;
 }
@@ -265,6 +269,14 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   const mutations = createFileMutationService(jobs, sandboxes);
   const snapshots = createSnapshotService(files, mutations, options.allowSnapshots === true);
   const network = createNetworkService(networkAllowlist);
+  const packages = createPackageService({
+    enabled: options.allowPackages === true,
+    sources: options.packageSources ?? [],
+    pins: options.packagePins ?? [],
+    files,
+    mutations,
+    sandboxes,
+  });
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
       spec_version: SPEC_VERSION,
@@ -331,6 +343,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     mutations,
     snapshots,
     network,
+    packages,
     capabilities,
     shutdown,
   };

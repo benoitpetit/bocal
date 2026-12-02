@@ -30,6 +30,7 @@ const expectedTools = [
   "sandbox_snapshot_create",
   "sandbox_snapshot_restore",
   "sandbox_network_request",
+  "sandbox_package_install",
 ];
 
 describe("Bocal 0.2 contract schemas", () => {
