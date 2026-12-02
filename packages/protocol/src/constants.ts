@@ -11,7 +11,7 @@ export const RELEASE_STATUS = "published" as const;
 
 export const BOCAL_IMAGE_ID = "bocal-unkernel-aarch64-v1" as const;
 export const IMAGE_MANIFEST_SHA256 =
-  "cb84a2ebd3f27b58939c1e480f1dc556db0fd936ec9dec6974119eb231dd18da" as const;
+  "c4afa4f006623ce9cb66f6bc2bcba51884f9163ac7903976fe9e65286d1a830a" as const;
 export const UNKERNEL_RUNTIME_VERSION = "0.2.0-261128-df6d726" as const;
 export const KERNEL_DEPENDENCY_PIN = "0.2.0-261128-df6d726" as const;
 

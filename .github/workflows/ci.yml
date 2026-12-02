@@ -51,6 +51,11 @@ jobs:
       - name: Build pinned Unkernel Linux guest image
         run: pnpm build:image:unkernel
 
+      - name: Debug image inputs
+        run: |
+          sha256sum .build/unkernel-image/bocal-guestd .build/unkernel-image/bocal-net
+          (cd .build/unkernel-source/guest/distro/bocal/rootfs && find . -type f -print0 | sort -z | xargs -0 sha256sum | head -200)
+
       - name: Verify pinned Unkernel image and manifest
         run: pnpm test:image:unkernel
 
