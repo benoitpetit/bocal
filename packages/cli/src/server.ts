@@ -96,6 +96,8 @@ export async function createOperatorServices(options: {
     allowGuestRoot: options.config.allow_guest_root,
     allowTunnel: options.config.allow_tunnel,
     networkAllowlist: options.config.network_allowlist,
+    tunnelAllowlist: options.config.tunnel_allowlist,
+    tunnelMaxRequests: options.config.tunnel_max_requests,
     policy: {
       defaultRuntime: options.config.default_runtime,
       defaultImage: options.config.allowed_images[0] ?? IMAGE_ID,

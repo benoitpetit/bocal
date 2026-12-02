@@ -246,6 +246,7 @@ export const ToolSchemas = {
       url: z.string().max(2048),
       method: z.enum(["GET", "HEAD"]).optional().meta({ default: "GET" }),
       timeout_ms: z.number().int().min(1).max(30_000).optional().meta({ default: 10_000 }),
+      tunnel: z.boolean().optional().meta({ default: false }),
     }),
     output: z.strictObject({
       status: z.number().int().min(100).max(599),
@@ -281,7 +282,6 @@ export const TOOL_CAPABILITIES: Partial<Record<ToolName, Capability>> = {
   sandbox_terminal_close: "terminal",
   sandbox_snapshot_create: "snapshot",
   sandbox_snapshot_restore: "snapshot",
-  sandbox_network_request: "network.allowlist",
   sandbox_package_install: "package.install",
 };
 

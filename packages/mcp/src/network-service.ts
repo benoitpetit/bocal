@@ -56,9 +56,17 @@ export interface NetworkService {
   ): Promise<{ status: number; content_type: string; body_b64: string }>;
 }
 
-export function createNetworkService(allowlist: readonly string[]): NetworkService {
+export function createNetworkService(
+  allowlist: readonly string[],
+  maxRequests = Number.POSITIVE_INFINITY,
+): NetworkService {
+  let remaining = maxRequests;
   return {
     async request(rawUrl, method, timeoutMs) {
+      if (remaining < 1) {
+        throw new CoreError("QUOTA_EXCEEDED", "Network request budget is exhausted.");
+      }
+      remaining -= 1;
       const url = validateNetworkTarget(rawUrl, allowlist);
       const addresses = await lookup(url.hostname, { all: true, verbatim: true });
       if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {

@@ -183,6 +183,39 @@ describe("effective capability contract", () => {
     expect(browser?.capabilities).not.toContain("fs.read");
   });
 
+  it("gates tunnel requests on the network.tunnel capability", async () => {
+    const denied = await connectTools({ allowTunnel: false });
+    const rejected = await denied.client.callTool({
+      name: "sandbox_network_request",
+      arguments: {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        url: "https://example.com",
+        tunnel: true,
+      },
+    });
+    expect(JSON.parse((rejected.content[0] as { text: string }).text)).toMatchObject({
+      error: { code: "UNSUPPORTED_CAPABILITY" },
+    });
+    await denied.client.close();
+    await denied.services.shutdown();
+
+    const allowed = await connectTools({ allowTunnel: true });
+    const created = structured<{ sandbox: { sandbox_id: string } }>(
+      await allowed.client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    const accepted = await allowed.client.callTool({
+      name: "sandbox_network_request",
+      arguments: { sandbox_id: created.sandbox_id, url: "https://example.com", tunnel: true },
+    });
+    // The origin is not allowlisted in the mock harness; the capability gate
+    // has already passed, so the failure comes from the proxy itself.
+    expect(JSON.parse((accepted.content[0] as { text: string }).text)).not.toMatchObject({
+      error: { code: "UNSUPPORTED_CAPABILITY" },
+    });
+    await allowed.client.close();
+    await allowed.services.shutdown();
+  });
+
   it("gates guest root execution on both the flag and the capability", async () => {
     const denied = await connectTools();
     const rejected = await denied.client.callTool({

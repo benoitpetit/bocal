@@ -294,7 +294,8 @@ export function createServiceToolBackend(
       services.snapshots.restore(services.ownerId, input.snapshot_id, input.sandbox_id),
     sandbox_network_request: async (input) => {
       services.sandboxes.assertReady(services.ownerId, input.sandbox_id);
-      return services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
+      const service = input.tunnel === true ? services.tunnel : services.network;
+      return service.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
     },
     sandbox_package_install: async (input) =>
       services.packages.install(services.ownerId, input.sandbox_id, input.name, input.version),
@@ -322,6 +323,18 @@ export function createServiceToolBackend(
         return Promise.reject(
           new CoreError("UNSUPPORTED_CAPABILITY", "Guest root requires capability shell.root."),
         );
+      }
+      if (name === "sandbox_network_request") {
+        const tunneled = (input as { tunnel?: unknown })?.tunnel === true;
+        const needed = tunneled ? "network.tunnel" : "network.allowlist";
+        if (!enabledCapabilities.has(needed)) {
+          return Promise.reject(
+            new CoreError(
+              "UNSUPPORTED_CAPABILITY",
+              `Network requests require capability ${needed}.`,
+            ),
+          );
+        }
       }
       const handler = handlers[name] as (value: unknown) => Promise<unknown>;
       return handler(validateInput(name, input));
