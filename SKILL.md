@@ -102,7 +102,7 @@ Use `--json` for compact machine-readable output. `sandbox create` returns immed
 
 ## MCP tools
 
-All 23 tools are listed by `tools/list` with input and output schemas. Use `sandbox_capabilities` first to discover the effective runtimes, images, capabilities, and limits.
+All 24 tools are listed by `tools/list` with input and output schemas. Use `sandbox_capabilities` first to discover the effective runtimes, images, capabilities, and limits.
 
 | Group | Tools |
 | --- | --- |
@@ -110,7 +110,7 @@ All 23 tools are listed by `tools/list` with input and output schemas. Use `sand
 | Jobs | `sandbox_exec`, `sandbox_job_status`, `sandbox_job_cancel` |
 | Files | `sandbox_file_read`, `sandbox_file_write`, `sandbox_file_list`, `sandbox_file_mkdir`, `sandbox_file_delete`, `sandbox_file_rename`, `sandbox_file_append` |
 | Terminal | `sandbox_terminal_open`, `sandbox_terminal_write`, `sandbox_terminal_read`, `sandbox_terminal_resize`, `sandbox_terminal_close` |
-| Other | `sandbox_snapshot_create`, `sandbox_snapshot_restore`, `sandbox_network_request` |
+| Other | `sandbox_snapshot_create`, `sandbox_snapshot_restore`, `sandbox_network_request`, `sandbox_package_install` |
 
 Rules to follow:
 
@@ -124,9 +124,11 @@ Rules to follow:
 
 `allow_agent_terminal`, `allow_snapshots` and `allow_browser_workers` are all disabled by default. Snapshot tools return `UNSUPPORTED_CAPABILITY` until `allow_snapshots` is enabled. `allow_browser_workers` only advertises the experimental browser profile in `sandbox_capabilities`; it does not add an executable runtime to the local daemon. `network` defaults to `none`; `sandbox_network_request` requires an operator-configured HTTPS allowlist.
 
+Three privileged modes are also off by default: `allow_packages`, `allow_guest_root` and `allow_tunnel`. Each requires **both** the operator flag and the capability (`package.install`, `shell.root`, `network.tunnel`) in `allowed_capabilities`; otherwise the call returns `UNSUPPORTED_CAPABILITY`. `sandbox_package_install` places verified files under `/workspace/.pkgs/<name>` and returns a suggested `bin` path. `sandbox_exec` accepts `run_as_root: true` only with `shell.root`; the guest still cannot reach the network and the host process is never run as root. `sandbox_network_request` accepts `tunnel: true` only with `network.tunnel`, using `tunnel_allowlist` and a bounded request budget.
+
 ## Configuration
 
-Pass `--config <path>` to load an operator JSON config. It is opened without following symlinks, bounded to 64 KiB, and cannot be changed through MCP. Common keys: `default_runtime`, `allowed_images`, `network`, `network_allowlist`, `host_isolation`, `max_sandboxes`, `max_concurrent_jobs`, `memory_mib_max`, `ttl_ms_max`, `max_exec_ms`, `max_output_bytes`, `max_file_bytes`, `allow_agent_terminal`.
+Pass `--config <path>` to load an operator JSON config. It is opened without following symlinks, bounded to 64 KiB, and cannot be changed through MCP. Common keys: `default_runtime`, `allowed_images`, `network`, `network_allowlist`, `host_isolation`, `max_sandboxes`, `max_concurrent_jobs`, `memory_mib_max`, `ttl_ms_max`, `max_exec_ms`, `max_output_bytes`, `max_file_bytes`, `allow_agent_terminal`, `allow_snapshots`, `allow_packages`, `package_sources`, `package_pins`, `allow_guest_root`, `allow_tunnel`, `tunnel_allowlist`, `tunnel_max_requests`. The daemon restarts when this config changes.
 
 Set `host_isolation` to `"required"` to fail closed when hardened worker namespaces and cgroup controls are unavailable. `bocal doctor` and `sandbox_capabilities` report the effective mode. There is no `set_policy` tool: policy belongs to the human operator.
 
@@ -141,7 +143,7 @@ Requires a bearer token of at least 16 characters, a loopback `Host` header, JSO
 ## Safety notes
 
 - Bocal is single-user and experimental, not a boundary for hostile code.
-- Never run it as root.
+- Never run the Bocal host process as root. Guest root (`--root`) is a separate, opt-in mode that weakens guest isolation only.
 - Never place the HTTP token in a URL or a log.
 - Do not assume compatibility with every MCP client; only programmatic SDK tests are documented.
 - Destroy sandboxes you created when finished.

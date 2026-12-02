@@ -66,6 +66,32 @@ Node path and checkout before installation. The real-guest check is
 `pnpm test:seccomp:real`; both report `NOT_RUN` when the host cannot provide
 the hardened scope.
 
+## Privileged guest modes
+
+Three optional modes are disabled by default and must be enabled one by one in
+the operator config. Each one also requires the matching capability in
+`allowed_capabilities`; a flag alone never activates it, and an agent cannot
+enable any of them through MCP.
+
+- `allow_packages` (`package.install`) downloads a pinned `.apk` from an HTTPS
+  directory allowlist, checks its SHA-256, extracts only safe regular files into
+  `/workspace/.pkgs`, and never writes to guest system directories. The guest
+  keeps UID 1000 and has no network.
+- `allow_guest_root` (`shell.root`) lets a single `sandbox_exec` run as guest
+  UID 0. This is **weakened isolation inside the guest only**: the Bocal host
+  process still refuses to run as root, the job stays in its cgroup and keeps
+  the timeout, output and stop-evidence limits, and `.bocal-control` remains
+  off-limits. The CLI requires `--root --yes` and emits a warning on stderr.
+- `allow_tunnel` (`network.tunnel`) adds a bounded HTTPS request proxy with its
+  own origin allowlist and request budget. The guest still has no network
+  stack; only the host proxy performs DNS and HTTP, with the same SSRF checks
+  as the existing allowlist proxy.
+
+`bocal doctor` reports each mode as `warning` when enabled and `ok` otherwise.
+`sandbox_capabilities` lists the effective capabilities. The daemon records a
+fingerprint of the operator config and restarts when it changes, so a previous
+set of security flags cannot stay active silently.
+
 ## Supported versions
 
 Bocal is publicly released and installable with `npm install --global bocal`.

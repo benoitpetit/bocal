@@ -120,6 +120,23 @@ export async function checkReleaseReadiness(root, options = {}) {
     ...status(Boolean(sbom), sbom ? "Guest SBOM is present." : "Guest SBOM is absent."),
   });
 
+  const privilegedDocs = security;
+  const privilegedDocumented = [
+    "allow_packages",
+    "allow_guest_root",
+    "allow_tunnel",
+    "weakened isolation",
+  ].every((term) => privilegedDocs.includes(term));
+  checks.push({
+    id: "privileged-mode-docs",
+    ...status(
+      privilegedDocumented,
+      privilegedDocumented
+        ? "Privileged opt-ins and their isolation warning are documented."
+        : "Privileged opt-ins or their isolation warning are missing from SECURITY.md.",
+    ),
+  });
+
   const lockfile = await read("pnpm-lock.yaml");
   checks.push({
     id: "lockfile",

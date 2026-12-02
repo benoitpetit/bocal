@@ -30,10 +30,11 @@ auto-restarts an outdated daemon.
 | `--config <path>` | path | Operator configuration JSON file. |
 | `--data-dir <path>` | absolute path | Private data directory; overrides configuration. |
 | `--log-level <level>` | `silent`, `error`, `info`, `debug` | `info` by default. `debug` warns that logs may contain operational metadata. |
-| `--yes` | — | Confirms destructive actions (`daemon stop`) and `bocal update`. |
+| `--yes` | — | Confirms destructive actions (`daemon stop`), `bocal update` and guest root execution. |
 | `--check` | — | With `update`, reports available updates without installing. |
 | `--shell <name>` | `bash`, `sh`, `ash` | PTY shell for `sandbox shell`. `bash` by default. |
 | `--wait` | — | With `sandbox exec`, wait for the job result instead of returning only the `job_id`. |
+| `--root` | — | With `sandbox exec`, run as guest UID 0; requires `--yes` and the operator opt-in. |
 | `--timeout <ms>` | 1 to 60000 | Wait timeout for `--wait`. 10000 ms by default. |
 | `--port <port>` | 1 to 65535 | Local HTTP server port. 3000 by default. |
 | `--stdio` | — | Stdio mode for `serve`. |
@@ -151,7 +152,12 @@ interpolation by the host shell. Without `--wait`, the command returns a
 bocal sandbox exec <id> 'printf hello; printf error >&2'
 bocal sandbox exec <id> 'echo done' --wait
 bocal sandbox exec <id> 'make test' --wait --timeout 60000
+bocal sandbox exec <id> 'id -u' --root --yes --wait
 ```
+
+`--root` runs the command as guest UID 0. It requires the operator flags
+`allow_guest_root: true` and `shell.root` in `allowed_capabilities`; the CLI
+prints a warning on stderr and host root remains refused.
 
 With `--wait`, the CLI polls `sandbox_job_status` until the job finishes or the
 `--timeout` expires, then prints a readable summary (exit code, duration,
@@ -214,6 +220,21 @@ bocal sandbox file <id> write /workspace/notes.txt 'a text'
 Symlinks are refused for file operations. To create a directory, rename or
 delete a path, use the MCP tools `sandbox_file_mkdir`, `sandbox_file_rename`
 and `sandbox_file_delete`.
+
+### `bocal sandbox package install <id> <name> [version]`
+
+Downloads a pinned APK from the operator's `package_sources`, verifies its
+SHA-256 against `package_pins`, and extracts safe regular files into
+`/workspace/.pkgs/<name>`. It requires `allow_packages: true` and the
+`package.install` capability. The guest keeps UID 1000 and its network stays
+disabled.
+
+```sh
+bocal sandbox package install <id> htop 3.5.3-r0
+```
+
+The result includes the extracted file list and a suggested `bin` path. Use
+that absolute path to run the tool through `sandbox exec`.
 
 ### `bocal serve --stdio`
 

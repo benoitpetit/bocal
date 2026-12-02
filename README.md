@@ -64,7 +64,11 @@ Bocal is experimental and single-user. It is not designed as a boundary for
 hostile workloads or multi-tenant use. On Linux, operators can set
 `host_isolation` to `"required"` to fail closed when the hardened worker
 namespaces and cgroup controls are unavailable. `bocal doctor` and
-`sandbox_capabilities` report the effective mode. Read the
+`sandbox_capabilities` report the effective mode. Three optional privileged
+modes — verified package installation, guest UID 0 execution and a bounded
+request tunnel — are disabled by default and require both an operator flag and
+a matching capability. Guest root weakens guest isolation; the Bocal host
+process is still never run as root. Read the
 [security policy](SECURITY.md) before using it with untrusted work.
 
 ## Build from source

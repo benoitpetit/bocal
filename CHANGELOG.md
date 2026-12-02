@@ -6,6 +6,19 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+### Added
+
+- Three independent, disabled-by-default privileged modes: `allow_packages`, `allow_guest_root` and `allow_tunnel`. Each needs both the operator flag and the matching capability (`package.install`, `shell.root`, `network.tunnel`).
+- `sandbox_package_install` and `bocal sandbox package install <id> <name> [version]` install pinned, verified packages into `/workspace/.pkgs` without guest root or guest network.
+- `sandbox_exec` accepts `run_as_root: true` and the CLI accepts `sandbox exec --root --yes`; the command runs as guest UID 0 with the host process still non-root and all job limits intact.
+- `sandbox_network_request` accepts `tunnel: true`, using a dedicated HTTPS allowlist and a bounded request budget through the host proxy; the guest remains networkless.
+- Privileged capabilities are gated in the MCP tool backend as well as in core, the daemon restarts when the operator config changes, and `bocal doctor` reports each mode as a warning when enabled.
+- Re-pinned guest image with optional guest root support; manifest, trust roots, locks, SBOM and notices updated together.
+
+### Fixed
+
+- DNS pinning in host proxies now returns an address array when Node passes `all: true`, restoring HTTPS egress on current Node versions.
+
 ## [0.1.9] — 2026-12-02
 
 ### Added

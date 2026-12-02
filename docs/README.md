@@ -180,6 +180,18 @@ MCP. The most useful settings:
 | `allow_agent_terminal` | `false` | enables the `sandbox_terminal_*` tools for agents |
 | `allow_snapshots` | `false` | enables `sandbox_snapshot_create` and `sandbox_snapshot_restore` |
 | `allow_browser_workers` | `false` | advertises the experimental browser profile in `sandbox_capabilities`; it does not add an executable runtime to the local daemon (browser execution requires embedding the private package and supplying a kernel factory) |
+| `allow_packages` | `false` | enables `sandbox_package_install` and `bocal sandbox package install` |
+| `package_sources` | `[]` | HTTPS directory URLs used to download pinned APKs (max 32) |
+| `package_pins` | `[]` | `{name, version, sha256}` entries; a package is installable only when pinned |
+| `allow_guest_root` | `false` | allows `run_as_root: true` on `sandbox_exec` / `bocal sandbox exec --root --yes` |
+| `allow_tunnel` | `false` | allows `tunnel: true` on `sandbox_network_request` |
+| `tunnel_allowlist` | `[]` | HTTPS origins for the tunnel proxy (max 32) |
+| `tunnel_max_requests` | `60` | request budget per daemon (1..600) |
+
+The three privileged flags are independent and all default to `false`. An agent
+must also hold the matching capability (`package.install`, `shell.root`,
+`network.tunnel`) in `allowed_capabilities`; a flag alone does not expose it.
+The daemon records a fingerprint of this config and restarts when it changes.
 
 There is no MCP `set_policy` tool: policy is defined by the human operator,
 never by the agent. A request that exceeds a limit is refused with

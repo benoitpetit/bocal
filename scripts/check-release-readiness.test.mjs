@@ -14,6 +14,7 @@ test("release readiness records the current distribution gates", async () => {
   assert.equal(byId.get("image-manifest")?.status, "ok");
   assert.equal(byId.get("third-party-notices")?.status, "ok");
   assert.equal(byId.get("guest-sbom")?.status, "ok");
+  assert.equal(byId.get("privileged-mode-docs")?.status, "ok");
   assert.equal(report.ready, true);
 });
 
