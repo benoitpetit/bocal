@@ -6,6 +6,8 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.1.10] — 2026-12-02
+
 ### Added
 
 - Three independent, disabled-by-default privileged modes: `allow_packages`, `allow_guest_root` and `allow_tunnel`. Each needs both the operator flag and the matching capability (`package.install`, `shell.root`, `network.tunnel`).
@@ -18,11 +20,6 @@ Changelog conventions. **A public release is available**; see
 ### Fixed
 
 - DNS pinning in host proxies now returns an address array when Node passes `all: true`, restoring HTTPS egress on current Node versions.
-
-## [0.1.9] — 2026-12-02
-
-### Added
-
 - `bocal daemon start` records the daemon version and restarts automatically when an older daemon is still listening, with the version shown by `bocal daemon status`.
 
 ## [0.1.8] — 2026-12-01
@@ -105,7 +102,7 @@ Changelog conventions. **A public release is available**; see
 - Global npm installs now bundle every runtime dependency instead of leaving
   empty package directories, and the CLI entry point resolves the global bin
   symlink before deciding whether to run.
-- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.9.tgz`).
+- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.10.tgz`).
 - False positives `noTemplateCurlyInString` on Alpine shell literals in the
   license scripts.
 
