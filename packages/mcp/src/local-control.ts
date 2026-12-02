@@ -703,7 +703,8 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonStatus>
         `${JSON.stringify({ version: PRODUCT_VERSION, config_fingerprint: fingerprint })}\n`,
         { mode: 0o600 },
       );
-      return current;
+      const ready = await daemonStatus(options);
+      return ready.active ? ready : current;
     }
     await new Promise((done) => setTimeout(done, 25));
   }
