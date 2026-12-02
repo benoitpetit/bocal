@@ -2,7 +2,7 @@
   "schema_version": 1,
   "image_id": "bocal-unkernel-aarch64-v1",
   "image_digest": "3552e657446f45cf9ec19ab8cf8439c9d1c77d50f1f373254fdb29b3a47dc0fd",
-  "rootfs_sha256": "68c27d7fc5733f00a20c6e5faa1ce4f4fbf00372ebeccabba7d8f01a06e8a7bc",
+  "rootfs_sha256": "07d13e8c79d5c33d58ef85d95bfd1e78b39c4786d4cda8c14c52113d571d2541",
   "aports_repository": "https://gitlab.alpinelinux.org/alpine/aports",
   "recipes": [
     {
