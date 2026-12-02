@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 
 export type LogLevel = "silent" | "error" | "info" | "debug";
 export type ShellProfile = "bash" | "sh" | "ash";
+export type NetworkMethod = "GET" | "HEAD";
 const shellProfiles = new Set<ShellProfile>(["bash", "sh", "ash"]);
 
 export type CliCommand =
@@ -28,6 +29,8 @@ export interface CliArguments {
   shell: ShellProfile;
   wait: boolean;
   root: boolean;
+  tunnel: boolean;
+  method: NetworkMethod;
   timeoutMs: number;
   port: number;
   action?: string;
@@ -52,6 +55,8 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let shell: ShellProfile = "bash";
   let wait = false;
   let root = false;
+  let tunnel = false;
+  let method: NetworkMethod = "GET";
   let timeoutMs = 10_000;
   let port = 3_000;
   const positionals: string[] = [];
@@ -97,6 +102,15 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       wait = true;
     } else if (argument === "--root") {
       root = true;
+    } else if (argument === "--tunnel") {
+      tunnel = true;
+    } else if (argument === "--method") {
+      const value = optionValue(argv, index, argument);
+      if (value !== "GET" && value !== "HEAD") {
+        throw new Error("--method must be GET or HEAD.");
+      }
+      method = value;
+      index += 1;
     } else if (argument === "--timeout") {
       const value = optionValue(argv, index, argument);
       timeoutMs = Number(value);
@@ -127,6 +141,8 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     shell,
     wait,
     root,
+    tunnel,
+    method,
     timeoutMs,
     port,
     rest: [] as string[],
@@ -166,14 +182,26 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     return { command: "daemon", action: second as string, ...base };
   if (first === "sandbox" && second !== undefined) {
     if (
-      !["create", "list", "status", "destroy", "exec", "shell", "job", "file", "package"].includes(
-        second,
-      )
+      ![
+        "create",
+        "list",
+        "status",
+        "destroy",
+        "exec",
+        "shell",
+        "job",
+        "file",
+        "package",
+        "network",
+      ].includes(second)
     ) {
       throw new Error(`Unknown sandbox action: ${second}.`);
     }
     if (second === "package" && third && third !== "install") {
       throw new Error(`Unknown sandbox package action: ${third}. Use install.`);
+    }
+    if (second === "network" && third && third !== "request") {
+      throw new Error(`Unknown sandbox network action: ${third}. Use request.`);
     }
     if (second === "job" && extra[0] && !["status", "cancel"].includes(extra[0])) {
       throw new Error(`Unknown sandbox job action: ${extra[0]}. Use status or cancel.`);

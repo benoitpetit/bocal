@@ -27,6 +27,8 @@ describe("CLI arguments", () => {
       shell: "bash",
       wait: false,
       root: false,
+      tunnel: false,
+      method: "GET",
       timeoutMs: 10_000,
       port: 3_000,
       rest: [],
@@ -58,6 +60,33 @@ describe("CLI arguments", () => {
       json: true,
     });
     expect(() => parseArgs(["sandbox", "shell", "id", "--shell", "zsh"])).toThrow(/--shell/);
+  });
+
+  it("parses the network request command with tunnel options", () => {
+    expect(
+      parseArgs([
+        "sandbox",
+        "network",
+        "request",
+        "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        "https://example.com",
+        "--tunnel",
+        "--method",
+        "HEAD",
+      ]),
+    ).toMatchObject({
+      command: "sandbox",
+      action: "network",
+      rest: ["request", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb", "https://example.com"],
+      tunnel: true,
+      method: "HEAD",
+    });
+    expect(() => parseArgs(["sandbox", "network", "ping", "id", "https://example.com"])).toThrow(
+      /network action/,
+    );
+    expect(() =>
+      parseArgs(["sandbox", "network", "request", "id", "https://example.com", "--method", "POST"]),
+    ).toThrow(/--method/);
   });
 
   it("parses the guest root flag for sandbox exec", () => {

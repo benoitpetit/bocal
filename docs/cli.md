@@ -236,6 +236,18 @@ bocal sandbox package install <id> htop 3.5.3-r0
 The result includes the extracted file list and a suggested `bin` path. Use
 that absolute path to run the tool through `sandbox exec`.
 
+### `bocal sandbox network request <id> <url> [--tunnel] [--method GET|HEAD]`
+
+Performs a host-side HTTPS request for a sandbox. Without `--tunnel`, the
+operator `network_allowlist` applies. With `--tunnel`, the privileged
+`network.tunnel` capability, `tunnel_allowlist` and the request budget apply;
+a warning is printed on stderr.
+
+```sh
+bocal sandbox network request <id> https://example.com/
+bocal sandbox network request <id> https://example.com/ --tunnel --method HEAD
+```
+
 ### `bocal-net` (in the guest)
 
 With `allow_tunnel` and `network.tunnel` enabled, a guest command can issue a

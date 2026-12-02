@@ -41,7 +41,12 @@ function cliCommandLabel(args: CliArguments) {
     case "daemon":
       return `daemon ${args.action ?? ""}`.trim();
     case "sandbox": {
-      const subcommand = args.action === "file" || args.action === "job" ? args.rest[1] : undefined;
+      const indexed = args.action === "file" || args.action === "job";
+      const subcommand = indexed
+        ? args.rest[1]
+        : ["package", "network"].includes(args.action ?? "")
+          ? args.rest[0]
+          : undefined;
       return ["sandbox", args.action, subcommand].filter(Boolean).join(" ");
     }
     case "serve-stdio":

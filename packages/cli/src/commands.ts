@@ -33,13 +33,15 @@ export const CLI_HELP = [
   "  sandbox job <id> status|cancel <job-id>",
   "  sandbox file <id> read|write|list <path> [text]",
   "  sandbox package install <id> <name> [version]",
+  "  sandbox network request <id> <url> [--tunnel] [--method GET|HEAD]",
   "  serve --stdio                  Serve MCP over stdio through the daemon",
   "  serve --http [--port <port>]   Serve MCP on loopback HTTP",
   "  help                           Show this help",
   "",
   "Options: --config <path> --data-dir <path> --log-level <level>",
   "         --json --yes --check --shell <bash|sh|ash>",
-  "         --wait --root --timeout <ms> --port <port> --stdio --http",
+  "         --wait --root --tunnel --method <GET|HEAD> --timeout <ms>",
+  "         --port <port> --stdio --http",
   "",
   "Results are readable by default; --json prints compact JSON.",
 ].join("\n");
@@ -271,6 +273,30 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
           name: third,
           ...(version === undefined ? {} : { version }),
         })) as ToolOutput<"sandbox_package_install">,
+      });
+      return 0;
+    }
+    if (action === "network") {
+      if (first !== "request") {
+        throw new CoreError("INVALID_ARGUMENT", "Use network request <id> <url>.");
+      }
+      const id = requiredId(second);
+      if (!third) throw new CoreError("INVALID_ARGUMENT", "A URL is required.");
+      if (context.args.tunnel) {
+        writeCliDiagnostic(context.writeError, context.args.json, {
+          event: "cli.warning",
+          command: "sandbox network request --tunnel",
+          detail: "Using the privileged network.tunnel capability and its bounded request budget.",
+        });
+      }
+      emit(context, {
+        kind: "sandbox-network-request",
+        data: (await client.callTool("sandbox_network_request", {
+          sandbox_id: id,
+          url: third,
+          method: context.args.method,
+          ...(context.args.tunnel ? { tunnel: true } : {}),
+        })) as ToolOutput<"sandbox_network_request">,
       });
       return 0;
     }

@@ -15,6 +15,7 @@ Changelog conventions. **A public release is available**; see
 - `sandbox_exec` accepts `run_as_root: true` and the CLI accepts `sandbox exec --root --yes`; the command runs as guest UID 0 with the host process still non-root and all job limits intact.
 - `sandbox_network_request` accepts `tunnel: true`, using a dedicated HTTPS allowlist and a bounded request budget through the host proxy; the guest remains networkless.
 - Guest commands can issue bounded HTTPS GET/HEAD requests with `bocal-net`, relayed through GSP/IPC to the same host proxy; the allowlist stays host-side.
+- CLI `sandbox network request <id> <url> [--tunnel] [--method GET|HEAD]` and clearer help for all privileged modes.
 - Privileged capabilities are gated in the MCP tool backend as well as in core, the daemon restarts when the operator config changes, and `bocal doctor` reports each mode as a warning when enabled.
 - Re-pinned guest image with optional guest root support; manifest, trust roots, locks, SBOM and notices updated together.
 

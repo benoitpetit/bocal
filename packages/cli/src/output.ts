@@ -22,7 +22,8 @@ export type CliOutput =
   | { kind: "sandbox-file-read"; data: ToolOutput<"sandbox_file_read"> }
   | { kind: "sandbox-file-write"; data: ToolOutput<"sandbox_file_write"> }
   | { kind: "sandbox-file-list"; data: ToolOutput<"sandbox_file_list"> }
-  | { kind: "sandbox-package-install"; data: ToolOutput<"sandbox_package_install"> };
+  | { kind: "sandbox-package-install"; data: ToolOutput<"sandbox_package_install"> }
+  | { kind: "sandbox-network-request"; data: ToolOutput<"sandbox_network_request"> };
 
 export type CliDiagnostic =
   | { event: "cli.debug_logging_enabled"; warning: string }
@@ -178,6 +179,11 @@ function humanOutput(output: CliOutput): string {
             )
           : "Directory is empty.",
         ...(output.data.next_cursor ? [`Next page cursor: ${output.data.next_cursor}`] : []),
+      ].join("\n");
+    case "sandbox-network-request":
+      return [
+        `HTTP ${output.data.status} (${output.data.content_type})`,
+        `Body: ${output.data.body_b64.length} base64 characters`,
       ].join("\n");
     case "sandbox-package-install":
       return [
