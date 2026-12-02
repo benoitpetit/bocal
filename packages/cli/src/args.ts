@@ -27,6 +27,7 @@ export interface CliArguments {
   yes: boolean;
   shell: ShellProfile;
   wait: boolean;
+  root: boolean;
   timeoutMs: number;
   port: number;
   action?: string;
@@ -50,6 +51,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let check = false;
   let shell: ShellProfile = "bash";
   let wait = false;
+  let root = false;
   let timeoutMs = 10_000;
   let port = 3_000;
   const positionals: string[] = [];
@@ -93,6 +95,8 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       index += 1;
     } else if (argument === "--wait") {
       wait = true;
+    } else if (argument === "--root") {
+      root = true;
     } else if (argument === "--timeout") {
       const value = optionValue(argv, index, argument);
       timeoutMs = Number(value);
@@ -122,6 +126,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     yes,
     shell,
     wait,
+    root,
     timeoutMs,
     port,
     rest: [] as string[],

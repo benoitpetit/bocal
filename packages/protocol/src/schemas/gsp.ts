@@ -49,6 +49,7 @@ export const ExecStartRequestSchema = z.strictObject({
     env: EnvironmentSchema,
     timeout_ms: z.number().int().min(1).max(60_000),
     max_output_bytes: z.number().int().min(1).max(262_144),
+    root: z.boolean().optional().meta({ default: false }),
   }),
 });
 export const ExecCancelRequestSchema = z.strictObject({

@@ -241,6 +241,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     idempotencyStore,
     logger,
     maxJobsPerSandbox: 64,
+    allowGuestRoot: options.allowGuestRoot === true && effectiveCapabilities.includes("shell.root"),
   });
   const files = new FileService({ sandboxes, clock, idempotencyStore, logger });
   const sandboxList = new SandboxListService(sandboxes, { clock });

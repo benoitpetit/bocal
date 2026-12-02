@@ -28,6 +28,7 @@ export const CLI_HELP = [
   "  sandbox destroy <id>           Destroy one sandbox",
   "  sandbox exec <id> <command>    Run a non-interactive command",
   "                                 --wait [--timeout <ms>] waits for the job result",
+  "                                 --root --yes runs as guest UID 0 (weakened isolation)",
   "  sandbox shell <id> [--shell bash|sh|ash]",
   "  sandbox job <id> status|cancel <job-id>",
   "  sandbox file <id> read|write|list <path> [text]",
@@ -38,7 +39,7 @@ export const CLI_HELP = [
   "",
   "Options: --config <path> --data-dir <path> --log-level <level>",
   "         --json --yes --check --shell <bash|sh|ash>",
-  "         --wait --timeout <ms> --port <port> --stdio --http",
+  "         --wait --root --timeout <ms> --port <port> --stdio --http",
   "",
   "Results are readable by default; --json prints compact JSON.",
 ].join("\n");
@@ -197,9 +198,21 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       const id = requiredId(first);
       const command = [second, ...rest].filter((part) => part !== undefined).join(" ");
       if (command.length === 0) throw new CoreError("INVALID_ARGUMENT", "A command is required.");
+      if (context.args.root && !context.args.yes) {
+        throw new CoreError("INVALID_ARGUMENT", "Pass --yes to confirm guest root execution.");
+      }
+      if (context.args.root) {
+        writeCliDiagnostic(context.writeError, context.args.json, {
+          event: "cli.warning",
+          command: "sandbox exec --root",
+          detail:
+            "Running as guest UID 0 weakens guest isolation; host root remains refused and the job stays in its cgroup.",
+        });
+      }
       const started = (await client.callTool("sandbox_exec", {
         sandbox_id: id,
         command,
+        ...(context.args.root ? { run_as_root: true } : {}),
       })) as { job_id?: string };
       if (context.args.wait) {
         if (!started.job_id) throw new CoreError("INTERNAL", "Worker did not return a job id.");

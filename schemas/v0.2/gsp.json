@@ -161,6 +161,10 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 262144
+                },
+                "root": {
+                  "default": false,
+                  "type": "boolean"
                 }
               },
               "required": [

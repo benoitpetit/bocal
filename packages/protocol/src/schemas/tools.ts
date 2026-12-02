@@ -94,6 +94,7 @@ export const ToolSchemas = {
       cwd: optionalWithDefault(guestPathSchema("directory"), "/workspace"),
       env: optionalWithDefault(EnvironmentSchema, {}),
       timeout_ms: optionalWithDefault(z.number().int().min(1).max(60_000), 10_000),
+      run_as_root: z.boolean().optional().meta({ default: false }),
       request_id: RequestIdSchema,
     }),
     output: z.strictObject({

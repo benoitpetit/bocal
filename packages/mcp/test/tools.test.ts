@@ -29,11 +29,13 @@ async function connectTools(
     allowPackages?: boolean;
     allowGuestRoot?: boolean;
     allowTunnel?: boolean;
+    execInputs?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const executedCommands: string[] = [];
   const runtime = new MockRuntimeAdapter({
     exec: async (input) => {
+      options.execInputs?.push(input as unknown as Record<string, unknown>);
       executedCommands.push(input.command);
       return {
         job_id: input.job_id,
@@ -68,6 +70,9 @@ async function connectTools(
               "fs.list",
               ...(options.allowAgentTerminal ? (["terminal"] as const) : []),
               ...(options.allowSnapshots ? (["snapshot"] as const) : []),
+              ...(options.allowPackages ? (["package.install"] as const) : []),
+              ...(options.allowGuestRoot ? (["shell.root"] as const) : []),
+              ...(options.allowTunnel ? (["network.tunnel"] as const) : []),
             ],
             maxSandboxes: 2,
             maxMemoryMiB: 256,
@@ -176,6 +181,36 @@ describe("effective capability contract", () => {
     expect(browser).toBeDefined();
     expect(browser?.capabilities).toEqual(["shell.exec", "shell.cancel"]);
     expect(browser?.capabilities).not.toContain("fs.read");
+  });
+
+  it("gates guest root execution on both the flag and the capability", async () => {
+    const denied = await connectTools();
+    const rejected = await denied.client.callTool({
+      name: "sandbox_exec",
+      arguments: {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        command: "id -u",
+        run_as_root: true,
+      },
+    });
+    expect(JSON.parse((rejected.content[0] as { text: string }).text)).toMatchObject({
+      error: { code: "UNSUPPORTED_CAPABILITY" },
+    });
+    await denied.client.close();
+    await denied.services.shutdown();
+
+    const execInputs: Array<Record<string, unknown>> = [];
+    const allowed = await connectTools({ allowGuestRoot: true, execInputs });
+    const created = structured<{ sandbox: { sandbox_id: string } }>(
+      await allowed.client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    await allowed.client.callTool({
+      name: "sandbox_exec",
+      arguments: { sandbox_id: created.sandbox_id, command: "id -u", run_as_root: true },
+    });
+    expect(execInputs[0]?.runAsRoot).toBe(true);
+    await allowed.client.close();
+    await allowed.services.shutdown();
   });
 
   it("refuses a capability-gated tool in the backend before its handler runs", async () => {

@@ -314,6 +314,15 @@ export function createServiceToolBackend(
           new CoreError("UNSUPPORTED_CAPABILITY", `Tool ${name} requires capability ${required}.`),
         );
       }
+      if (
+        name === "sandbox_exec" &&
+        (input as { run_as_root?: unknown })?.run_as_root === true &&
+        !enabledCapabilities.has("shell.root")
+      ) {
+        return Promise.reject(
+          new CoreError("UNSUPPORTED_CAPABILITY", "Guest root requires capability shell.root."),
+        );
+      }
       const handler = handlers[name] as (value: unknown) => Promise<unknown>;
       return handler(validateInput(name, input));
     },

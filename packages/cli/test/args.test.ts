@@ -26,6 +26,7 @@ describe("CLI arguments", () => {
       yes: false,
       shell: "bash",
       wait: false,
+      root: false,
       timeoutMs: 10_000,
       port: 3_000,
       rest: [],
@@ -57,6 +58,28 @@ describe("CLI arguments", () => {
       json: true,
     });
     expect(() => parseArgs(["sandbox", "shell", "id", "--shell", "zsh"])).toThrow(/--shell/);
+  });
+
+  it("parses the guest root flag for sandbox exec", () => {
+    expect(
+      parseArgs([
+        "sandbox",
+        "exec",
+        "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        "id",
+        "-u",
+        "--root",
+        "--yes",
+        "--json",
+      ]),
+    ).toMatchObject({
+      action: "exec",
+      root: true,
+      yes: true,
+      rest: ["6bf622f0-a9c1-4b38-81b0-9b5c124a43cb", "id", "-u"],
+      json: true,
+    });
+    expect(parseArgs(["sandbox", "exec", "id", "id", "--root"]).root).toBe(true);
   });
 
   it("parses the privileged package install command", () => {
