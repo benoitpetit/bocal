@@ -9,6 +9,7 @@ import { CoreError, type RuntimeTerminal, type TerminalEnd, type TerminalShell }
 import type { ToolName } from "@bocal/protocol";
 import {
   type ErrorCode,
+  PRODUCT_VERSION,
   TOOL_NAMES,
   UuidSchema,
   validateInput,
@@ -23,7 +24,7 @@ export const MAX_CONTROL_FRAME_BYTES = 65_536;
 export const MAX_TERMINAL_QUEUE_BYTES = 1_048_576;
 const MAX_SUN_PATH_BYTES = 108;
 const CONNECT_TIMEOUT_MS = 2_000;
-const READY_TIMEOUT_MS = 10_000;
+const READY_TIMEOUT_MS = 30_000;
 
 export interface ToolCallBackend {
   callTool(name: ToolName, input: unknown): Promise<unknown>;
@@ -611,12 +612,14 @@ export interface DaemonOptions {
 export interface DaemonStatus {
   active: boolean;
   pid?: number;
+  version?: string;
 }
 
 function daemonPaths(options: DaemonOptions) {
   return {
     socket: resolve(join(options.dataDirectory, LOCAL_CONTROL_SOCKET_NAME)),
     pid: resolve(options.pidPath ?? join(options.dataDirectory, "bocal.pid")),
+    version: resolve(join(options.dataDirectory, "bocal.daemon-version")),
   };
 }
 
@@ -635,7 +638,19 @@ export async function daemonStatus(options: DaemonOptions): Promise<DaemonStatus
       } catch {
         // The PID file is optional evidence for a verified active socket.
       }
-      return { active: true, ...(pidValue === undefined ? {} : { pid: pidValue }) };
+      let version: string | undefined;
+      try {
+        const value = await readFile(join(options.dataDirectory, "bocal.daemon-version"), "utf8");
+        const trimmed = value.trim();
+        if (trimmed) version = trimmed;
+      } catch {
+        // Daemons started before version tracking have no marker; they are stale.
+      }
+      return {
+        active: true,
+        ...(pidValue === undefined ? {} : { pid: pidValue }),
+        ...(version === undefined ? {} : { version }),
+      };
     }
     throw error;
   }
@@ -643,8 +658,12 @@ export async function daemonStatus(options: DaemonOptions): Promise<DaemonStatus
 
 export async function startDaemon(options: DaemonOptions): Promise<DaemonStatus> {
   const status = await daemonStatus(options);
-  if (status.active) throw new CoreError("CONFLICT", "A Bocal daemon is already active.");
-  const { pid } = daemonPaths(options);
+  // A daemon from a previous build keeps its socket but not the current code.
+  // Stop it first so `daemon start` upgrades instead of reporting a false ready.
+  if (status.active && status.version !== PRODUCT_VERSION) await stopDaemon(options);
+  const current = await daemonStatus(options);
+  if (current.active) throw new CoreError("CONFLICT", "A Bocal daemon is already active.");
+  const { pid, version } = daemonPaths(options);
   const child = spawn(process.execPath, [options.entryPath], {
     detached: true,
     stdio: "ignore",
@@ -656,6 +675,7 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonStatus>
     const current = await daemonStatus(options);
     if (current.active) {
       await writeFile(pid, `${child.pid ?? ""}\n`, { mode: 0o600 });
+      await writeFile(version, `${PRODUCT_VERSION}\n`, { mode: 0o600 });
       return current;
     }
     await new Promise((done) => setTimeout(done, 25));
@@ -683,5 +703,6 @@ export async function stopDaemon(options: DaemonOptions): Promise<DaemonStatus> 
     throw new CoreError("TIMEOUT", "The Bocal daemon socket was not released.");
   }
   await rm(pid, { force: true }).catch(() => undefined);
+  await rm(daemonPaths(options).version, { force: true }).catch(() => undefined);
   return { active: false };
 }

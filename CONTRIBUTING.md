@@ -45,7 +45,7 @@ pnpm test:third-party
 
 `pnpm release:prepare` builds and checks the image release assets and prepares
 the npm tarball. It does not publish anything. A maintainer publishes npm
-locally with `npm publish .build/npm/bocal-0.1.8.tgz` when choosing to deploy;
+locally with `npm publish .build/npm/bocal-0.1.9.tgz` when choosing to deploy;
 GitHub Actions must not publish npm packages. Before publishing, also run
 `pnpm test:release-readiness`, `pnpm test:ci-policy` and
 `pnpm check:package-edges`; CI enforces these gates on every pull request and

@@ -105,7 +105,7 @@ function humanOutput(output: CliOutput): string {
         ),
       ].join("\n");
     case "daemon":
-      return `Daemon: ${output.data.active ? "running" : "stopped"}${output.data.pid ? ` (PID ${output.data.pid})` : ""}`;
+      return `Daemon: ${output.data.active ? "running" : "stopped"}${output.data.pid ? ` (PID ${output.data.pid})` : ""}${output.data.version ? ` (version ${output.data.version})` : ""}`;
     case "sandbox-create":
       return `Created\n${sandboxDetails(output.data.sandbox)}`;
     case "sandbox-list":

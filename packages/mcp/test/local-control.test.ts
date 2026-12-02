@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { lstat, mkdtemp, rm, stat } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { TerminalEnd, TerminalRead } from "@bocal/core";
-import { ToolSchemas } from "@bocal/protocol";
+import { PRODUCT_VERSION, ToolSchemas } from "@bocal/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   daemonStatus,
@@ -180,6 +180,25 @@ describe("private local control socket", () => {
     await stopDaemon(options);
     expect(await daemonStatus(options)).toMatchObject({ active: false });
     await assert.rejects(lstat(join(directory, LOCAL_CONTROL_SOCKET_NAME)), { code: "ENOENT" });
+  });
+
+  it("restarts automatically when the active daemon comes from another version", async () => {
+    const directory = await dataDirectory();
+    const options = {
+      dataDirectory: directory,
+      entryPath: resolve(import.meta.dirname, "fixtures", "daemon.mjs"),
+    };
+    expect(await startDaemon(options)).toMatchObject({ active: true });
+    const firstPid = (await daemonStatus(options)).pid;
+    await writeFile(join(directory, "bocal.daemon-version"), "0.0.0-old\n", { mode: 0o600 });
+
+    const restarted = await startDaemon(options);
+    expect(restarted.active).toBe(true);
+    expect(restarted.pid).not.toBe(firstPid);
+    expect(await readFile(join(directory, "bocal.daemon-version"), "utf8")).toBe(
+      `${PRODUCT_VERSION}\n`,
+    );
+    await stopDaemon(options);
   });
 
   it("releases a terminal lease when its client disconnects", async () => {
