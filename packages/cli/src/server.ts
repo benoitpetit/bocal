@@ -12,7 +12,7 @@ import {
   startDaemon,
   stopDaemon,
 } from "@bocal/mcp";
-import { PRODUCT_VERSION, type HostIsolation, type Sandbox } from "@bocal/protocol";
+import { type HostIsolation, PRODUCT_VERSION, type Sandbox } from "@bocal/protocol";
 import {
   describeHostIsolation,
   systemdManagerEnvironment,
@@ -80,7 +80,6 @@ export async function createOperatorServices(options: {
     trustedManifestPath: PINNED_IMAGE_MANIFEST_PATH,
     hostIsolation: options.config.host_isolation,
   });
-  const descriptor = adapter.describe();
   const services = createBocalServices({
     adapter,
     ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),

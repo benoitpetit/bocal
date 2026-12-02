@@ -1,7 +1,7 @@
-import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { CoreError } from "@bocal/core";
+import { gzipSync } from "node:zlib";
 import type { FileService } from "@bocal/core";
+import { CoreError } from "@bocal/core";
 import { describe, expect, it, vi } from "vitest";
 import type { FileMutationService } from "../src/file-mutations.js";
 import {
@@ -153,8 +153,9 @@ describe("verified package installation", () => {
     ]);
     expect(result.bin).toBe("/workspace/.pkgs/htop/usr/bin/htop");
     expect(dirs).toContain("/workspace/.pkgs/htop/usr/bin");
-    expect(writes[0]?.path).toBe("/workspace/.pkgs/htop/usr/bin/htop");
-    expect(Buffer.from(writes[0]!.data_b64, "base64").toString()).toBe("binary");
+    const firstWrite = writes[0];
+    expect(firstWrite?.path).toBe("/workspace/.pkgs/htop/usr/bin/htop");
+    expect(Buffer.from(firstWrite?.data_b64 ?? "", "base64").toString()).toBe("binary");
   });
 
   it("exposes a pure extractor for inspection without any guest writes", () => {

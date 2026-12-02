@@ -1,8 +1,8 @@
-import { ALL_CAPABILITIES, BOCAL_CAPABILITIES, PRIVILEGED_CAPABILITIES } from "./capabilities.js";
-import type { Capability, CapabilitySet } from "./capabilities.js";
+import type { Capability, CapabilitySet, PRIVILEGED_CAPABILITIES } from "./capabilities.js";
+import { ALL_CAPABILITIES, BOCAL_CAPABILITIES } from "./capabilities.js";
 
-export { ALL_CAPABILITIES, BOCAL_CAPABILITIES, PRIVILEGED_CAPABILITIES } from "./capabilities.js";
 export type { CapabilitySet } from "./capabilities.js";
+export { ALL_CAPABILITIES, BOCAL_CAPABILITIES, PRIVILEGED_CAPABILITIES } from "./capabilities.js";
 
 /** Contract version published in every generated schema. */
 export const SPEC_VERSION = "0.2.0" as const;

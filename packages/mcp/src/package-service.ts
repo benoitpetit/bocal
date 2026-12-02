@@ -62,9 +62,10 @@ function verifyChecksum(header: Buffer): void {
   let withSpaces = 0;
   let withStored = 0;
   for (let index = 0; index < 512; index += 1) {
-    const byte = index >= 148 && index < 156 ? 32 : header[index]!;
+    const raw = header[index] ?? 0;
+    const byte = index >= 148 && index < 156 ? 32 : raw;
     withSpaces += byte;
-    withStored += index >= 148 && index < 156 ? header[index]! : byte;
+    withStored += index >= 148 && index < 156 ? raw : byte;
   }
   if (stored !== withSpaces && stored !== withStored) {
     throw new CoreError("INVALID_ARGUMENT", "Package archive header checksum is invalid.");
@@ -141,7 +142,7 @@ function resolvePackageUrl(sources: readonly string[], pin: PackagePin): string 
       if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) continue;
       return url.toString();
     } catch {
-      continue;
+      // Try the next allowlisted source.
     }
   }
   throw new CoreError("PERMISSION_DENIED", "No allowlisted package source can serve this pin.");
@@ -168,7 +169,16 @@ export async function downloadPackage(
         timeout: timeoutMs,
         lookup: (_hostname, options, callback) => {
           const opts = options as { all?: boolean; family?: number };
-          const chosen = addresses.find((entry) => entry.family === opts.family) ?? addresses[0]!;
+          const first = addresses[0];
+          if (!first) {
+            (callback as (error: Error | null, address: string, family: number) => void)(
+              new Error("No resolved address"),
+              "",
+              4,
+            );
+            return;
+          }
+          const chosen = addresses.find((entry) => entry.family === opts.family) ?? first;
           if (opts.all) {
             (
               callback as (

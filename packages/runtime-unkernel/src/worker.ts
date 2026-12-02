@@ -177,8 +177,8 @@ function pumpTerminal(session: TerminalSession): void {
         if (!value || value.byteLength === 0) continue;
         const chunks = splitTerminalChunk(Uint8Array.from(value));
         if (session.pendingRead) {
-          const first = chunks[0]!;
-          const rest = chunks.slice(1);
+          const [first, ...rest] = chunks;
+          if (!first) return;
           resolveTerminalRead(session, { data: first, ended: false });
           for (const chunk of rest) {
             session.queue.push(chunk);

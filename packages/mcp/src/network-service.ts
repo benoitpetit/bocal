@@ -80,8 +80,16 @@ export function createNetworkService(
             timeout: timeoutMs,
             lookup: (_hostname, options, callback) => {
               const opts = options as { all?: boolean; family?: number };
-              const chosen =
-                addresses.find((entry) => entry.family === opts.family) ?? addresses[0]!;
+              const first = addresses[0];
+              if (!first) {
+                (callback as (error: Error | null, address: string, family: number) => void)(
+                  new Error("No resolved address"),
+                  "",
+                  4,
+                );
+                return;
+              }
+              const chosen = addresses.find((entry) => entry.family === opts.family) ?? first;
               if (opts.all) {
                 (
                   callback as (

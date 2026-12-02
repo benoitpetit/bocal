@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { CapabilitySchema } from "../capabilities.js";
-import { BOCAL_IMAGE_ID, SPEC_VERSION, UNKERNEL_RUNTIME_VERSION } from "../constants.js";
+import { BOCAL_IMAGE_ID, UNKERNEL_RUNTIME_VERSION } from "../constants.js";
 
-export { CapabilitySchema } from "../capabilities.js";
 export type { Capability } from "../capabilities.js";
+export { CapabilitySchema };
 
 export const GSP_V02_VERSION = "GSP/0.2" as const;
 export const SUPPORTED_GSP_VERSIONS = [GSP_V02_VERSION] as const;

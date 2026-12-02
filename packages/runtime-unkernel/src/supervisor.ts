@@ -518,7 +518,7 @@ export class WorkerSupervisor {
   private cancelTerminalRead(terminalId: string, readRequestId: string): void {
     this.abandonTerminalRead(readRequestId);
     const child = this.child;
-    if (!child || !child.connected || this.closed) return;
+    if (!child?.connected || this.closed) return;
     const request = parseIpcMessage({
       v: 1,
       type: "request",

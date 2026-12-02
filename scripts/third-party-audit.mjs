@@ -287,7 +287,7 @@ export async function auditThirdPartyDistribution(options = {}) {
   let manifest = null;
   let manifestBytes = null;
   let cliManifestBytes = null;
-  let trustedSource = "";
+  let _trustedSource = "";
   let pinsSource = "";
   let thirdPartyText = "";
   let runtimeProject = {};
@@ -307,7 +307,7 @@ export async function auditThirdPartyDistribution(options = {}) {
   }
   try {
     cliManifestBytes = await readFile(cliManifestPath);
-    trustedSource = await readFile(trustedSourcePath, "utf8");
+    _trustedSource = await readFile(trustedSourcePath, "utf8");
     pinsSource = await readFile(pinsPath, "utf8");
     thirdPartyText = await readFile(thirdPartyPath, "utf8");
     runtimeProject = JSON.parse(await readFile(runtimeProjectPath, "utf8"));

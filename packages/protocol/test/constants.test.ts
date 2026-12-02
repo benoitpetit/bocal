@@ -63,7 +63,9 @@ describe("protocol single source of truth", () => {
     );
     const block = source.match(/reservedEnv\s*=\s*map\[string\]struct\{\}\{([\s\S]*?)\n\t\}/)?.[1];
     expect(block).toBeDefined();
-    const guestNames = [...block!.matchAll(/"([A-Z][A-Z0-9_]*)":/g)].map((match) => match[1]);
+    const guestNames = [...(block ?? "").matchAll(/"([A-Z][A-Z0-9_]*)":/g)].map(
+      (match) => match[1],
+    );
     expect([...guestNames].sort()).toEqual([...protocol.RESERVED_ENV_NAMES].sort());
   });
 
