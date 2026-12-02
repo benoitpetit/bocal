@@ -5,6 +5,7 @@ import { LocalControlClient } from "@bocal/mcp";
 import { type ToolOutput, UuidSchema } from "@bocal/protocol";
 import type { CliArguments } from "./args.js";
 import { type CliOutput, writeCliOutput } from "./output.js";
+
 import { inspectOperatorDaemon, startOperatorDaemon, stopOperatorDaemon } from "./server.js";
 import { type ResizeSignal, relayTerminal, type TerminalStreams } from "./terminal.js";
 import { createUpdateCommand, defaultUpdateDependencies } from "./update.js";
@@ -44,6 +45,7 @@ export const CLI_HELP = [
 export interface CommandContext {
   args: CliArguments;
   dataDirectory: string;
+  configFingerprint?: string;
   write: (line: string) => void;
   writeError: (line: string) => void;
   stdin: TerminalStreams;
@@ -70,10 +72,12 @@ async function daemonClient(context: CommandContext, start: boolean): Promise<Lo
         "The Bocal daemon is not running; run `bocal daemon start`.",
       );
     }
-    await startOperatorDaemon(context.dataDirectory).catch((error: unknown) => {
-      if (error instanceof CoreError && error.code === "CONFLICT") return undefined;
-      throw error;
-    });
+    await startOperatorDaemon(context.dataDirectory, context.configFingerprint).catch(
+      (error: unknown) => {
+        if (error instanceof CoreError && error.code === "CONFLICT") return undefined;
+        throw error;
+      },
+    );
   }
   return new LocalControlClient({ dataDirectory: context.dataDirectory });
 }
@@ -117,7 +121,10 @@ export async function waitForJob(
 async function runDaemonCommand(context: CommandContext): Promise<number> {
   const action = context.args.action;
   if (action === "start") {
-    const status = await startOperatorDaemon(context.dataDirectory).catch((error: unknown) => {
+    const status = await startOperatorDaemon(
+      context.dataDirectory,
+      context.configFingerprint,
+    ).catch((error: unknown) => {
       if (error instanceof CoreError && error.code === "CONFLICT")
         return inspectOperatorDaemon(context.dataDirectory);
       throw error;

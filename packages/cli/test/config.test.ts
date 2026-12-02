@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  configFingerprint,
   defaultDataDirectory,
   defaultOperatorConfig,
   ensurePrivateDirectory,
@@ -146,6 +147,86 @@ describe("operator configuration", () => {
       }),
     ).toMatchObject({ allow_snapshots: true, allow_browser_workers: true });
     expect(() => parseOperatorConfig({ ...operatorConfig, allow_snapshots: "yes" })).toThrow();
+  });
+
+  it("keeps privileged access modes disabled by default", () => {
+    const config = defaultOperatorConfig();
+    expect(config).toMatchObject({
+      allow_packages: false,
+      package_sources: [],
+      package_pins: [],
+      allow_guest_root: false,
+      allow_tunnel: false,
+      tunnel_allowlist: [],
+      tunnel_max_requests: 60,
+    });
+    expect(config.allowed_capabilities).not.toContain("package.install");
+    expect(config.allowed_capabilities).not.toContain("shell.root");
+    expect(config.allowed_capabilities).not.toContain("network.tunnel");
+  });
+
+  it("requires an explicit allowlist for each enabled privileged mode", () => {
+    expect(() => parseOperatorConfig({ ...operatorConfig, allow_tunnel: true })).toThrow(
+      /tunnel_allowlist/,
+    );
+    expect(() => parseOperatorConfig({ ...operatorConfig, allow_packages: true })).toThrow(
+      /package_sources/,
+    );
+    expect(
+      parseOperatorConfig({
+        ...operatorConfig,
+        allow_tunnel: true,
+        tunnel_allowlist: ["https://example.com"],
+        tunnel_max_requests: 10,
+      }),
+    ).toMatchObject({ allow_tunnel: true, tunnel_max_requests: 10 });
+    expect(
+      parseOperatorConfig({
+        ...operatorConfig,
+        allow_packages: true,
+        package_sources: ["https://packages.example.invalid/alpine/v3.24/main/aarch64/"],
+        package_pins: [
+          {
+            name: "htop",
+            version: "3.5.3-r0",
+            sha256: "e439d40c8fc0bcbe5ccefc7f031e775979596c1a092200faa23136c1cb4c7116",
+          },
+        ],
+      }),
+    ).toMatchObject({ allow_packages: true });
+    expect(() => parseOperatorConfig({ ...operatorConfig, tunnel_allowlist: ["https://example.com"] })).toThrow();
+    expect(() =>
+      parseOperatorConfig({ ...operatorConfig, package_sources: ["https://example.invalid/pkgs/"] }),
+    ).toThrow();
+  });
+
+  it("refuses a privileged capability in the allowlist without its flag", () => {
+    expect(() =>
+      parseOperatorConfig({
+        ...operatorConfig,
+        allowed_capabilities: ["shell.exec", "shell.root"],
+      }),
+    ).toThrow(/allow_guest_root/);
+    expect(
+      parseOperatorConfig({
+        ...operatorConfig,
+        allow_guest_root: true,
+        allowed_capabilities: ["shell.exec", "shell.root"],
+      }).allowed_capabilities,
+    ).toContain("shell.root");
+  });
+
+  it("fingerprints the effective operator config", async () => {
+    const first = await configFingerprint();
+    expect(await configFingerprint()).toBe(first);
+
+    const directory = await scratch();
+    const path = join(directory, "operator.json");
+    await writeFile(path, JSON.stringify({ ...operatorConfig, network: "none" }), { mode: 0o600 });
+    const withFile = await configFingerprint(path);
+    expect(withFile).toMatch(/^[a-f0-9]{64}$/);
+    await writeFile(path, JSON.stringify({ ...operatorConfig, max_sandboxes: 2 }), { mode: 0o600 });
+    expect(await configFingerprint(path)).not.toBe(withFile);
   });
 
   it("accepts a bounded concurrent job limit", () => {

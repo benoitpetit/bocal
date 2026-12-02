@@ -15,7 +15,10 @@ import {
   SystemClock,
 } from "@bocal/core";
 import {
+  ALL_CAPABILITIES,
   BROWSER_WORKER_CAPABILITIES,
+  type Capability,
+  type CapabilityResolutionOptions,
   type CapabilitySet,
   type HostIsolation,
   type RuntimeDescriptor,
@@ -47,6 +50,9 @@ export interface BocalServicesOptions {
   allowAgentTerminal?: boolean;
   allowSnapshots?: boolean;
   allowBrowserWorkers?: boolean;
+  allowPackages?: boolean;
+  allowGuestRoot?: boolean;
+  allowTunnel?: boolean;
   networkAllowlist?: readonly string[];
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
@@ -67,7 +73,13 @@ export interface BocalServices {
   shutdown(): Promise<void>;
 }
 
-function defaultPolicy(descriptor: RuntimeDescriptor): PolicyConfig {
+type ServiceFlags = NonNullable<CapabilityResolutionOptions["flags"]>;
+
+function defaultPolicy(
+  descriptor: RuntimeDescriptor,
+  flags: ServiceFlags,
+  networkAllowlist: readonly string[],
+): PolicyConfig {
   const image = descriptor.images[0];
   if (!image) throw new Error("The runtime has no allowlisted image.");
   return {
@@ -75,7 +87,14 @@ function defaultPolicy(descriptor: RuntimeDescriptor): PolicyConfig {
     defaultImage: image,
     allowedRuntimes: [descriptor.id],
     allowedImages: [...descriptor.images],
-    allowedCapabilities: [...descriptor.capabilities],
+    // Derived through the single gate so an operator flag cannot silently turn
+    // a privileged capability on for callers that omitted an explicit policy.
+    allowedCapabilities: resolveCapabilities({
+      adapterCapabilities: ALL_CAPABILITIES,
+      operatorAllowlist: ALL_CAPABILITIES,
+      flags,
+      network: networkAllowlist.length > 0 ? "allowlist" : "none",
+    }),
     maxSandboxes: 1,
     maxMemoryMiB: Math.min(256, descriptor.limits.memory_mib),
     maxTtlMs: Math.min(3_600_000, descriptor.limits.ttl_ms),
@@ -105,26 +124,11 @@ function makeLogger(clock: Clock, level: BocalLogLevel, sink: (line: string) => 
 function effectiveDescriptor(
   descriptor: RuntimeDescriptor,
   config: PolicyConfig,
-  flags: { allowAgentTerminal: boolean | undefined; allowSnapshots: boolean | undefined },
-  networkAllowlist: readonly string[],
+  capabilities: Capability[],
 ): RuntimeDescriptor[] {
   if (!config.allowedRuntimes.includes(descriptor.id)) return [];
   const images = descriptor.images.filter((image) => config.allowedImages.includes(image));
   if (images.length === 0) return [];
-  // Terminal, snapshot and egress are implemented at the MCP layer: they are
-  // added to the advertised descriptor before the single intersection gate.
-  const advertisedCapabilities: CapabilitySet = [
-    ...descriptor.capabilities,
-    ...(flags.allowAgentTerminal ? (["terminal"] as const) : []),
-    ...(flags.allowSnapshots ? (["snapshot"] as const) : []),
-    ...(networkAllowlist.length > 0 ? (["network.allowlist"] as const) : []),
-  ];
-  const capabilities = resolveCapabilities({
-    adapterCapabilities: advertisedCapabilities,
-    operatorAllowlist: config.allowedCapabilities as CapabilitySet,
-    flags,
-    network: networkAllowlist.length > 0 ? "allowlist" : "none",
-  });
   return [
     RuntimeDescriptorSchema.parse({
       ...descriptor,
@@ -162,7 +166,16 @@ function effectiveDescriptor(
 export function createBocalServices(options: BocalServicesOptions): BocalServices {
   const clock = options.clock ?? new SystemClock();
   const descriptor = RuntimeDescriptorSchema.parse(options.adapter.describe());
-  const policyConfig = options.policy ?? defaultPolicy(descriptor);
+  const flags: ServiceFlags = {
+    allowAgentTerminal: options.allowAgentTerminal,
+    allowSnapshots: options.allowSnapshots,
+    allowBrowserWorkers: options.allowBrowserWorkers,
+    allowPackages: options.allowPackages,
+    allowGuestRoot: options.allowGuestRoot,
+    allowTunnel: options.allowTunnel,
+  };
+  const networkAllowlist = options.networkAllowlist ?? [];
+  const policyConfig = options.policy ?? defaultPolicy(descriptor, flags, networkAllowlist);
   const ownerId = (options.ownerIdFactory ?? randomUUID)();
   if (!UuidSchema.safeParse(ownerId).success) {
     throw new TypeError("The local Bocal principal factory must return a UUID.");
@@ -180,13 +193,20 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     });
   }
   const idempotencyStore = new IdempotencyStore({ clock, maxEntries: 4096 });
-  const flags = {
-    allowAgentTerminal: options.allowAgentTerminal,
-    allowSnapshots: options.allowSnapshots,
-  };
-  const networkAllowlist = options.networkAllowlist ?? [];
+  // Terminal, snapshots, egress and privileged operations are implemented at
+  // the MCP layer. Advertise them before the single intersection gate so the
+  // announced and enforced capability sets cannot diverge.
+  const advertisedCapabilities: CapabilitySet = [
+    ...descriptor.capabilities,
+    "terminal",
+    "snapshot",
+    "network.allowlist",
+    "package.install",
+    "shell.root",
+    "network.tunnel",
+  ];
   const effectiveCapabilities = resolveCapabilities({
-    adapterCapabilities: descriptor.capabilities as CapabilitySet,
+    adapterCapabilities: advertisedCapabilities,
     operatorAllowlist: policyConfig.allowedCapabilities as CapabilitySet,
     flags,
     network: networkAllowlist.length > 0 ? "allowlist" : "none",
@@ -221,7 +241,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   const files = new FileService({ sandboxes, clock, idempotencyStore, logger });
   const sandboxList = new SandboxListService(sandboxes, { clock });
 
-  const effectiveRuntimes = effectiveDescriptor(descriptor, policyConfig, flags, networkAllowlist);
+  const effectiveRuntimes = effectiveDescriptor(descriptor, policyConfig, effectiveCapabilities);
   if (options.allowBrowserWorkers) {
     effectiveRuntimes.push(
       RuntimeDescriptorSchema.parse({

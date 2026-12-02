@@ -15,6 +15,13 @@
   "max_file_bytes": 1048576,
   "allow_snapshots": false,
   "allow_browser_workers": false,
+  "allow_packages": false,
+  "package_sources": [],
+  "package_pins": [],
+  "allow_guest_root": false,
+  "allow_tunnel": false,
+  "tunnel_allowlist": [],
+  "tunnel_max_requests": 60,
   "allowed_origins": ["https://images.example.invalid"],
   "image_sources": {
     "bocal-unkernel-aarch64-v1": "https://images.example.invalid/bocal/bocal-unkernel-aarch64-v1/"

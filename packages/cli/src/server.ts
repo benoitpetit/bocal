@@ -12,13 +12,13 @@ import {
   startDaemon,
   stopDaemon,
 } from "@bocal/mcp";
-import type { HostIsolation, Sandbox } from "@bocal/protocol";
+import { PRODUCT_VERSION, type HostIsolation, type Sandbox } from "@bocal/protocol";
 import {
   describeHostIsolation,
   systemdManagerEnvironment,
   UnkernelRuntimeAdapter,
 } from "@bocal/runtime-unkernel";
-import { ensureWorkerTempDirectory, type OperatorConfig } from "./config.js";
+import { configFingerprint, ensureWorkerTempDirectory, type OperatorConfig } from "./config.js";
 import { verifyImage } from "./images.js";
 import {
   IMAGE_ID,
@@ -38,8 +38,14 @@ export function inspectOperatorDaemon(dataDirectory: string) {
   return daemonStatus(operatorDaemonOptions(dataDirectory));
 }
 
-export function startOperatorDaemon(dataDirectory: string) {
-  return startDaemon(operatorDaemonOptions(dataDirectory));
+export function startOperatorDaemon(
+  dataDirectory: string,
+  fingerprint?: string,
+) {
+  return startDaemon({
+    ...operatorDaemonOptions(dataDirectory),
+    ...(fingerprint === undefined ? {} : { configFingerprint: fingerprint }),
+  });
 }
 
 export function stopOperatorDaemon(dataDirectory: string) {
@@ -87,6 +93,9 @@ export async function createOperatorServices(options: {
     allowAgentTerminal: options.config.allow_agent_terminal,
     allowSnapshots: options.config.allow_snapshots,
     allowBrowserWorkers: options.config.allow_browser_workers,
+    allowPackages: options.config.allow_packages,
+    allowGuestRoot: options.config.allow_guest_root,
+    allowTunnel: options.config.allow_tunnel,
     networkAllowlist: options.config.network_allowlist,
     policy: {
       defaultRuntime: options.config.default_runtime,
@@ -125,9 +134,19 @@ export async function createRecoveredOperatorServices(options: {
   });
 }
 
-export async function serveOperatorStdioThroughDaemon(dataDirectory: string): Promise<void> {
+export async function serveOperatorStdioThroughDaemon(
+  dataDirectory: string,
+  configPath?: string,
+): Promise<void> {
+  const fingerprint = await configFingerprint(configPath);
   const status = await inspectOperatorDaemon(dataDirectory);
-  if (!status.active) await startOperatorDaemon(dataDirectory);
+  if (
+    !status.active ||
+    status.version !== PRODUCT_VERSION ||
+    status.configFingerprint !== fingerprint
+  ) {
+    await startOperatorDaemon(dataDirectory, fingerprint);
+  }
   const client = new LocalControlClient({ dataDirectory });
   try {
     await serveBocalStdio({

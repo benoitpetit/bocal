@@ -25,6 +25,9 @@ async function connectTools(
     allowAgentTerminal?: boolean;
     allowSnapshots?: boolean;
     allowBrowserWorkers?: boolean;
+    allowPackages?: boolean;
+    allowGuestRoot?: boolean;
+    allowTunnel?: boolean;
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -76,6 +79,9 @@ async function connectTools(
     ...(options.allowAgentTerminal ? { allowAgentTerminal: true } : {}),
     ...(options.allowSnapshots ? { allowSnapshots: true } : {}),
     ...(options.allowBrowserWorkers ? { allowBrowserWorkers: true } : {}),
+    ...(options.allowPackages ? { allowPackages: true } : {}),
+    ...(options.allowGuestRoot ? { allowGuestRoot: true } : {}),
+    ...(options.allowTunnel ? { allowTunnel: true } : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -428,6 +434,24 @@ describe("Bocal MCP tools", () => {
       .filter((entry) => entry.event === "host.isolation")
       .map(({ event, mode, status }) => ({ event, mode, status }));
     expect(events).toEqual([{ event: "host.isolation", mode: "required", status: "active" }]);
+  });
+
+  it("makes privileged capabilities effective from flags under the default policy", async () => {
+    const { services, client } = await connectTools({
+      defaultPolicy: true,
+      allowPackages: true,
+      allowGuestRoot: true,
+      allowTunnel: true,
+    });
+    const capabilities = structured<{
+      runtimes: Array<{ capabilities: string[] }>;
+    }>(await client.callTool({ name: "sandbox_capabilities", arguments: {} }));
+    expect(capabilities.runtimes[0]?.capabilities).toContain("package.install");
+    expect(capabilities.runtimes[0]?.capabilities).toContain("shell.root");
+    expect(capabilities.runtimes[0]?.capabilities).toContain("network.tunnel");
+    expect(capabilities.runtimes[0]?.capabilities).toContain("network.none");
+    await client.close();
+    await services.shutdown();
   });
 
   it("advertises the limits enforced by default-created sandboxes", async () => {

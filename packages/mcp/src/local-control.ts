@@ -607,12 +607,14 @@ export interface DaemonOptions {
   dataDirectory: string;
   entryPath: string;
   pidPath?: string;
+  configFingerprint?: string;
 }
 
 export interface DaemonStatus {
   active: boolean;
   pid?: number;
   version?: string;
+  configFingerprint?: string;
 }
 
 function daemonPaths(options: DaemonOptions) {
@@ -639,17 +641,34 @@ export async function daemonStatus(options: DaemonOptions): Promise<DaemonStatus
         // The PID file is optional evidence for a verified active socket.
       }
       let version: string | undefined;
+      let configFingerprint: string | undefined;
       try {
-        const value = await readFile(join(options.dataDirectory, "bocal.daemon-version"), "utf8");
+        const value = await readFile(daemonPaths(options).version, "utf8");
         const trimmed = value.trim();
-        if (trimmed) version = trimmed;
+        if (trimmed.startsWith("{")) {
+          const marker = JSON.parse(trimmed) as {
+            version?: unknown;
+            config_fingerprint?: unknown;
+          };
+          if (typeof marker.version === "string" && marker.version) version = marker.version;
+          if (
+            typeof marker.config_fingerprint === "string" &&
+            marker.config_fingerprint
+          ) {
+            configFingerprint = marker.config_fingerprint;
+          }
+        } else if (trimmed) {
+          // Legacy marker: version only, therefore stale by definition.
+          version = trimmed;
+        }
       } catch {
-        // Daemons started before version tracking have no marker; they are stale.
+        // A missing or malformed marker makes the daemon stale.
       }
       return {
         active: true,
         ...(pidValue === undefined ? {} : { pid: pidValue }),
         ...(version === undefined ? {} : { version }),
+        ...(configFingerprint === undefined ? {} : { configFingerprint }),
       };
     }
     throw error;
@@ -658,9 +677,16 @@ export async function daemonStatus(options: DaemonOptions): Promise<DaemonStatus
 
 export async function startDaemon(options: DaemonOptions): Promise<DaemonStatus> {
   const status = await daemonStatus(options);
-  // A daemon from a previous build keeps its socket but not the current code.
-  // Stop it first so `daemon start` upgrades instead of reporting a false ready.
-  if (status.active && status.version !== PRODUCT_VERSION) await stopDaemon(options);
+  // A daemon from a previous build or a different operator configuration keeps
+  // its socket but not the current security flags. Stop it first so
+  // `daemon start` upgrades instead of reporting a false ready.
+  const fingerprint = options.configFingerprint ?? "";
+  if (
+    status.active &&
+    (status.version !== PRODUCT_VERSION || (status.configFingerprint ?? "") !== fingerprint)
+  ) {
+    await stopDaemon(options);
+  }
   const current = await daemonStatus(options);
   if (current.active) throw new CoreError("CONFLICT", "A Bocal daemon is already active.");
   const { pid, version } = daemonPaths(options);
@@ -675,7 +701,11 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonStatus>
     const current = await daemonStatus(options);
     if (current.active) {
       await writeFile(pid, `${child.pid ?? ""}\n`, { mode: 0o600 });
-      await writeFile(version, `${PRODUCT_VERSION}\n`, { mode: 0o600 });
+      await writeFile(
+        version,
+        `${JSON.stringify({ version: PRODUCT_VERSION, config_fingerprint: fingerprint })}\n`,
+        { mode: 0o600 },
+      );
       return current;
     }
     await new Promise((done) => setTimeout(done, 25));

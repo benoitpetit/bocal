@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, win32 } from "node:path";
-import { BOCAL_CAPABILITIES, CapabilitySchema } from "@bocal/protocol";
+import { BOCAL_CAPABILITIES, CapabilitySchema, Sha256Schema } from "@bocal/protocol";
 import { z } from "zod";
 import { IMAGE_ID } from "./trusted-manifest.js";
 
@@ -63,6 +64,28 @@ const OperatorConfigSchema = z
     allow_agent_terminal: z.boolean().default(false),
     allow_snapshots: z.boolean().default(false),
     allow_browser_workers: z.boolean().default(false),
+    allow_packages: z.boolean().default(false),
+    package_sources: z
+      .array(z.string().max(2048).refine(isHttpsDirectoryUrl))
+      .max(32)
+      .default([]),
+    package_pins: z
+      .array(
+        z.strictObject({
+          name: z.string().min(1).max(128),
+          version: z.string().min(1).max(128),
+          sha256: Sha256Schema,
+        }),
+      )
+      .max(32)
+      .default([]),
+    allow_guest_root: z.boolean().default(false),
+    allow_tunnel: z.boolean().default(false),
+    tunnel_allowlist: z
+      .array(z.string().max(2048).refine(isCanonicalHttpsOrigin))
+      .max(32)
+      .default([]),
+    tunnel_max_requests: z.number().int().min(1).max(600).default(60),
     allowed_capabilities: z
       .array(CapabilitySchema)
       .max(16)
@@ -89,6 +112,63 @@ const OperatorConfigSchema = z
         message: "network_allowlist requires network: allowlist",
         path: ["network_allowlist"],
       });
+    }
+    if (config.allow_packages && config.package_sources.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message: "allow_packages requires at least one HTTPS package directory URL.",
+        path: ["package_sources"],
+      });
+    }
+    if (!config.allow_packages && config.package_sources.length > 0) {
+      context.addIssue({
+        code: "custom",
+        message: "package_sources requires allow_packages: true.",
+        path: ["package_sources"],
+      });
+    }
+    if (!config.allow_packages && config.package_pins.length > 0) {
+      context.addIssue({
+        code: "custom",
+        message: "package_pins requires allow_packages: true.",
+        path: ["package_pins"],
+      });
+    }
+    if (new Set(config.package_pins.map((pin) => pin.name)).size !== config.package_pins.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Package pins must use unique names.",
+        path: ["package_pins"],
+      });
+    }
+    if (config.allow_tunnel && config.tunnel_allowlist.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message: "allow_tunnel requires at least one HTTPS tunnel origin.",
+        path: ["tunnel_allowlist"],
+      });
+    }
+    if (!config.allow_tunnel && config.tunnel_allowlist.length > 0) {
+      context.addIssue({
+        code: "custom",
+        message: "tunnel_allowlist requires allow_tunnel: true.",
+        path: ["tunnel_allowlist"],
+      });
+    }
+    const privilegedFlagByCapability: Record<string, keyof typeof config> = {
+      "package.install": "allow_packages",
+      "shell.root": "allow_guest_root",
+      "network.tunnel": "allow_tunnel",
+    };
+    for (const capability of config.allowed_capabilities) {
+      const flag = privilegedFlagByCapability[capability];
+      if (flag !== undefined && config[flag] !== true) {
+        context.addIssue({
+          code: "custom",
+          message: `Capability ${capability} requires ${flag}: true.`,
+          path: ["allowed_capabilities"],
+        });
+      }
     }
     if (config.data_directory !== undefined && !isAbsolute(config.data_directory)) {
       context.addIssue({
@@ -179,6 +259,16 @@ export async function loadOperatorConfig(path?: string): Promise<OperatorConfig>
   } finally {
     await handle?.close().catch(() => undefined);
   }
+}
+
+/**
+ * Stable digest of the effective operator configuration. Hashing the parsed
+ * config (rather than raw bytes) keeps defaults deterministic and avoids
+ * re-reading a symlinked config file outside the guarded loader.
+ */
+export async function configFingerprint(configPath?: string): Promise<string> {
+  const config = await loadOperatorConfig(configPath);
+  return createHash("sha256").update(JSON.stringify(config)).digest("hex");
 }
 
 export async function ensurePrivateDirectory(path: string) {

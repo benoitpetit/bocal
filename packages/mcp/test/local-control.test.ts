@@ -195,9 +195,28 @@ describe("private local control socket", () => {
     const restarted = await startDaemon(options);
     expect(restarted.active).toBe(true);
     expect(restarted.pid).not.toBe(firstPid);
-    expect(await readFile(join(directory, "bocal.daemon-version"), "utf8")).toBe(
-      `${PRODUCT_VERSION}\n`,
-    );
+    expect(JSON.parse(await readFile(join(directory, "bocal.daemon-version"), "utf8"))).toEqual({
+      version: PRODUCT_VERSION,
+      config_fingerprint: "",
+    });
+    await stopDaemon(options);
+  });
+
+  it("restarts automatically when the operator config fingerprint changes", async () => {
+    const directory = await dataDirectory();
+    const options = {
+      dataDirectory: directory,
+      entryPath: resolve(import.meta.dirname, "fixtures", "daemon.mjs"),
+      configFingerprint: "a".repeat(64),
+    };
+    expect(await startDaemon(options)).toMatchObject({ active: true });
+    const firstPid = (await daemonStatus(options)).pid;
+    expect(await daemonStatus(options)).toMatchObject({ configFingerprint: "a".repeat(64) });
+
+    const restarted = await startDaemon({ ...options, configFingerprint: "b".repeat(64) });
+    expect(restarted.active).toBe(true);
+    expect(restarted.pid).not.toBe(firstPid);
+    expect(await daemonStatus(options)).toMatchObject({ configFingerprint: "b".repeat(64) });
     await stopDaemon(options);
   });
 
