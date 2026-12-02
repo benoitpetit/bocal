@@ -6,10 +6,21 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
-## [0.1.9] — 2026-12-02
+## [0.1.10] — 2026-12-02
 
 ### Added
 
+- Three independent, disabled-by-default privileged modes: `allow_packages`, `allow_guest_root` and `allow_tunnel`. Each needs both the operator flag and the matching capability (`package.install`, `shell.root`, `network.tunnel`).
+- `sandbox_package_install` and `bocal sandbox package install <id> <name> [version]` install pinned, verified packages into `/workspace/.pkgs` without guest root or guest network.
+- `sandbox_exec` accepts `run_as_root: true` and the CLI accepts `sandbox exec --root --yes`; the command runs as guest UID 0 with the host process still non-root and all job limits intact.
+- `sandbox_network_request` accepts `tunnel: true`, using a dedicated HTTPS allowlist and a bounded request budget through the host proxy; the guest remains networkless.
+- Guest commands can issue bounded HTTPS GET/HEAD requests with `bocal-net`, relayed through GSP/IPC to the same host proxy; the allowlist stays host-side.
+- Privileged capabilities are gated in the MCP tool backend as well as in core, the daemon restarts when the operator config changes, and `bocal doctor` reports each mode as a warning when enabled.
+- Re-pinned guest image with optional guest root support; manifest, trust roots, locks, SBOM and notices updated together.
+
+### Fixed
+
+- DNS pinning in host proxies now returns an address array when Node passes `all: true`, restoring HTTPS egress on current Node versions.
 - `bocal daemon start` records the daemon version and restarts automatically when an older daemon is still listening, with the version shown by `bocal daemon status`.
 
 ## [0.1.8] — 2026-12-01
@@ -92,7 +103,7 @@ Changelog conventions. **A public release is available**; see
 - Global npm installs now bundle every runtime dependency instead of leaving
   empty package directories, and the CLI entry point resolves the global bin
   symlink before deciding whether to run.
-- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.9.tgz`).
+- The npm tarball name in `CONTRIBUTING.md` (from `bocal-0.1.0.tgz` to the versioned tarball; currently `bocal-0.1.10.tgz`).
 - False positives `noTemplateCurlyInString` on Alpine shell literals in the
   license scripts.
 

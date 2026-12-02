@@ -56,9 +56,17 @@ export interface NetworkService {
   ): Promise<{ status: number; content_type: string; body_b64: string }>;
 }
 
-export function createNetworkService(allowlist: readonly string[]): NetworkService {
+export function createNetworkService(
+  allowlist: readonly string[],
+  maxRequests = Number.POSITIVE_INFINITY,
+): NetworkService {
+  let remaining = maxRequests;
   return {
     async request(rawUrl, method, timeoutMs) {
+      if (remaining < 1) {
+        throw new CoreError("QUOTA_EXCEEDED", "Network request budget is exhausted.");
+      }
+      remaining -= 1;
       const url = validateNetworkTarget(rawUrl, allowlist);
       const addresses = await lookup(url.hostname, { all: true, verbatim: true });
       if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
@@ -70,9 +78,32 @@ export function createNetworkService(allowlist: readonly string[]): NetworkServi
           {
             method,
             timeout: timeoutMs,
-            lookup: (_hostname, _options, callback) => {
-              const address = addresses[0];
-              callback(null, address?.address ?? "", address?.family ?? 4);
+            lookup: (_hostname, options, callback) => {
+              const opts = options as { all?: boolean; family?: number };
+              const first = addresses[0];
+              if (!first) {
+                (callback as (error: Error | null, address: string, family: number) => void)(
+                  new Error("No resolved address"),
+                  "",
+                  4,
+                );
+                return;
+              }
+              const chosen = addresses.find((entry) => entry.family === opts.family) ?? first;
+              if (opts.all) {
+                (
+                  callback as (
+                    error: Error | null,
+                    entries: Array<{ address: string; family: number }>,
+                  ) => void
+                )(null, [chosen]);
+              } else {
+                (callback as (error: Error | null, address: string, family: number) => void)(
+                  null,
+                  chosen.address,
+                  chosen.family,
+                );
+              }
             },
             headers: { accept: "*/*" },
           },

@@ -21,11 +21,13 @@ export type CliOutput =
   | { kind: "sandbox-job-cancel"; data: ToolOutput<"sandbox_job_cancel"> }
   | { kind: "sandbox-file-read"; data: ToolOutput<"sandbox_file_read"> }
   | { kind: "sandbox-file-write"; data: ToolOutput<"sandbox_file_write"> }
-  | { kind: "sandbox-file-list"; data: ToolOutput<"sandbox_file_list"> };
+  | { kind: "sandbox-file-list"; data: ToolOutput<"sandbox_file_list"> }
+  | { kind: "sandbox-package-install"; data: ToolOutput<"sandbox_package_install"> };
 
 export type CliDiagnostic =
   | { event: "cli.debug_logging_enabled"; warning: string }
-  | { event: "cli.error"; command: string; code: string; detail: string };
+  | { event: "cli.error"; command: string; code: string; detail: string }
+  | { event: "cli.warning"; command: string; detail: string };
 
 function table(headings: string[], rows: string[][]): string {
   const widths = headings.map((heading, index) =>
@@ -105,7 +107,7 @@ function humanOutput(output: CliOutput): string {
         ),
       ].join("\n");
     case "daemon":
-      return `Daemon: ${output.data.active ? "running" : "stopped"}${output.data.pid ? ` (PID ${output.data.pid})` : ""}${output.data.version ? ` (version ${output.data.version})` : ""}`;
+      return `Daemon: ${output.data.active ? "running" : "stopped"}${output.data.pid ? ` (PID ${output.data.pid})` : ""}${output.data.version ? ` (version ${output.data.version})` : ""}${output.data.configFingerprint ? ` (config ${output.data.configFingerprint.slice(0, 12)})` : ""}`;
     case "sandbox-create":
       return `Created\n${sandboxDetails(output.data.sandbox)}`;
     case "sandbox-list":
@@ -177,6 +179,12 @@ function humanOutput(output: CliOutput): string {
           : "Directory is empty.",
         ...(output.data.next_cursor ? [`Next page cursor: ${output.data.next_cursor}`] : []),
       ].join("\n");
+    case "sandbox-package-install":
+      return [
+        `Installed ${output.data.name} ${output.data.version} into /workspace/.pkgs/${output.data.name}`,
+        ...(output.data.bin ? [`Executable: ${output.data.bin}`] : []),
+        `Files: ${output.data.files.length}`,
+      ].join("\n");
   }
 }
 
@@ -192,5 +200,6 @@ export function writeCliDiagnostic(
   if (json) write(JSON.stringify(diagnostic));
   else if (diagnostic.event === "cli.error")
     write(`bocal: ${diagnostic.detail} [${diagnostic.code}]`);
+  else if (diagnostic.event === "cli.warning") write(`bocal: warning: ${diagnostic.detail}`);
   else write(`bocal: ${diagnostic.warning}`);
 }

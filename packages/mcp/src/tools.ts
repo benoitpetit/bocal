@@ -4,6 +4,7 @@ import {
   ErrorInfoSchema,
   PRODUCT_VERSION,
   ProtocolValidationError,
+  TOOL_CAPABILITIES,
   ToolSchemas,
   validateInput,
   validateOutput,
@@ -37,7 +38,10 @@ const descriptions: Record<ToolName, string> = {
   sandbox_file_append: "Append bytes to a guest workspace file.",
   sandbox_snapshot_create: "Create a bounded workspace snapshot.",
   sandbox_snapshot_restore: "Restore a workspace snapshot into a sandbox.",
-  sandbox_network_request: "Perform an operator-allowlisted HTTPS request from the host proxy.",
+  sandbox_network_request:
+    "Perform an operator-allowlisted HTTPS request from the host proxy. tunnel: true needs network.tunnel and uses the tunnel allowlist and request budget.",
+  sandbox_package_install:
+    "Download a pinned APK from an operator source and extract verified files into /workspace/.pkgs. Requires package.install; does not grant guest root or guest network.",
 };
 
 const annotations: Record<
@@ -211,6 +215,13 @@ const annotations: Record<
     idempotentHint: true,
     openWorldHint: true,
   },
+  sandbox_package_install: {
+    title: "Install a pinned package into the workspace",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
 };
 
 type ToolHandlers = { [Name in ToolName]: (input: ToolInput<Name>) => Promise<ToolOutput<Name>> };
@@ -284,12 +295,54 @@ export function createServiceToolBackend(
       services.snapshots.restore(services.ownerId, input.snapshot_id, input.sandbox_id),
     sandbox_network_request: async (input) => {
       services.sandboxes.assertReady(services.ownerId, input.sandbox_id);
-      return services.network.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
+      const service = input.tunnel === true ? services.tunnel : services.network;
+      return service.request(input.url, input.method ?? "GET", input.timeout_ms ?? 10_000);
     },
+    sandbox_package_install: async (input) =>
+      services.packages.install(
+        services.ownerId,
+        input.sandbox_id,
+        input.name,
+        input.version,
+        input.request_id,
+      ),
   };
+
+  const enabledCapabilities = new Set(
+    services.capabilities().runtimes.flatMap((runtime) => runtime.capabilities),
+  );
 
   return {
     callTool: (name, input) => {
+      // Enforced here, not just in tools/list, so the local control socket
+      // cannot bypass an operator-disabled capability.
+      const required = TOOL_CAPABILITIES[name];
+      if (required !== undefined && !enabledCapabilities.has(required)) {
+        return Promise.reject(
+          new CoreError("UNSUPPORTED_CAPABILITY", `Tool ${name} requires capability ${required}.`),
+        );
+      }
+      if (
+        name === "sandbox_exec" &&
+        (input as { run_as_root?: unknown })?.run_as_root === true &&
+        !enabledCapabilities.has("shell.root")
+      ) {
+        return Promise.reject(
+          new CoreError("UNSUPPORTED_CAPABILITY", "Guest root requires capability shell.root."),
+        );
+      }
+      if (name === "sandbox_network_request") {
+        const tunneled = (input as { tunnel?: unknown })?.tunnel === true;
+        const needed = tunneled ? "network.tunnel" : "network.allowlist";
+        if (!enabledCapabilities.has(needed)) {
+          return Promise.reject(
+            new CoreError(
+              "UNSUPPORTED_CAPABILITY",
+              `Network requests require capability ${needed}.`,
+            ),
+          );
+        }
+      }
       const handler = handlers[name] as (value: unknown) => Promise<unknown>;
       return handler(validateInput(name, input));
     },

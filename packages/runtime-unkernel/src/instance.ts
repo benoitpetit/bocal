@@ -383,6 +383,7 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
         env: input.env,
         timeout_ms: input.timeout_ms,
         max_output_bytes: input.max_output_bytes,
+        root: input.runAsRoot,
       },
       {
         timeoutMs: input.timeout_ms + CONTROL_TIMEOUT_MS,

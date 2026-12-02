@@ -1,3 +1,4 @@
+import { TOOL_CAPABILITIES } from "@bocal/protocol";
 import { MockRuntimeAdapter } from "@bocal/runtime-mock";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -25,11 +26,16 @@ async function connectTools(
     allowAgentTerminal?: boolean;
     allowSnapshots?: boolean;
     allowBrowserWorkers?: boolean;
+    allowPackages?: boolean;
+    allowGuestRoot?: boolean;
+    allowTunnel?: boolean;
+    execInputs?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const executedCommands: string[] = [];
   const runtime = new MockRuntimeAdapter({
     exec: async (input) => {
+      options.execInputs?.push(input as unknown as Record<string, unknown>);
       executedCommands.push(input.command);
       return {
         job_id: input.job_id,
@@ -64,6 +70,9 @@ async function connectTools(
               "fs.list",
               ...(options.allowAgentTerminal ? (["terminal"] as const) : []),
               ...(options.allowSnapshots ? (["snapshot"] as const) : []),
+              ...(options.allowPackages ? (["package.install"] as const) : []),
+              ...(options.allowGuestRoot ? (["shell.root"] as const) : []),
+              ...(options.allowTunnel ? (["network.tunnel"] as const) : []),
             ],
             maxSandboxes: 2,
             maxMemoryMiB: 256,
@@ -76,6 +85,9 @@ async function connectTools(
     ...(options.allowAgentTerminal ? { allowAgentTerminal: true } : {}),
     ...(options.allowSnapshots ? { allowSnapshots: true } : {}),
     ...(options.allowBrowserWorkers ? { allowBrowserWorkers: true } : {}),
+    ...(options.allowPackages ? { allowPackages: true } : {}),
+    ...(options.allowGuestRoot ? { allowGuestRoot: true } : {}),
+    ...(options.allowTunnel ? { allowTunnel: true } : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -169,6 +181,97 @@ describe("effective capability contract", () => {
     expect(browser).toBeDefined();
     expect(browser?.capabilities).toEqual(["shell.exec", "shell.cancel"]);
     expect(browser?.capabilities).not.toContain("fs.read");
+  });
+
+  it("gates tunnel requests on the network.tunnel capability", async () => {
+    const denied = await connectTools({ allowTunnel: false });
+    const rejected = await denied.client.callTool({
+      name: "sandbox_network_request",
+      arguments: {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        url: "https://example.com",
+        tunnel: true,
+      },
+    });
+    expect(JSON.parse((rejected.content[0] as { text: string }).text)).toMatchObject({
+      error: { code: "UNSUPPORTED_CAPABILITY" },
+    });
+    await denied.client.close();
+    await denied.services.shutdown();
+
+    const allowed = await connectTools({ allowTunnel: true });
+    const created = structured<{ sandbox: { sandbox_id: string } }>(
+      await allowed.client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    const accepted = await allowed.client.callTool({
+      name: "sandbox_network_request",
+      arguments: { sandbox_id: created.sandbox_id, url: "https://example.com", tunnel: true },
+    });
+    // The origin is not allowlisted in the mock harness; the capability gate
+    // has already passed, so the failure comes from the proxy itself.
+    expect(JSON.parse((accepted.content[0] as { text: string }).text)).not.toMatchObject({
+      error: { code: "UNSUPPORTED_CAPABILITY" },
+    });
+    await allowed.client.close();
+    await allowed.services.shutdown();
+  });
+
+  it("gates guest root execution on both the flag and the capability", async () => {
+    const denied = await connectTools();
+    const rejected = await denied.client.callTool({
+      name: "sandbox_exec",
+      arguments: {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        command: "id -u",
+        run_as_root: true,
+      },
+    });
+    expect(JSON.parse((rejected.content[0] as { text: string }).text)).toMatchObject({
+      error: { code: "UNSUPPORTED_CAPABILITY" },
+    });
+    await denied.client.close();
+    await denied.services.shutdown();
+
+    const execInputs: Array<Record<string, unknown>> = [];
+    const allowed = await connectTools({ allowGuestRoot: true, execInputs });
+    const created = structured<{ sandbox: { sandbox_id: string } }>(
+      await allowed.client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    await allowed.client.callTool({
+      name: "sandbox_exec",
+      arguments: { sandbox_id: created.sandbox_id, command: "id -u", run_as_root: true },
+    });
+    expect(execInputs[0]?.runAsRoot).toBe(true);
+    await allowed.client.close();
+    await allowed.services.shutdown();
+  });
+
+  it("refuses a capability-gated tool in the backend before its handler runs", async () => {
+    const services = createBocalServices({
+      adapter: new MockRuntimeAdapter(),
+      ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      // The service itself is enabled; only the effective capability is absent.
+      allowSnapshots: true,
+      policy: {
+        defaultRuntime: "mock",
+        defaultImage: "bocal-unkernel-aarch64-v1",
+        allowedRuntimes: ["mock"],
+        allowedImages: ["bocal-unkernel-aarch64-v1"],
+        allowedCapabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list"],
+        maxSandboxes: 1,
+        maxMemoryMiB: 256,
+        maxTtlMs: 3_600_000,
+      },
+      sweepIntervalMs: 60_000,
+    });
+    servicesForCleanup.push(services);
+    const backend = createServiceToolBackend(services);
+    await expect(
+      backend.callTool("sandbox_snapshot_create", {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_CAPABILITY" });
+    expect(TOOL_CAPABILITIES.sandbox_snapshot_create).toBe("snapshot");
   });
 
   it("rejects a network request for a sandbox the principal does not own", async () => {
@@ -430,6 +533,24 @@ describe("Bocal MCP tools", () => {
     expect(events).toEqual([{ event: "host.isolation", mode: "required", status: "active" }]);
   });
 
+  it("makes privileged capabilities effective from flags under the default policy", async () => {
+    const { services, client } = await connectTools({
+      defaultPolicy: true,
+      allowPackages: true,
+      allowGuestRoot: true,
+      allowTunnel: true,
+    });
+    const capabilities = structured<{
+      runtimes: Array<{ capabilities: string[] }>;
+    }>(await client.callTool({ name: "sandbox_capabilities", arguments: {} }));
+    expect(capabilities.runtimes[0]?.capabilities).toContain("package.install");
+    expect(capabilities.runtimes[0]?.capabilities).toContain("shell.root");
+    expect(capabilities.runtimes[0]?.capabilities).toContain("network.tunnel");
+    expect(capabilities.runtimes[0]?.capabilities).toContain("network.none");
+    await client.close();
+    await services.shutdown();
+  });
+
   it("advertises the limits enforced by default-created sandboxes", async () => {
     const { services, client } = await connectTools({ defaultPolicy: true });
     const capabilities = structured<{
@@ -480,7 +601,22 @@ describe("Bocal MCP tools", () => {
     await client.close();
   });
 
-  it("registers all 23 shared schemas and maps their calls to the core services", async () => {
+  it("refuses package installation without the privileged capability", async () => {
+    const { client } = await connectTools();
+    const result = await client.callTool({
+      name: "sandbox_package_install",
+      arguments: {
+        sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        name: "htop",
+      },
+    });
+    expect(result).toMatchObject({ isError: true });
+    expect(JSON.parse((result.content[0] as { text: string }).text)).toMatchObject({
+      error: { code: "UNSUPPORTED_CAPABILITY" },
+    });
+  });
+
+  it("registers all 24 shared schemas and maps their calls to the core services", async () => {
     const { runtime, services, client } = await connectTools();
     const listed = await client.listTools();
     const tools = new Map(listed.tools.map((tool) => [tool.name, tool]));
@@ -501,6 +637,7 @@ describe("Bocal MCP tools", () => {
       "sandbox_job_status",
       "sandbox_list",
       "sandbox_network_request",
+      "sandbox_package_install",
       "sandbox_snapshot_create",
       "sandbox_snapshot_restore",
       "sandbox_status",

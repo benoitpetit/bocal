@@ -25,6 +25,7 @@ const (
 	OpFSWriteCommit   Operation = "fs.write.commit"
 	OpFSWriteAbort    Operation = "fs.write.abort"
 	OpFSList          Operation = "fs.list"
+	OpNetRequest      Operation = "net.request"
 	OpRuntimeShutdown Operation = "runtime.shutdown"
 )
 
@@ -52,6 +53,7 @@ type ExecStartPayload struct {
 	Env            map[string]string `json:"env"`
 	TimeoutMS      int64             `json:"timeout_ms"`
 	MaxOutputBytes int64             `json:"max_output_bytes"`
+	Root           bool              `json:"root,omitempty"`
 }
 
 type ExecCancelPayload struct {
@@ -85,6 +87,77 @@ type TransferPayload struct {
 type FSListPayload struct {
 	Path       string `json:"path"`
 	MaxEntries int64  `json:"max_entries"`
+}
+
+type NetRequestEventPayload struct {
+	URL       string `json:"url"`
+	Method    string `json:"method"`
+	TimeoutMS int64  `json:"timeout_ms"`
+}
+
+type NetResponsePayload struct {
+	Status      int    `json:"status"`
+	ContentType string `json:"content_type"`
+	BodyB64     string `json:"body_b64"`
+}
+
+type ResponseError struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Retryable bool   `json:"retryable"`
+}
+
+type NetResponse struct {
+	ID      string
+	OK      bool
+	Payload NetResponsePayload
+	Error   *ResponseError
+}
+
+type netResponseEnvelope struct {
+	V       int             `json:"v"`
+	Type    string          `json:"type"`
+	ID      string          `json:"id"`
+	OK      bool            `json:"ok"`
+	Payload json.RawMessage `json:"payload"`
+	Error   *ResponseError  `json:"error"`
+}
+
+// DecodeNetResponse validates a host response to a guest-initiated net.request.
+func DecodeNetResponse(data []byte) (NetResponse, error) {
+	if len(data) == 0 || len(data) > MaxPayloadBytes || !utf8.Valid(data) {
+		return NetResponse{}, fmt.Errorf("%w: invalid net response frame", ErrInvalidMessage)
+	}
+	if err := validateJSONDocument(data); err != nil {
+		return NetResponse{}, fmt.Errorf("%w: %v", ErrInvalidMessage, err)
+	}
+	var envelope netResponseEnvelope
+	if err := decodeStrictJSON(data, &envelope); err != nil {
+		return NetResponse{}, fmt.Errorf("%w: %v", ErrInvalidMessage, err)
+	}
+	if envelope.V != 2 || envelope.Type != "response" || !validUUID(envelope.ID) {
+		return NetResponse{}, fmt.Errorf("%w: unsupported net response envelope", ErrInvalidMessage)
+	}
+	response := NetResponse{ID: envelope.ID, OK: envelope.OK, Error: envelope.Error}
+	if envelope.OK {
+		if err := decodeStrictJSON(envelope.Payload, &response.Payload); err != nil {
+			return NetResponse{}, fmt.Errorf("%w: %v", ErrInvalidMessage, err)
+		}
+		if response.Payload.Status < 100 || response.Payload.Status > 599 ||
+			!validUTF8Length(response.Payload.ContentType, 256) ||
+			len(response.Payload.BodyB64) > 43_692 {
+			return NetResponse{}, fmt.Errorf("%w: invalid net response payload", ErrInvalidMessage)
+		}
+		decoded, err := base64.StdEncoding.Strict().DecodeString(response.Payload.BodyB64)
+		if err != nil || len(decoded) > 32_768 ||
+			base64.StdEncoding.EncodeToString(decoded) != response.Payload.BodyB64 {
+			return NetResponse{}, fmt.Errorf("%w: invalid net response body", ErrInvalidMessage)
+		}
+	} else if envelope.Error == nil || envelope.Error.Code == "" || envelope.Error.Message == "" ||
+		!validUTF8Length(envelope.Error.Code, 64) || !validUTF8Length(envelope.Error.Message, 1024) {
+		return NetResponse{}, fmt.Errorf("%w: invalid net response error", ErrInvalidMessage)
+	}
+	return response, nil
 }
 
 type requestEnvelope struct {

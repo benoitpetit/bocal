@@ -28,6 +28,19 @@ export interface DoctorReport {
   checks: DoctorCheck[];
 }
 
+function privilegedModeCheck(
+  name: string,
+  enabled: boolean,
+  disabledDetail: string,
+  enabledDetail: string,
+): DoctorCheck {
+  return {
+    name,
+    status: enabled ? "warning" : "ok",
+    detail: enabled ? enabledDetail : disabledDetail,
+  };
+}
+
 function runtimeChecks(config: OperatorConfig) {
   const nodeMajor = Number.parseInt(process.versions.node.split(".")[0] ?? "0", 10);
   const memoryBytes = freemem();
@@ -75,6 +88,24 @@ function runtimeChecks(config: OperatorConfig) {
         ? "O_NOFOLLOW, O_DIRECTORY, and O_NONBLOCK are available."
         : "The host lacks filesystem flags required for private cache handling.",
     },
+    privilegedModeCheck(
+      "package_install",
+      config.allow_packages,
+      "Verified package installation is disabled; packages cannot be installed in the guest.",
+      `Privileged package installation is enabled with ${config.package_sources.length} source(s) and ${config.package_pins.length} pin(s); guest isolation is weakened.`,
+    ),
+    privilegedModeCheck(
+      "guest_root",
+      config.allow_guest_root,
+      "Guest root execution is disabled; commands run as the unprivileged guest user.",
+      "Guest root execution is enabled; a single command may run as guest UID 0. Host root remains refused.",
+    ),
+    privilegedModeCheck(
+      "network_tunnel",
+      config.allow_tunnel,
+      "The network tunnel is disabled; the guest has no network stack.",
+      `The gated request tunnel is enabled with ${config.tunnel_allowlist.length} origin(s) and a budget of ${config.tunnel_max_requests} request(s).`,
+    ),
   ] satisfies DoctorCheck[];
 }
 

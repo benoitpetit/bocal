@@ -41,6 +41,10 @@
       "minimum": 1,
       "maximum": 60000
     },
+    "run_as_root": {
+      "default": false,
+      "type": "boolean"
+    },
     "request_id": {
       "type": "string",
       "format": "uuid",

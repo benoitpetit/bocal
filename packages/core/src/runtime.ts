@@ -44,6 +44,7 @@ export interface ValidatedExec {
   env: Record<string, string>;
   timeout_ms: number;
   max_output_bytes: number;
+  runAsRoot?: boolean;
 }
 
 export type RuntimeExecResult = Omit<ExecResult, "state"> & {

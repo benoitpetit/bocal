@@ -2,9 +2,10 @@ import { Buffer } from "node:buffer";
 import { setTimeout as delay } from "node:timers/promises";
 import { CoreError } from "@bocal/core";
 import { LocalControlClient } from "@bocal/mcp";
-import { type ToolOutput, UuidSchema } from "@bocal/protocol";
+import { PRODUCT_VERSION, type ToolOutput, UuidSchema } from "@bocal/protocol";
 import type { CliArguments } from "./args.js";
-import { type CliOutput, writeCliOutput } from "./output.js";
+import { type CliOutput, writeCliDiagnostic, writeCliOutput } from "./output.js";
+
 import { inspectOperatorDaemon, startOperatorDaemon, stopOperatorDaemon } from "./server.js";
 import { type ResizeSignal, relayTerminal, type TerminalStreams } from "./terminal.js";
 import { createUpdateCommand, defaultUpdateDependencies } from "./update.js";
@@ -27,16 +28,18 @@ export const CLI_HELP = [
   "  sandbox destroy <id>           Destroy one sandbox",
   "  sandbox exec <id> <command>    Run a non-interactive command",
   "                                 --wait [--timeout <ms>] waits for the job result",
+  "                                 --root --yes runs as guest UID 0 (weakened isolation)",
   "  sandbox shell <id> [--shell bash|sh|ash]",
   "  sandbox job <id> status|cancel <job-id>",
   "  sandbox file <id> read|write|list <path> [text]",
+  "  sandbox package install <id> <name> [version]",
   "  serve --stdio                  Serve MCP over stdio through the daemon",
   "  serve --http [--port <port>]   Serve MCP on loopback HTTP",
   "  help                           Show this help",
   "",
   "Options: --config <path> --data-dir <path> --log-level <level>",
   "         --json --yes --check --shell <bash|sh|ash>",
-  "         --wait --timeout <ms> --port <port> --stdio --http",
+  "         --wait --root --timeout <ms> --port <port> --stdio --http",
   "",
   "Results are readable by default; --json prints compact JSON.",
 ].join("\n");
@@ -44,6 +47,7 @@ export const CLI_HELP = [
 export interface CommandContext {
   args: CliArguments;
   dataDirectory: string;
+  configFingerprint?: string;
   write: (line: string) => void;
   writeError: (line: string) => void;
   stdin: TerminalStreams;
@@ -63,17 +67,23 @@ function emit(context: CommandContext, output: CliOutput): void {
 
 async function daemonClient(context: CommandContext, start: boolean): Promise<LocalControlClient> {
   const status = await inspectOperatorDaemon(context.dataDirectory);
-  if (!status.active) {
-    if (!start) {
+  const stale =
+    status.active &&
+    (status.version !== PRODUCT_VERSION || status.configFingerprint !== context.configFingerprint);
+  if (!status.active || stale) {
+    if (!start && !status.active) {
       throw new CoreError(
         "NOT_READY",
         "The Bocal daemon is not running; run `bocal daemon start`.",
       );
     }
-    await startOperatorDaemon(context.dataDirectory).catch((error: unknown) => {
-      if (error instanceof CoreError && error.code === "CONFLICT") return undefined;
-      throw error;
-    });
+    if (stale) await stopOperatorDaemon(context.dataDirectory);
+    await startOperatorDaemon(context.dataDirectory, context.configFingerprint).catch(
+      (error: unknown) => {
+        if (error instanceof CoreError && error.code === "CONFLICT") return undefined;
+        throw error;
+      },
+    );
   }
   return new LocalControlClient({ dataDirectory: context.dataDirectory });
 }
@@ -117,7 +127,10 @@ export async function waitForJob(
 async function runDaemonCommand(context: CommandContext): Promise<number> {
   const action = context.args.action;
   if (action === "start") {
-    const status = await startOperatorDaemon(context.dataDirectory).catch((error: unknown) => {
+    const status = await startOperatorDaemon(
+      context.dataDirectory,
+      context.configFingerprint,
+    ).catch((error: unknown) => {
       if (error instanceof CoreError && error.code === "CONFLICT")
         return inspectOperatorDaemon(context.dataDirectory);
       throw error;
@@ -148,7 +161,10 @@ async function runDaemonCommand(context: CommandContext): Promise<number> {
 async function runSandboxCommand(context: CommandContext): Promise<number> {
   const [first, second, third, ...rest] = context.args.rest;
   const action = context.args.action;
-  const client = await daemonClient(context, action === "create" || action === "exec");
+  const client = await daemonClient(
+    context,
+    action === "create" || action === "exec" || action === "package",
+  );
   try {
     if (action === "create") {
       emit(context, {
@@ -186,9 +202,22 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       const id = requiredId(first);
       const command = [second, ...rest].filter((part) => part !== undefined).join(" ");
       if (command.length === 0) throw new CoreError("INVALID_ARGUMENT", "A command is required.");
+      if (context.args.root && !context.args.yes) {
+        throw new CoreError("INVALID_ARGUMENT", "Pass --yes to confirm guest root execution.");
+      }
+      if (context.args.root) {
+        writeCliDiagnostic(context.writeError, context.args.json, {
+          event: "cli.warning",
+          command: "sandbox exec --root",
+          detail:
+            "Running as guest UID 0 weakens guest isolation; host root remains refused and the job stays in its cgroup.",
+        });
+      }
       const started = (await client.callTool("sandbox_exec", {
         sandbox_id: id,
         command,
+        timeout_ms: context.args.timeoutMs,
+        ...(context.args.root ? { run_as_root: true } : {}),
       })) as { job_id?: string };
       if (context.args.wait) {
         if (!started.job_id) throw new CoreError("INTERNAL", "Worker did not return a job id.");
@@ -221,6 +250,29 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       } finally {
         await terminal.close().catch(() => undefined);
       }
+    }
+    if (action === "package") {
+      if (first !== "install") {
+        throw new CoreError("INVALID_ARGUMENT", "Use package install <id> <name> [version].");
+      }
+      const id = requiredId(second);
+      if (!third) throw new CoreError("INVALID_ARGUMENT", "A package name is required.");
+      const version = rest[0];
+      writeCliDiagnostic(context.writeError, context.args.json, {
+        event: "cli.warning",
+        command: "sandbox package install",
+        detail:
+          "Package files are extracted into the guest workspace without root; guest isolation is weakened only by the added tools.",
+      });
+      emit(context, {
+        kind: "sandbox-package-install",
+        data: (await client.callTool("sandbox_package_install", {
+          sandbox_id: id,
+          name: third,
+          ...(version === undefined ? {} : { version }),
+        })) as ToolOutput<"sandbox_package_install">,
+      });
+      return 0;
     }
     if (action === "job") {
       const id = requiredId(first);

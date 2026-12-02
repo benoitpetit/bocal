@@ -24,6 +24,49 @@ func TestDecodeRequestAcceptsStrictGSPV02HelloAndShutdown(t *testing.T) {
 	}
 }
 
+func TestDecodeRequestAcceptsOptionalRootOnExecStart(t *testing.T) {
+	const id = "4ca62f59-6f09-4919-9c51-299068a2b314"
+	const jobID = "0ec63b83-9b29-4f2b-8dd7-7b4e0ed4b4aa"
+	withRoot := []byte(`{"v":2,"type":"request","id":"` + id + `","op":"exec.start","payload":{"job_id":"` + jobID + `","command":"id -u","cwd":"/workspace","env":{},"timeout_ms":10000,"max_output_bytes":65536,"root":true}}`)
+	request, err := DecodeRequest(withRoot)
+	if err != nil {
+		t.Fatalf("DecodeRequest(exec.start root) error = %v", err)
+	}
+	payload, ok := request.Payload.(ExecStartPayload)
+	if !ok || !payload.Root {
+		t.Fatalf("exec.start payload = %#v; want Root=true", request.Payload)
+	}
+
+	withoutRoot := []byte(`{"v":2,"type":"request","id":"` + id + `","op":"exec.start","payload":{"job_id":"` + jobID + `","command":"id -u","cwd":"/workspace","env":{},"timeout_ms":10000,"max_output_bytes":65536}}`)
+	request, err = DecodeRequest(withoutRoot)
+	if err != nil {
+		t.Fatalf("DecodeRequest(exec.start default) error = %v", err)
+	}
+	payload, ok = request.Payload.(ExecStartPayload)
+	if !ok || payload.Root {
+		t.Fatalf("exec.start payload = %#v; want Root=false", request.Payload)
+	}
+}
+
+func TestDecodeNetResponseValidatesBoundedGuestNetworkPayload(t *testing.T) {
+	const id = "4ca62f59-6f09-4919-9c51-299068a2b314"
+	valid := []byte(`{"v":2,"type":"response","id":"` + id + `","ok":true,"payload":{"status":200,"content_type":"text/plain","body_b64":"aGk="}}`)
+	response, err := DecodeNetResponse(valid)
+	if err != nil || !response.OK || response.Payload.Status != 200 || response.Payload.BodyB64 != "aGk=" {
+		t.Fatalf("DecodeNetResponse(valid) = %#v, %v", response, err)
+	}
+	invalid := [][]byte{
+		[]byte(`{"v":1,"type":"response","id":"` + id + `","ok":true,"payload":{"status":200,"content_type":"text/plain","body_b64":"aGk="}}`),
+		[]byte(`{"v":2,"type":"response","id":"` + id + `","ok":true,"payload":{"status":99,"content_type":"text/plain","body_b64":"aGk="}}`),
+		[]byte(`{"v":2,"type":"response","id":"` + id + `","ok":false,"error":{"code":"PATH_DENIED"}}`),
+	}
+	for _, input := range invalid {
+		if _, err := DecodeNetResponse(input); !errors.Is(err, ErrInvalidMessage) {
+			t.Errorf("DecodeNetResponse(%s) error = %v; want ErrInvalidMessage", input, err)
+		}
+	}
+}
+
 func TestDecodeRequestRejectsCrossVersionAndUnknownShutdownFields(t *testing.T) {
 	const id = "4ca62f59-6f09-4919-9c51-299068a2b314"
 	inputs := [][]byte{

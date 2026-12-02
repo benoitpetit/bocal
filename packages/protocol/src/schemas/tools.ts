@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Capability } from "../capabilities.js";
 import { SPEC_VERSION } from "../constants.js";
 import {
   canonicalBase64Schema,
@@ -93,6 +94,7 @@ export const ToolSchemas = {
       cwd: optionalWithDefault(guestPathSchema("directory"), "/workspace"),
       env: optionalWithDefault(EnvironmentSchema, {}),
       timeout_ms: optionalWithDefault(z.number().int().min(1).max(60_000), 10_000),
+      run_as_root: z.boolean().optional().meta({ default: false }),
       request_id: RequestIdSchema,
     }),
     output: z.strictObject({
@@ -244,6 +246,7 @@ export const ToolSchemas = {
       url: z.string().max(2048),
       method: z.enum(["GET", "HEAD"]).optional().meta({ default: "GET" }),
       timeout_ms: z.number().int().min(1).max(30_000).optional().meta({ default: 10_000 }),
+      tunnel: z.boolean().optional().meta({ default: false }),
     }),
     output: z.strictObject({
       status: z.number().int().min(100).max(599),
@@ -251,7 +254,36 @@ export const ToolSchemas = {
       body_b64: canonicalBase64Schema(1_048_576),
     }),
   },
+  sandbox_package_install: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      name: z.string().min(1).max(128),
+      version: z.string().min(1).max(128).optional(),
+      request_id: UuidSchema.optional(),
+    }),
+    output: z.strictObject({
+      sandbox_id: UuidSchema,
+      name: z.string().max(128),
+      version: z.string().max(128),
+      files: z.array(guestPathSchema("file")).max(256),
+      bin: guestPathSchema("file").optional(),
+    }),
+  },
 } as const;
+
+/**
+ * Capability each tool needs in addition to its own handler checks. A missing
+ * entry means the tool is available to every principal with a ready sandbox.
+ */
+export const TOOL_CAPABILITIES: Partial<Record<ToolName, Capability>> = {
+  sandbox_terminal_open: "terminal",
+  sandbox_terminal_write: "terminal",
+  sandbox_terminal_resize: "terminal",
+  sandbox_terminal_close: "terminal",
+  sandbox_snapshot_create: "snapshot",
+  sandbox_snapshot_restore: "snapshot",
+  sandbox_package_install: "package.install",
+};
 
 export type ToolName = keyof typeof ToolSchemas;
 export type ToolInput<T extends ToolName> = z.infer<(typeof ToolSchemas)[T]["input"]>;

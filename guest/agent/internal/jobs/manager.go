@@ -226,6 +226,12 @@ func validExecRequest(request Request) error {
 		request.MaxOutputBytes < 1 || request.MaxOutputBytes > maxOutputBytes {
 		return ErrInvalidRequest
 	}
+	// Guest root must never read Bocal's private control state, even though it
+	// can otherwise reach every guest path.
+	if request.Root && (strings.Contains(request.Command, ".bocal-control") ||
+		strings.HasPrefix(strings.TrimPrefix(request.CWD, "/workspace/"), ".bocal-control")) {
+		return ErrInvalidRequest
+	}
 	if _, err := buildEnvironment(request.CWD, request.Env); err != nil {
 		return err
 	}

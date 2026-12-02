@@ -17,6 +17,10 @@ export interface FileMutationService {
     ownerId: string,
     input: { sandbox_id: string; path: string; data_b64: string },
   ): Promise<{ exit_code: number }>;
+  chmod(
+    ownerId: string,
+    input: { sandbox_id: string; path: string; mode: number },
+  ): Promise<{ exit_code: number }>;
 }
 
 function validateData(data_b64: string, maxBytes: number) {
@@ -76,6 +80,16 @@ export function createFileMutationService(
         input.sandbox_id,
         `mv -- ${shellQuote(input.path)} ${shellQuote(input.new_path)}`,
       ),
+    chmod: (ownerId, input) => {
+      if (!Number.isInteger(input.mode) || input.mode < 0 || input.mode > 0o777) {
+        throw new CoreError("INVALID_ARGUMENT", "File mode is outside the supported range.");
+      }
+      return run(
+        ownerId,
+        input.sandbox_id,
+        `chmod ${input.mode.toString(8)} -- ${shellQuote(input.path)}`,
+      );
+    },
     append: async (ownerId, input) => {
       const bytes = validateData(input.data_b64, 4_194_304);
       const lease = sandboxes.acquireFileOperation(ownerId, input.sandbox_id, true);

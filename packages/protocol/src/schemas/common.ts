@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { BOCAL_IMAGE_ID, SPEC_VERSION, UNKERNEL_RUNTIME_VERSION } from "../constants.js";
+import { CapabilitySchema } from "../capabilities.js";
+import { BOCAL_IMAGE_ID, UNKERNEL_RUNTIME_VERSION } from "../constants.js";
+
+export type { Capability } from "../capabilities.js";
+export { CapabilitySchema };
 
 export const GSP_V02_VERSION = "GSP/0.2" as const;
 export const SUPPORTED_GSP_VERSIONS = [GSP_V02_VERSION] as const;
@@ -38,19 +42,6 @@ export const JobStateSchema = z.enum([
   "timed_out",
 ]);
 export type JobState = z.infer<typeof JobStateSchema>;
-
-export const CapabilitySchema = z.enum([
-  "shell.exec",
-  "shell.cancel",
-  "fs.read",
-  "fs.write",
-  "fs.list",
-  "network.none",
-  "snapshot",
-  "terminal",
-  "network.allowlist",
-]);
-export type Capability = z.infer<typeof CapabilitySchema>;
 
 export const IsolationSchema = z.enum([
   "cpu-emulation",

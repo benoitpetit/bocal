@@ -7,6 +7,7 @@ import { serveBocalHttp } from "@bocal/mcp";
 import { type CliArguments, parseArgs } from "./args.js";
 import { runOperatorCommand } from "./commands.js";
 import {
+  configFingerprint,
   loadOperatorConfig,
   platformDefaultDataDirectory,
   resolveDataDirectory,
@@ -87,6 +88,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     commandName = cliCommandLabel(args);
     if (args.configPath) process.env.BOCAL_CONFIG_PATH = resolve(args.configPath);
     const config = await loadOperatorConfig(args.configPath);
+    const fingerprint = await configFingerprint(args.configPath);
     const dataDirectory = resolveDataDirectory({
       ...(config.data_directory === undefined
         ? {}
@@ -111,6 +113,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       return await runOperatorCommand({
         args,
         dataDirectory,
+        configFingerprint: fingerprint,
         write: (line) => process.stdout.write(`${line}\n`),
         writeError: (line) => process.stderr.write(`${line}\n`),
         stdin: process.stdin as never,
@@ -152,7 +155,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     }
 
     if (args.command === "serve-stdio") {
-      await serveOperatorStdioThroughDaemon(dataDirectory);
+      await serveOperatorStdioThroughDaemon(dataDirectory, args.configPath);
       return 0;
     }
     if (args.command === "serve-http") {

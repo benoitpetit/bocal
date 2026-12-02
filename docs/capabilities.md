@@ -12,6 +12,9 @@ operator authorizes. For CLI syntax, see [cli.md](cli.md).
 | **Interactive 0.1** | local extension implemented | Operator PTY on the pinned runtime, on a channel separate from RPC. An agent-controlled PTY depends on `allow_agent_terminal`, disabled by default. |
 | **Browser Worker 0.1** | experimental | Private package `@bocal/browser-worker`: browser-side GSP framing and kernel bootstrap when the embedding application supplies a kernel factory. It is not executable through the local daemon. |
 | **Network 0.1** | implemented, host proxy | Optional egress HTTPS through a host proxy with an allowlist, DNS/IP protections against SSRF, forbidden redirects and bounded responses. The guest remains networkless. |
+| **Packages 0.1** | local extension, opt-in | Pinned APK installation into `/workspace/.pkgs` by the host, with digest verification and safe extraction. Requires `allow_packages` and `package.install`. |
+| **Guest root 0.1** | local extension, opt-in | A single command may run as guest UID 0. The host process is never root and the job keeps its cgroup and output limits. Requires `allow_guest_root` and `shell.root`. |
+| **Tunnel 0.1** | local extension, opt-in | Bounded HTTPS requests through a dedicated host proxy with its own origin allowlist and request budget, either from MCP or from a guest command via `bocal-net`. Requires `allow_tunnel` and `network.tunnel`; the guest stays networkless. |
 | **WASI execution** | future | Separate profile, without pretending to provide a full Linux kernel. |
 
 An agent can only request capabilities authorized by the operator. There is no
@@ -29,7 +32,7 @@ separate Node worker process, isolated by strict IPC but not by host identity.
 
 ## MCP tools
 
-The contract is versioned `0.2.0`. The 23 tools are announced by `tools/list`
+The contract is versioned `0.2.0`. The 24 tools are announced by `tools/list`
 with their `inputSchema` and `outputSchema`. A success returns an object in
 `structuredContent` and a compact JSON version in `content`. Annotations
 (`readOnlyHint`, `destructiveHint`, etc.) are indicative and do not replace
@@ -123,7 +126,13 @@ Console data is untrusted data.
 | --- | --- | --- |
 | `sandbox_snapshot_create` | `sandbox_id` | `{snapshot_id, file_count, total_bytes, sha256}`. |
 | `sandbox_snapshot_restore` | `snapshot_id`, `sandbox_id` | `{file_count, total_bytes}`. |
-| `sandbox_network_request` | `sandbox_id`, `url`, `method?` (`GET`, `HEAD`), `timeout_ms?` (<= 30000) | `{status, content_type, body_b64}` (<= 1 MiB). |
+| `sandbox_network_request` | `sandbox_id`, `url`, `method?` (`GET`, `HEAD`), `timeout_ms?` (<= 30000), `tunnel?` | `{status, content_type, body_b64}` (<= 1 MiB). |
+| `sandbox_package_install` | `sandbox_id`, `name`, `version?`, `request_id?` | `{sandbox_id, name, version, files, bin?}`. |
+
+The three privileged operations are refused with `UNSUPPORTED_CAPABILITY` unless
+both the operator flag and the capability are present. `sandbox_exec` accepts
+`run_as_root: true` only with `shell.root`; `sandbox_package_install` requires
+`package.install`; and `tunnel: true` requires `network.tunnel`.
 
 Snapshots cover only `/workspace`: no VM state, no kernel memory, no portability
 across engines, versions or images. `allow_snapshots` is disabled by default;
@@ -135,6 +144,15 @@ proxy: only HTTPS origins from `network_allowlist` are accepted, without
 credentials, without redirects, after DNS/IP checks that reject private,
 loopback, link-local and multicast addresses. This capability requires
 `network: "allowlist"`.
+
+The optional tunnel uses a second, dedicated proxy instance with
+`tunnel_allowlist` and `tunnel_max_requests` (default 60). It applies the same
+HTTPS-only, no-redirect and DNS/IP checks, and the guest still has no network
+stack. Inside the guest, `bocal-net GET|HEAD <https-url> [timeout_ms]` sends
+one request at a time through the guest agent (GSP event `net.request`, IPC
+relay, `net.respond`) and writes the response body to stdout. Package installation is performed by the host: it verifies the pinned
+SHA-256, extracts safe regular files into `/workspace/.pkgs/<name>` and never
+touches guest system directories or runs a setuid binary.
 
 ## Limits
 

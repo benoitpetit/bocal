@@ -47,6 +47,7 @@ export interface JobManagerOptions {
   logger?: StructuredLogger;
   maxJobsPerSandbox?: number;
   maxRetainedResultBytesPerSandbox?: number;
+  allowGuestRoot?: boolean;
 }
 
 export class JobManager {
@@ -95,6 +96,12 @@ export class JobManager {
     input: ToolInput<"sandbox_exec">,
   ): Promise<ToolOutput<"sandbox_exec">> {
     const sandboxStatus = await this.options.sandboxes.status(ownerId, input.sandbox_id);
+    if (input.run_as_root === true && this.options.allowGuestRoot !== true) {
+      throw new CoreError(
+        "UNSUPPORTED_CAPABILITY",
+        "Guest root execution requires the shell.root capability.",
+      );
+    }
     const timeoutMs = input.timeout_ms ?? 10_000;
     if (timeoutMs > sandboxStatus.sandbox.limits.max_exec_ms) {
       throw new CoreError("QUOTA_EXCEEDED", "Requested command timeout exceeds the sandbox limit.");
@@ -239,6 +246,7 @@ export class JobManager {
           env: input.env ?? {},
           timeout_ms: input.timeout_ms ?? 10_000,
           max_output_bytes: record.lease.sandbox.limits.max_output_bytes,
+          runAsRoot: input.run_as_root === true,
         },
         record.lease.signal,
       );
