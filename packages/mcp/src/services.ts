@@ -59,6 +59,7 @@ export interface BocalServicesOptions {
   networkAllowlist?: readonly string[];
   tunnelAllowlist?: readonly string[];
   tunnelMaxRequests?: number;
+  tunnelService?: NetworkService;
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
   shutdownTimeoutMs?: number;
@@ -273,10 +274,9 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   const mutations = createFileMutationService(jobs, sandboxes);
   const snapshots = createSnapshotService(files, mutations, options.allowSnapshots === true);
   const network = createNetworkService(networkAllowlist);
-  const tunnel = createNetworkService(
-    options.tunnelAllowlist ?? [],
-    options.tunnelMaxRequests ?? 60,
-  );
+  const tunnel =
+    options.tunnelService ??
+    createNetworkService(options.tunnelAllowlist ?? [], options.tunnelMaxRequests ?? 60);
   const packages = createPackageService({
     enabled: options.allowPackages === true,
     sources: options.packageSources ?? [],

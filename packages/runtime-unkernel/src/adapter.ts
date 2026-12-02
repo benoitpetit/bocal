@@ -15,7 +15,7 @@ import {
 } from "./assets.js";
 import { type HostIsolationMode, normalizeHostIsolationMode } from "./host-isolation.js";
 import { UnkernelRuntimeInstance } from "./instance.js";
-import { WorkerSupervisor } from "./supervisor.js";
+import { WorkerSupervisor, type WorkerSupervisorOptions } from "./supervisor.js";
 
 const MAX_WORKSPACE_BYTES = 67_108_864;
 const MAX_PROCESSES = 32;
@@ -57,6 +57,8 @@ export interface UnkernelRuntimeAdapterOptions {
   hostResourceLimits?: "auto" | "required" | "disabled";
   /** Requires the hardened systemd worker scope when set to required. */
   hostIsolation?: HostIsolationMode;
+  /** Host-side allowlisted proxy for guest-initiated requests. */
+  netRequest?: WorkerSupervisorOptions["netRequest"];
 }
 
 export class UnkernelRuntimeAdapter implements RuntimeAdapter {
@@ -155,6 +157,7 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
         ? { hostResourceLimits: this.options.hostResourceLimits }
         : {}),
       hostIsolation: this.hostIsolation,
+      ...(this.options.netRequest ? { netRequest: this.options.netRequest } : {}),
       ...(this.options.bootTimeoutMsForTests
         ? { bootTimeoutMsForTests: this.options.bootTimeoutMsForTests }
         : {}),

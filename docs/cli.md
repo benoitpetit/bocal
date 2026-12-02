@@ -236,6 +236,20 @@ bocal sandbox package install <id> htop 3.5.3-r0
 The result includes the extracted file list and a suggested `bin` path. Use
 that absolute path to run the tool through `sandbox exec`.
 
+### `bocal-net` (in the guest)
+
+With `allow_tunnel` and `network.tunnel` enabled, a guest command can issue a
+bounded HTTPS request:
+
+```sh
+bocal-net GET https://example.com/
+bocal-net HEAD https://example.com/ 5000
+```
+
+Only `GET` and `HEAD` are accepted, one request may be in flight, and the body
+is capped. The request is relayed by the guest agent to the host proxy; the
+guest has no network stack and never receives the allowlist.
+
 ### `bocal serve --stdio`
 
 Runs the MCP server over stdio through the daemon. This is the mode to

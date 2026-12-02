@@ -309,6 +309,22 @@ async function forwardGuestMessage(
   message: import("@bocal/protocol").GspV02Message,
 ): Promise<void> {
   if (message.type === "request") throw new Error("Guest sent a host-only GSP request over vsock.");
+  if (message.type === "event" && message.op === "net.request" && generation !== undefined) {
+    await sendIpc({
+      v: 1,
+      type: "event",
+      request_id: randomUUID(),
+      generation,
+      event: "net.request",
+      payload: {
+        gsp_id: message.id,
+        url: message.payload.url,
+        method: message.payload.method,
+        timeout_ms: message.payload.timeout_ms,
+      },
+    });
+    return;
+  }
   const pending = pendingGspRequests.get(message.id);
   if (!pending || generation === undefined) {
     throw new Error("Guest sent a GSP frame without a pending IPC request.");
@@ -737,7 +753,29 @@ async function handleMessage(value: unknown): Promise<void> {
     case "terminal.close":
       await handleTerminalClose(parsed);
       return;
+    case "net.respond":
+      await handleNetRespond(parsed);
+      return;
   }
+}
+
+async function handleNetRespond(
+  request: Extract<IpcRequest, { op: "net.respond" }>,
+): Promise<void> {
+  const payload = request.payload;
+  if (payload.ok) {
+    await writeGsp({
+      v: 2,
+      type: "response",
+      id: payload.gsp_id,
+      ok: true,
+      payload: payload.response,
+    });
+    sendSuccess(request, { accepted: true });
+    return;
+  }
+  await writeGsp({ v: 2, type: "response", id: payload.gsp_id, ok: false, error: payload.error });
+  sendSuccess(request, { accepted: true });
 }
 
 async function failWorker(value: unknown): Promise<void> {

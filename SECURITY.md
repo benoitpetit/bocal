@@ -88,7 +88,10 @@ enable any of them through MCP.
 - `allow_tunnel` (`network.tunnel`) adds a bounded HTTPS request proxy with its
   own origin allowlist and request budget. The guest still has no network
   stack; only the host proxy performs DNS and HTTP, with the same SSRF checks
-  as the existing allowlist proxy.
+  as the existing allowlist proxy. A guest helper `bocal-net GET|HEAD <url>`
+  can request a response through the guest agent, which relays it over GSP and
+  IPC to that same host proxy. Only one guest request may be in flight; the
+  body is capped and the allowlist never leaves the host.
 
 `bocal doctor` reports each mode as `warning` when enabled and `ok` otherwise.
 `sandbox_capabilities` lists the effective capabilities. The daemon records a

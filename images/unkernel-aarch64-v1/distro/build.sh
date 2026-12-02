@@ -70,8 +70,8 @@ rm -f "$distro_out/$apk_gen".{erofs,tar,id,pkgs.tar,gone}
 # at runtime and would make the pinned EROFS bytes change on every rebuild.
 rm -f "$stage/var/log/apk.log"
 
-if [ ! -x "$stage/usr/bin/bocal-guestd" ]; then
-	echo "the pinned bocal-guestd binary is missing from the staged rootfs" >&2
+if [ ! -x "$stage/usr/bin/bocal-guestd" ] || [ ! -x "$stage/usr/bin/bocal-net" ]; then
+	echo "the pinned guest binaries are missing from the staged rootfs" >&2
 	exit 1
 fi
 

@@ -2,9 +2,11 @@ import { Buffer } from "node:buffer";
 import {
   CapabilitySchema,
   ErrorInfoSchema,
+  FrameIdSchema,
   GSP_V02_VERSION,
   GspV02MessageSchema,
   GspV02RequestSchema,
+  NetResponsePayloadSchema,
   Sha256Schema,
   utf8String,
 } from "@bocal/protocol";
@@ -105,6 +107,18 @@ export const IpcRequestSchema = z.discriminatedUnion("op", [
     op: z.literal("terminal.close"),
     payload: z.strictObject({ terminal_id: terminalIdSchema }),
   }),
+  z.strictObject({
+    ...requestBase,
+    op: z.literal("net.respond"),
+    payload: z.discriminatedUnion("ok", [
+      z.strictObject({
+        ok: z.literal(true),
+        gsp_id: FrameIdSchema,
+        response: NetResponsePayloadSchema,
+      }),
+      z.strictObject({ ok: z.literal(false), gsp_id: FrameIdSchema, error: ErrorInfoSchema }),
+    ]),
+  }),
 ]);
 
 const successResponseSchema = z.discriminatedUnion("op", [
@@ -172,6 +186,12 @@ const successResponseSchema = z.discriminatedUnion("op", [
     ok: z.literal(true),
     payload: z.strictObject({ closed: z.literal(true) }),
   }),
+  z.strictObject({
+    ...responseBase,
+    op: z.literal("net.respond"),
+    ok: z.literal(true),
+    payload: z.strictObject({ accepted: z.literal(true) }),
+  }),
 ]);
 
 const errorResponseSchema = z.discriminatedUnion("op", [
@@ -229,17 +249,38 @@ const errorResponseSchema = z.discriminatedUnion("op", [
     ok: z.literal(false),
     error: ErrorInfoSchema,
   }),
+  z.strictObject({
+    ...responseBase,
+    op: z.literal("net.respond"),
+    ok: z.literal(false),
+    error: ErrorInfoSchema,
+  }),
 ]);
 
 export const IpcResponseSchema = z.union([successResponseSchema, errorResponseSchema]);
-export const IpcEventSchema = z.strictObject({
-  v: z.literal(1),
-  type: z.literal("event"),
-  request_id: z.uuid(),
-  generation: generationSchema,
-  event: z.literal("gsp.message"),
-  payload: z.strictObject({ message: GspV02MessageSchema }),
-});
+export const IpcEventSchema = z.discriminatedUnion("event", [
+  z.strictObject({
+    v: z.literal(1),
+    type: z.literal("event"),
+    request_id: z.uuid(),
+    generation: generationSchema,
+    event: z.literal("gsp.message"),
+    payload: z.strictObject({ message: GspV02MessageSchema }),
+  }),
+  z.strictObject({
+    v: z.literal(1),
+    type: z.literal("event"),
+    request_id: z.uuid(),
+    generation: generationSchema,
+    event: z.literal("net.request"),
+    payload: z.strictObject({
+      gsp_id: FrameIdSchema,
+      url: z.string().max(2_048).startsWith("https://"),
+      method: z.enum(["GET", "HEAD"]),
+      timeout_ms: z.number().int().min(1).max(30_000),
+    }),
+  }),
+]);
 export const IpcMessageSchema = z.union([IpcRequestSchema, IpcResponseSchema, IpcEventSchema]);
 
 export type IpcRequest = z.infer<typeof IpcRequestSchema>;

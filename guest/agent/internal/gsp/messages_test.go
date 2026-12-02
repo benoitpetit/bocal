@@ -48,6 +48,25 @@ func TestDecodeRequestAcceptsOptionalRootOnExecStart(t *testing.T) {
 	}
 }
 
+func TestDecodeNetResponseValidatesBoundedGuestNetworkPayload(t *testing.T) {
+	const id = "4ca62f59-6f09-4919-9c51-299068a2b314"
+	valid := []byte(`{"v":2,"type":"response","id":"` + id + `","ok":true,"payload":{"status":200,"content_type":"text/plain","body_b64":"aGk="}}`)
+	response, err := DecodeNetResponse(valid)
+	if err != nil || !response.OK || response.Payload.Status != 200 || response.Payload.BodyB64 != "aGk=" {
+		t.Fatalf("DecodeNetResponse(valid) = %#v, %v", response, err)
+	}
+	invalid := [][]byte{
+		[]byte(`{"v":1,"type":"response","id":"` + id + `","ok":true,"payload":{"status":200,"content_type":"text/plain","body_b64":"aGk="}}`),
+		[]byte(`{"v":2,"type":"response","id":"` + id + `","ok":true,"payload":{"status":99,"content_type":"text/plain","body_b64":"aGk="}}`),
+		[]byte(`{"v":2,"type":"response","id":"` + id + `","ok":false,"error":{"code":"PATH_DENIED"}}`),
+	}
+	for _, input := range invalid {
+		if _, err := DecodeNetResponse(input); !errors.Is(err, ErrInvalidMessage) {
+			t.Errorf("DecodeNetResponse(%s) error = %v; want ErrInvalidMessage", input, err)
+		}
+	}
+}
+
 func TestDecodeRequestRejectsCrossVersionAndUnknownShutdownFields(t *testing.T) {
 	const id = "4ca62f59-6f09-4919-9c51-299068a2b314"
 	inputs := [][]byte{

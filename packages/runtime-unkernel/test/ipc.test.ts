@@ -81,6 +81,54 @@ describe("Unkernel worker IPC boundary", () => {
     ).toBe(false);
   });
 
+  it("accepts strict guest net.request events and host net.respond requests", () => {
+    const gspId = "0ec63b83-9b29-4f2b-8dd7-7b4e0ed4b4aa";
+    expect(
+      IpcMessageSchema.safeParse({
+        v: 1,
+        type: "event",
+        request_id: requestId,
+        generation: 17,
+        event: "net.request",
+        payload: {
+          gsp_id: gspId,
+          url: "https://example.com",
+          method: "GET",
+          timeout_ms: 10_000,
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      IpcMessageSchema.safeParse({
+        v: 1,
+        type: "request",
+        request_id: requestId,
+        generation: 17,
+        op: "net.respond",
+        payload: {
+          ok: true,
+          gsp_id: gspId,
+          response: { status: 200, content_type: "text/plain", body_b64: "aGk=" },
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      IpcMessageSchema.safeParse({
+        v: 1,
+        type: "event",
+        request_id: requestId,
+        generation: 17,
+        event: "net.request",
+        payload: {
+          gsp_id: gspId,
+          url: "http://example.com",
+          method: "GET",
+          timeout_ms: 10_000,
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("accepts only allowlisted terminal operations with bounded chunks", () => {
     const terminalRequest = (op: string, payload: Record<string, unknown>) => ({
       v: 1,

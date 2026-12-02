@@ -216,6 +216,7 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       const started = (await client.callTool("sandbox_exec", {
         sandbox_id: id,
         command,
+        timeout_ms: context.args.timeoutMs,
         ...(context.args.root ? { run_as_root: true } : {}),
       })) as { job_id?: string };
       if (context.args.wait) {

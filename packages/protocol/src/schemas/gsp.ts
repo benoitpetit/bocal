@@ -162,10 +162,29 @@ export const FsListChunkEventSchema = z.strictObject({
   }),
 });
 
+export const NetRequestEventSchema = z.strictObject({
+  v: z.literal(1),
+  type: z.literal("event"),
+  id: FrameIdSchema,
+  op: z.literal("net.request"),
+  payload: z.strictObject({
+    url: z.string().max(2_048),
+    method: z.enum(["GET", "HEAD"]).meta({ default: "GET" }),
+    timeout_ms: z.number().int().min(1).max(30_000).meta({ default: 10_000 }),
+  }),
+});
+
+export const NetResponsePayloadSchema = z.strictObject({
+  status: z.number().int().min(100).max(599),
+  content_type: z.string().max(256),
+  body_b64: canonicalBase64Schema(32_768),
+});
+
 export const GspEventSchema = z.union([
   ExecChunkEventSchema,
   FsReadChunkEventSchema,
   FsListChunkEventSchema,
+  NetRequestEventSchema,
 ]);
 
 export const HelloResponsePayloadSchema = z.strictObject({

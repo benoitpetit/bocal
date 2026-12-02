@@ -780,6 +780,65 @@
             "payload"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "type": "number",
+              "const": 2
+            },
+            "type": {
+              "type": "string",
+              "const": "event"
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "op": {
+              "type": "string",
+              "const": "net.request"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "GET",
+                    "HEAD"
+                  ],
+                  "default": "GET"
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30000,
+                  "default": 10000
+                }
+              },
+              "required": [
+                "url",
+                "method",
+                "timeout_ms"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "v",
+            "type",
+            "id",
+            "op",
+            "payload"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -1013,6 +1072,32 @@
                   "required": [
                     "transfer_id",
                     "seq"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 599
+                    },
+                    "content_type": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "body_b64": {
+                      "type": "string",
+                      "maxLength": 43692,
+                      "x-bocal-base64-canonical": true,
+                      "x-bocal-max-decoded-bytes": 32768
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "content_type",
+                    "body_b64"
                   ],
                   "additionalProperties": false
                 },

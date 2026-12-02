@@ -14,7 +14,7 @@ operator authorizes. For CLI syntax, see [cli.md](cli.md).
 | **Network 0.1** | implemented, host proxy | Optional egress HTTPS through a host proxy with an allowlist, DNS/IP protections against SSRF, forbidden redirects and bounded responses. The guest remains networkless. |
 | **Packages 0.1** | local extension, opt-in | Pinned APK installation into `/workspace/.pkgs` by the host, with digest verification and safe extraction. Requires `allow_packages` and `package.install`. |
 | **Guest root 0.1** | local extension, opt-in | A single command may run as guest UID 0. The host process is never root and the job keeps its cgroup and output limits. Requires `allow_guest_root` and `shell.root`. |
-| **Tunnel 0.1** | local extension, opt-in | Bounded HTTPS requests through a dedicated host proxy with its own origin allowlist and request budget. Requires `allow_tunnel` and `network.tunnel`; the guest stays networkless. |
+| **Tunnel 0.1** | local extension, opt-in | Bounded HTTPS requests through a dedicated host proxy with its own origin allowlist and request budget, either from MCP or from a guest command via `bocal-net`. Requires `allow_tunnel` and `network.tunnel`; the guest stays networkless. |
 | **WASI execution** | future | Separate profile, without pretending to provide a full Linux kernel. |
 
 An agent can only request capabilities authorized by the operator. There is no
@@ -148,7 +148,9 @@ loopback, link-local and multicast addresses. This capability requires
 The optional tunnel uses a second, dedicated proxy instance with
 `tunnel_allowlist` and `tunnel_max_requests` (default 60). It applies the same
 HTTPS-only, no-redirect and DNS/IP checks, and the guest still has no network
-stack. Package installation is performed by the host: it verifies the pinned
+stack. Inside the guest, `bocal-net GET|HEAD <https-url> [timeout_ms]` sends
+one request at a time through the guest agent (GSP event `net.request`, IPC
+relay, `net.respond`) and writes the response body to stdout. Package installation is performed by the host: it verifies the pinned
 SHA-256, extracts safe regular files into `/workspace/.pkgs/<name>` and never
 touches guest system directories or runs a setuid binary.
 

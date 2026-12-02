@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"sync"
 	"time"
 
@@ -36,6 +37,7 @@ type Config struct {
 	ImageID             string
 	ImageDigest         string
 	Workspace           *workspace.Root
+	NetSocketPath       string
 	Jobs                JobManager
 	TransferIdleTimeout time.Duration
 	Shutdown            func() error
@@ -51,8 +53,9 @@ type transferState struct {
 }
 
 type Server struct {
-	connection io.ReadWriteCloser
-	config     Config
+	connection  io.ReadWriteCloser
+	netListener net.Listener
+	config      Config
 	writeMu    sync.Mutex
 	writeErr   error
 	closeOnce  sync.Once
@@ -135,6 +138,16 @@ func Serve(connection io.ReadWriteCloser, config Config) error {
 	server := &Server{connection: connection, config: config}
 	defer connection.Close()
 	defer server.abortTransfer()
+	bridge, err := server.startNetBridge(config.NetSocketPath)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		bridge.close()
+		if server.netListener != nil {
+			_ = server.netListener.Close()
+		}
+	}()
 	for {
 		frame, err := gsp.ReadFrame(connection)
 		if err != nil {
@@ -145,6 +158,20 @@ func Serve(connection io.ReadWriteCloser, config Config) error {
 				return nil
 			}
 			return err
+		}
+		var envelope struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(frame, &envelope); err != nil {
+			return err
+		}
+		if envelope.Type == "response" {
+			response, err := gsp.DecodeNetResponse(frame)
+			if err != nil {
+				return err
+			}
+			bridge.resolve(response)
+			continue
 		}
 		request, err := gsp.DecodeRequest(frame)
 		if err != nil {

@@ -7,6 +7,7 @@ import { computeUnkernelImageDigest, UNKERNEL_IMAGE_ID } from "./unkernel-image-
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outputPath = resolve(repoRoot, process.argv[2] ?? ".build/unkernel-image/bocal-guestd");
+const netBinaryPath = resolve(dirname(outputPath), "bocal-net");
 const buildRoot = resolve(repoRoot, ".build");
 if (!isAbsolute(outputPath) || !outputPath.startsWith(`${buildRoot}${sep}`)) {
   throw new Error(
@@ -74,6 +75,26 @@ const command = spawnSync(
 );
 if (command.error) throw command.error;
 assert.equal(command.status, 0, "AArch64 guest daemon build failed");
+
+const netCommand = spawnSync(
+  goBinary,
+  [
+    "build",
+    "-mod=readonly",
+    "-buildvcs=false",
+    "-trimpath",
+    "-o",
+    netBinaryPath,
+    "./cmd/bocal-net",
+  ],
+  {
+    cwd: resolve(repoRoot, "guest/agent"),
+    env: goEnvironment,
+    stdio: "inherit",
+  },
+);
+if (netCommand.error) throw netCommand.error;
+assert.equal(netCommand.status, 0, "AArch64 guest network helper build failed");
 
 const fileInfo = spawnSync("file", [outputPath], { encoding: "utf8" });
 if (fileInfo.error) throw fileInfo.error;

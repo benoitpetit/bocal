@@ -105,8 +105,11 @@ async function addGuestBinary() {
   const recipeTarget = resolve(upstreamSource, "guest/distro/bocal");
   await mkdir(resolve(recipeTarget, "rootfs/usr/bin"), { recursive: true });
   const agentBinary = resolve(outputRoot, "bocal-guestd");
+  const netBinary = resolve(outputRoot, "bocal-net");
   await copyFile(agentBinary, resolve(recipeTarget, "rootfs/usr/bin/bocal-guestd"));
   await chmod(resolve(recipeTarget, "rootfs/usr/bin/bocal-guestd"), 0o755);
+  await copyFile(netBinary, resolve(recipeTarget, "rootfs/usr/bin/bocal-net"));
+  await chmod(resolve(recipeTarget, "rootfs/usr/bin/bocal-net"), 0o755);
 }
 
 async function stagePinnedKernelBundle() {

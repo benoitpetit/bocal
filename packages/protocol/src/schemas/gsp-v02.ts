@@ -24,6 +24,8 @@ import {
   FsWriteBeginRequestSchema,
   FsWriteChunkRequestSchema,
   FsWriteCommitRequestSchema,
+  NetRequestEventSchema,
+  NetResponsePayloadSchema,
   PingRequestSchema,
   TransferResponsePayloadSchema,
   TransferSequenceResponsePayloadSchema,
@@ -77,6 +79,7 @@ export const GspV02EventSchema = z.union([
   useV02Envelope(ExecChunkEventSchema),
   useV02Envelope(FsReadChunkEventSchema),
   useV02Envelope(FsListChunkEventSchema),
+  useV02Envelope(NetRequestEventSchema),
 ]);
 
 export const GspV02HelloResponsePayloadSchema = z.strictObject({
@@ -102,6 +105,7 @@ export const GspV02SuccessResponseSchema = z.strictObject({
     FsReadResponsePayloadSchema,
     TransferResponsePayloadSchema,
     TransferSequenceResponsePayloadSchema,
+    NetResponsePayloadSchema,
     DirectorySummaryResponsePayloadSchema,
     z.strictObject({ shutdown_started: z.literal(true) }),
   ]),
@@ -127,6 +131,7 @@ export const GspV02MessageSchema = z
     "x-bocal-frame-length-prefix": "uint32-big-endian",
   });
 
+export { FrameIdSchema, NetResponsePayloadSchema } from "./gsp.js";
 export const GspV02Schemas = { gsp: GspV02MessageSchema };
 export type GspV02Request = z.infer<typeof GspV02RequestSchema>;
 export type GspV02Event = z.infer<typeof GspV02EventSchema>;

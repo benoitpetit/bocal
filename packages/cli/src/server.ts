@@ -1,10 +1,11 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SandboxStateSink } from "@bocal/core";
+import { CoreError, type SandboxStateSink } from "@bocal/core";
 import {
   type BocalLogLevel,
   createBocalServices,
   createFileRecoveryStore,
+  createNetworkService,
   createRemoteToolBackend,
   daemonStatus,
   LocalControlClient,
@@ -73,12 +74,48 @@ export async function createOperatorServices(options: {
   stateSink?: SandboxStateSink;
 }) {
   const workerTempDirectory = await ensureWorkerTempDirectory(options.dataDirectory);
+  const tunnel = createNetworkService(
+    options.config.tunnel_allowlist,
+    options.config.tunnel_max_requests,
+  );
+  const guestNetworkEnabled =
+    options.config.allow_tunnel && options.config.allowed_capabilities.includes("network.tunnel");
   const adapter = new UnkernelRuntimeAdapter({
     imageDirectory: join(options.dataDirectory, "images", "bocal-unkernel-aarch64-v1"),
     workerTempDirectory,
     expectedManifestSha256: PINNED_IMAGE_MANIFEST_SHA256,
     trustedManifestPath: PINNED_IMAGE_MANIFEST_PATH,
     hostIsolation: options.config.host_isolation,
+    ...(guestNetworkEnabled
+      ? {
+          netRequest: async (input) => {
+            try {
+              const response = await tunnel.request(input.url, input.method, input.timeout_ms);
+              const bytes = Buffer.from(response.body_b64, "base64");
+              if (bytes.byteLength > 32_768) {
+                return {
+                  ok: false as const,
+                  error: {
+                    code: "OUTPUT_TOO_LARGE",
+                    message: "Guest network response exceeds the tunnel limit.",
+                    retryable: false,
+                  },
+                };
+              }
+              return { ok: true as const, response };
+            } catch (error) {
+              return {
+                ok: false as const,
+                error: {
+                  code: error instanceof CoreError ? error.code : "RUNTIME_UNAVAILABLE",
+                  message: error instanceof Error ? error.message : "Guest network request failed.",
+                  retryable: false,
+                },
+              };
+            }
+          },
+        }
+      : {}),
   });
   const services = createBocalServices({
     adapter,
@@ -97,6 +134,7 @@ export async function createOperatorServices(options: {
     networkAllowlist: options.config.network_allowlist,
     tunnelAllowlist: options.config.tunnel_allowlist,
     tunnelMaxRequests: options.config.tunnel_max_requests,
+    tunnelService: tunnel,
     policy: {
       defaultRuntime: options.config.default_runtime,
       defaultImage: options.config.allowed_images[0] ?? IMAGE_ID,

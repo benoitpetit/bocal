@@ -31,6 +31,31 @@ afterEach(async () => {
   await Promise.all(supervisors.splice(0).map((supervisor) => supervisor.destroy()));
 });
 
+describe("guest-initiated network requests", () => {
+  it("calls the host proxy and returns a bounded net.respond to the worker", async () => {
+    const netRequest = vi.fn(async () => ({
+      ok: true as const,
+      response: { status: 200, content_type: "text/plain", body_b64: "aGk=" },
+    }));
+    const supervisor = new WorkerSupervisor(17, {
+      workerEntryForTests: "net-worker.mjs",
+      hostResourceLimits: "disabled",
+      gracefulStopMsForTests: 50,
+      sigtermWaitMsForTests: 50,
+      sigkillWaitMsForTests: 500,
+      netRequest,
+    });
+    supervisors.push(supervisor);
+    await supervisor.start(96);
+    expect(netRequest).toHaveBeenCalledWith({
+      gsp_id: "99999999-2222-4333-8444-555555555555",
+      url: "https://example.com/",
+      method: "GET",
+      timeout_ms: 10_000,
+    });
+  });
+});
+
 describe("abandoned terminal reads", () => {
   it("ignores a late response without poisoning the supervisor", async () => {
     const supervisor = createSupervisor();

@@ -188,6 +188,8 @@ MCP. The most useful settings:
 | `tunnel_allowlist` | `[]` | HTTPS origins for the tunnel proxy (max 32) |
 | `tunnel_max_requests` | `60` | request budget per daemon (1..600) |
 
+When the tunnel is enabled, guest commands can call `bocal-net GET|HEAD <https-url>`; the guest agent relays the request to the host proxy, so the guest still has no network stack and the allowlist remains host-side.
+
 The three privileged flags are independent and all default to `false`. An agent
 must also hold the matching capability (`package.install`, `shell.root`,
 `network.tunnel`) in `allowed_capabilities`; a flag alone does not expose it.

@@ -5,7 +5,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type GspV02Message, GspV02RequestSchema } from "@bocal/protocol";
+import { type ErrorCode, type GspV02Message, GspV02RequestSchema } from "@bocal/protocol";
 import {
   buildConfiguredWorkerSandboxInvocation,
   type HostIsolationMode,
@@ -65,6 +65,7 @@ const WORKER_TEST_FIXTURES = new Set([
   "trusted-manifest-worker.mjs",
   "identity-worker.mjs",
   "evasion-worker.mjs",
+  "net-worker.mjs",
 ]);
 const HOST_RESOURCE_MODES = new Set(["auto", "required", "disabled"]);
 
@@ -173,6 +174,15 @@ export interface WorkerSupervisorOptions {
   hostResourceLimits?: "auto" | "required" | "disabled";
   /** Requires the hardened systemd worker scope when set to required. */
   hostIsolation?: HostIsolationMode;
+  /** Host-side, allowlisted proxy used for guest-initiated network requests. */
+  netRequest?: (input: {
+    url: string;
+    method: "GET" | "HEAD";
+    timeout_ms: number;
+  }) => Promise<
+    | { ok: true; response: { status: number; content_type: string; body_b64: string } }
+    | { ok: false; error: { code: ErrorCode; message: string; retryable: boolean } }
+  >;
 }
 
 export class WorkerSupervisorError extends Error {
@@ -262,8 +272,10 @@ export class WorkerSupervisor {
   private workerScopeCleanupConfirmed = true;
   private workerManagerEnvironment: Record<string, string> | undefined;
   private closeHandling = false;
+  private readonly options: WorkerSupervisorOptions;
 
   constructor(generation: number, options: WorkerSupervisorOptions = {}) {
+    this.options = options;
     if (!Number.isSafeInteger(generation) || generation < 1) {
       throw new RangeError("Worker generation must be a positive safe integer.");
     }
@@ -922,6 +934,10 @@ export class WorkerSupervisor {
   }
 
   private acceptEvent(event: Extract<IpcMessage, { type: "event" }>): void {
+    if (event.event === "net.request") {
+      void this.handleNetRequest(event);
+      return;
+    }
     const expectedGspId = this.gspByIpcRequest.get(event.request_id);
     if (!expectedGspId || event.payload.message.id !== expectedGspId) {
       throw new WorkerSupervisorError(
@@ -940,6 +956,44 @@ export class WorkerSupervisor {
       }
     }
     if (event.payload.message.type === "response") this.finishGspCorrelation(event.request_id);
+  }
+
+  private async handleNetRequest(
+    event: Extract<Extract<IpcMessage, { type: "event" }>, { event: "net.request" }>,
+  ): Promise<void> {
+    const result = this.options.netRequest
+      ? await this.options.netRequest(event.payload).catch((error: unknown) => ({
+          ok: false as const,
+          error: {
+            code: "RUNTIME_UNAVAILABLE" as const,
+            message: error instanceof Error ? error.message : "Guest network request failed.",
+            retryable: false,
+          },
+        }))
+      : {
+          ok: false as const,
+          error: {
+            code: "UNSUPPORTED_CAPABILITY" as const,
+            message: "Guest network requests are not enabled.",
+            retryable: false,
+          },
+        };
+    const payload = result.ok
+      ? { ok: true as const, gsp_id: event.payload.gsp_id, response: result.response }
+      : { ok: false as const, gsp_id: event.payload.gsp_id, error: result.error };
+    if (payload.ok) {
+      await this.requestInternal(
+        "net.respond",
+        { ok: true, gsp_id: event.payload.gsp_id, response: payload.response },
+        { timeoutMs: 35_000 },
+      ).catch(() => undefined);
+      return;
+    }
+    await this.requestInternal(
+      "net.respond",
+      { ok: false, gsp_id: event.payload.gsp_id, error: payload.error },
+      { timeoutMs: 35_000 },
+    ).catch(() => undefined);
   }
 
   private finishGspCorrelation(ipcRequestId: string): void {
