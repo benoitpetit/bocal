@@ -54,7 +54,7 @@ bocal update --check   # report available updates without changing anything
 but only for global npm installs; a local checkout refuses both check and
 update with a `pnpm setup:local` hint. Use `bocal update --yes` to apply the
 update (npm package, pinned image, then `doctor`); without `--yes`, a
-non-interactive update is refused. Both commands are available from `bocal@0.1.5`; `0.1.6` fixed shim detection and `0.1.7` replaced an invalid cached image and `0.1.8` fixes guest boot on quota-limited `/tmp` hosts.
+non-interactive update is refused. Both commands are available from `bocal@0.1.5`; `0.1.6` fixed shim detection and `0.1.7` replaced an invalid cached image and `0.1.8` fixed guest boot on quota-limited `/tmp` hosts and `0.1.9` auto-restarts an outdated daemon.
 
 Exit code `0` means every check is `ok` or `warning`. The report checks Node.js, filesystem protections, network policy, host isolation, mandatory access control, image integrity, and an actual guest boot with the GSP/0.2 handshake. If the image is missing or invalid, `guest_boot` is reported as `not_run`.
 
@@ -91,6 +91,10 @@ bocal sandbox file <sandbox-id> read /workspace/notes.txt
 bocal sandbox shell <sandbox-id>           # interactive PTY (default bash)
 bocal sandbox destroy <sandbox-id>
 ```
+
+`bocal daemon start` records the running version in the data directory. If a
+daemon from an older build is still listening on the socket, the command stops
+it and starts a fresh one automatically; `bocal daemon status` shows the version.
 
 Use `--json` for compact machine-readable output. `sandbox create` returns immediately in `creating` state; boot is asynchronous, so poll `sandbox status` until `ready`. `sandbox exec` returns a `job_id` unless `--wait` is used; poll with `bocal sandbox job <id> status <job-id>`. Use `--timeout <ms>` to bound the wait (1–60000, default 10000).
 
