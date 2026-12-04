@@ -52,7 +52,7 @@ export class PolicyEngine {
   constructor(private readonly config: PolicyConfig) {
     if (
       config.maxSandboxes < 1 ||
-      config.maxSandboxes > 2 ||
+      config.maxSandboxes > 8 ||
       config.maxMemoryMiB < 1 ||
       config.maxMemoryMiB > 256 ||
       config.maxTtlMs < 1 ||

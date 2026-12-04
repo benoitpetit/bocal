@@ -54,7 +54,7 @@ const OperatorConfigSchema = z
       .max(32)
       .default([]),
     host_isolation: z.enum(["best-effort", "required", "disabled"]).default("best-effort"),
-    max_sandboxes: z.number().int().min(1).max(2).default(1),
+    max_sandboxes: z.number().int().min(1).max(8).default(2),
     max_concurrent_jobs: z.number().int().min(1).max(2).default(1),
     memory_mib_max: z.number().int().min(1).max(256).default(256),
     ttl_ms_max: z.number().int().min(1).max(3_600_000).default(900_000),
@@ -85,6 +85,7 @@ const OperatorConfigSchema = z
       .max(32)
       .default([]),
     allow_guest_root: z.boolean().default(false),
+    warm_sandboxes: z.number().int().min(0).max(2).default(0),
     allow_repo_apply: z.boolean().default(false),
     repo_sources: z
       .array(

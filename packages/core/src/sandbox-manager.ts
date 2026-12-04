@@ -155,7 +155,11 @@ export class SandboxManager {
     this.options.logger?.log("sandbox.restored", { sandbox_id: restored.sandbox_id });
   }
 
-  async create(ownerId: string, input: ToolInput<"sandbox_create">): Promise<Sandbox> {
+  async create(
+    ownerId: string,
+    input: ToolInput<"sandbox_create">,
+    internal?: { forkedFrom?: string },
+  ): Promise<Sandbox> {
     if (!ownerId) throw new CoreError("PERMISSION_DENIED", "A principal is required.");
     const validated = validateInput("sandbox_create", input);
     if (validated.request_id) {
@@ -165,13 +169,31 @@ export class SandboxManager {
       return this.options.idempotencyStore.run(
         { principal: ownerId, tool: "sandbox_create", request_id: validated.request_id },
         validated,
-        () => this.createValidated(ownerId, validated),
+        () => this.createValidated(ownerId, validated, internal),
       );
     }
-    return this.createValidated(ownerId, validated);
+    return this.createValidated(ownerId, validated, internal);
   }
 
-  private createValidated(ownerId: string, validated: ToolInput<"sandbox_create">): Sandbox {
+  /** Re-arms the expiry from now — the warm pool calls it at handout. */
+  rearmTtl(ownerId: string, sandboxId: string): Sandbox {
+    const record = this.requireOwned(ownerId, sandboxId);
+    if (record.sandbox.state === "destroyed") {
+      throw new CoreError("NOT_FOUND", "The sandbox is already destroyed.");
+    }
+    const now = this.options.clock.wallNow();
+    const expiresAt = new Date(now.getTime() + record.effective.ttl_ms);
+    record.expiresAtMonotonic = this.options.clock.monotonicMs() + record.effective.ttl_ms;
+    record.sandbox.expires_at = expiresAt.toISOString();
+    this.persist(record);
+    return this.copySandbox(record.sandbox);
+  }
+
+  private createValidated(
+    ownerId: string,
+    validated: ToolInput<"sandbox_create">,
+    internal?: { forkedFrom?: string },
+  ): Sandbox {
     const effective = this.options.policy.resolveCreateOptions(validated, this.descriptor);
     const sandboxId = this.idFactory();
     const now = this.options.clock.wallNow();
@@ -196,6 +218,7 @@ export class SandboxManager {
         created_at: now.toISOString(),
         expires_at: expiresAt.toISOString(),
         limits: effective.limits,
+        ...(internal?.forkedFrom !== undefined ? { forked_from: internal.forkedFrom } : {}),
       },
     };
 

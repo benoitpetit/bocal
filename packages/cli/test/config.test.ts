@@ -373,3 +373,17 @@ describe("repository configuration", () => {
     expect(() => parseOperatorConfig({ allowed_capabilities: ["repo.apply"] })).toThrow();
   });
 });
+
+describe("sandbox ceiling configuration", () => {
+  it("defaults to two sandboxes and allows eight", () => {
+    expect(parseOperatorConfig({}).max_sandboxes).toBe(2);
+    expect(parseOperatorConfig({ max_sandboxes: 8 }).max_sandboxes).toBe(8);
+    expect(() => parseOperatorConfig({ max_sandboxes: 9 })).toThrow();
+  });
+
+  it("parses the warm pool size", () => {
+    expect(parseOperatorConfig({}).warm_sandboxes).toBe(0);
+    expect(parseOperatorConfig({ warm_sandboxes: 2 }).warm_sandboxes).toBe(2);
+    expect(() => parseOperatorConfig({ warm_sandboxes: 3 })).toThrow();
+  });
+});

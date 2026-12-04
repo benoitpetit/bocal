@@ -114,6 +114,7 @@ export const SandboxSchema = z.strictObject({
   created_at: Rfc3339UtcSchema,
   expires_at: Rfc3339UtcSchema,
   limits: LimitsSchema,
+  forked_from: UuidSchema.optional(),
 });
 export type Sandbox = z.infer<typeof SandboxSchema>;
 
