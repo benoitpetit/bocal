@@ -44,6 +44,12 @@ const descriptions: Record<ToolName, string> = {
     "Perform an operator-allowlisted HTTPS request from the host proxy. tunnel: true needs network.tunnel and uses the tunnel allowlist and request budget.",
   sandbox_package_install:
     "Download a pinned APK from an operator source and extract verified files into /workspace/.pkgs. Requires package.install; does not grant guest root or guest network.",
+  sandbox_repo_open:
+    "Stream an operator-configured repository (by source label) into an empty guest workspace and record the open-time index. Host paths are never exposed; the ignore subset drops .git, node_modules, target, .venv, .cache and .bocal-control.",
+  sandbox_repo_diff:
+    "Compare the current guest workspace against the open-time repository index and return modified, added and deleted paths with bounded unified diffs.",
+  sandbox_repo_apply:
+    "Write the workspace diff back to the host repository. Requires repo.apply; refuses when any host file changed since open (CONFLICT) and never touches ignore-matched paths.",
 };
 
 const annotations: Record<
@@ -210,6 +216,27 @@ const annotations: Record<
     idempotentHint: false,
     openWorldHint: false,
   },
+  sandbox_repo_open: {
+    title: "Open a repository workspace",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  sandbox_repo_diff: {
+    title: "Diff the workspace against the repository",
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  sandbox_repo_apply: {
+    title: "Apply the workspace diff to the host repository",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
   sandbox_network_request: {
     title: "Allowlisted HTTPS request",
     readOnlyHint: true,
@@ -326,8 +353,15 @@ export function createServiceToolBackend(
     }),
     sandbox_list: async (input) => services.sandboxList.list(services.ownerId, input),
     sandbox_status: async (input) => services.sandboxes.status(services.ownerId, input.sandbox_id),
-    sandbox_destroy: async (input) =>
-      services.sandboxes.destroy(services.ownerId, input.sandbox_id, input.request_id),
+    sandbox_destroy: async (input) => {
+      const output = await services.sandboxes.destroy(
+        services.ownerId,
+        input.sandbox_id,
+        input.request_id,
+      );
+      services.repo.forget(input.sandbox_id);
+      return output;
+    },
     sandbox_exec: async (input) => services.jobs.start(services.ownerId, input),
     sandbox_job_status: async (input) =>
       services.jobs.status(services.ownerId, input.sandbox_id, input.job_id),
@@ -359,8 +393,15 @@ export function createServiceToolBackend(
     sandbox_file_append: async (input) => services.mutations.append(services.ownerId, input),
     sandbox_snapshot_create: async (input) =>
       services.snapshots.create(services.ownerId, input.sandbox_id),
-    sandbox_snapshot_restore: async (input) =>
-      services.snapshots.restore(services.ownerId, input.snapshot_id, input.sandbox_id),
+    sandbox_snapshot_restore: async (input) => {
+      const output = await services.snapshots.restore(
+        services.ownerId,
+        input.snapshot_id,
+        input.sandbox_id,
+      );
+      services.repo.forget(input.sandbox_id);
+      return output;
+    },
     sandbox_network_request: async (input) => {
       services.sandboxes.assertReady(services.ownerId, input.sandbox_id);
       const service = input.tunnel === true ? services.tunnel : services.network;
@@ -374,6 +415,9 @@ export function createServiceToolBackend(
         input.version,
         input.request_id,
       ),
+    sandbox_repo_open: async (input) => services.repo.open(services.ownerId, input),
+    sandbox_repo_diff: async (input) => services.repo.diff(services.ownerId, input),
+    sandbox_repo_apply: async (input) => services.repo.apply(services.ownerId, input),
   };
 
   const enabledCapabilities = new Set(

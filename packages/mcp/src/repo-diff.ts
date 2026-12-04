@@ -161,7 +161,7 @@ export async function diffWorkspace(
       if (kind === "added") change.new_size = file.data.length;
       if (kind === "modified") {
         const entry = index.entries.get(path);
-        change.old_size = entry?.size;
+        if (entry) change.old_size = entry.size;
         change.new_size = file.data.length;
       }
       if (isBinary(file.data)) {

@@ -1,0 +1,445 @@
+import { constants } from "node:fs";
+import { lstat, open, readFile, readdir, unlink } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import {
+  CoreError,
+  type Clock,
+  type FileService,
+  type IdempotencyStore,
+  type SandboxManager,
+  type StructuredLogger,
+} from "@bocal/core";
+import { parseGuestPath, type ToolInput, type ToolOutput } from "@bocal/protocol";
+import { createHash } from "node:crypto";
+import type { FileMutationService } from "./file-mutations.js";
+import {
+  computeRepoDigest,
+  diffWorkspace,
+  relativeGuestPath,
+  type RepoIndex,
+  type RepoIndexEntry,
+  type WorkspaceFile,
+} from "./repo-diff.js";
+import { BUILTIN_IGNORES, isIgnored, parseIgnoreRules } from "./repo-ignore.js";
+
+export interface RepoServiceOptions {
+  files: FileService;
+  mutations: FileMutationService;
+  sandboxes: SandboxManager;
+  idempotencyStore: IdempotencyStore;
+  clock: Clock;
+  logger?: StructuredLogger;
+  sources?: readonly { name: string; path: string }[];
+  allowApply: boolean;
+  maxFiles: number;
+  maxBytes: number;
+  diffMaxBytes: number;
+  applyMaxBytes: number;
+}
+
+export interface RepoService {
+  open(
+    ownerId: string,
+    input: ToolInput<"sandbox_repo_open">,
+  ): Promise<ToolOutput<"sandbox_repo_open">>;
+  diff(
+    ownerId: string,
+    input: ToolInput<"sandbox_repo_diff">,
+  ): Promise<ToolOutput<"sandbox_repo_diff">>;
+  apply(
+    ownerId: string,
+    input: ToolInput<"sandbox_repo_apply">,
+  ): Promise<ToolOutput<"sandbox_repo_apply">>;
+  forget(sandboxId: string): void;
+}
+
+type SkipReason = "ignored" | "too-large";
+
+interface WalkResult {
+  files: Array<{ relative: string; guestPath: string; data: Buffer }>;
+  skipped: Array<{ path: string; reason: SkipReason }>;
+  skippedTruncated: boolean;
+  totalBytes: number;
+}
+
+const WORKSPACE_ROOT = "/workspace";
+const MAX_DIFF_ENTRIES = 512;
+
+/** Read-only walker over a host directory: no symlink follows, O_NOFOLLOW. */
+async function walkHostDirectory(
+  root: string,
+  ignoreText: string,
+): Promise<WalkResult> {
+  const rootPath = resolve(root);
+  const rules = parseIgnoreRules(`${BUILTIN_IGNORES.join("\n")}\n${ignoreText}`);
+  const files: WalkResult["files"] = [];
+  const skipped: WalkResult["skipped"] = [];
+  let skippedTruncated = false;
+  let totalBytes = 0;
+
+  const stack: string[] = [""];
+  while (stack.length > 0) {
+    const relative = stack.pop() as string;
+    const absolute = relative.length === 0 ? rootPath : join(rootPath, relative);
+    const info = await lstat(absolute).catch(() => undefined);
+    if (info === undefined || !info.isDirectory()) continue;
+    const names = (await readdir(absolute, { encoding: "utf8" })).sort();
+    for (const name of names) {
+      const childRelative = relative.length === 0 ? name : `${relative}/${name}`;
+      const childPath = join(rootPath, childRelative);
+      const childInfo = await lstat(childPath).catch(() => undefined);
+      if (childInfo === undefined) continue;
+      if (childInfo.isDirectory()) {
+        if (isIgnored(rules, childRelative, true)) {
+          if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
+          else skippedTruncated = true;
+          continue;
+        }
+        stack.push(childRelative);
+        continue;
+      }
+      if (!childInfo.isFile()) {
+        // Symlinks, devices and sockets never enter the workspace.
+        if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
+        else skippedTruncated = true;
+        continue;
+      }
+      if (isIgnored(rules, childRelative, false)) {
+        if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
+        else skippedTruncated = true;
+        continue;
+      }
+      const data = await readFile(childPath);
+      files.push({ relative: childRelative, guestPath: `/workspace/${childRelative}`, data });
+      totalBytes += data.length;
+    }
+  }
+  return { files, skipped, skippedTruncated, totalBytes };
+}
+
+/** Read-only enumeration of the guest workspace through the file service. */
+async function walkGuestWorkspace(
+  ownerId: string,
+  files: FileService,
+  sandboxId: string,
+  maxFiles: number,
+): Promise<Map<string, WorkspaceFile>> {
+  const collected = new Map<string, WorkspaceFile>();
+  const pending = [WORKSPACE_ROOT];
+  while (pending.length > 0) {
+    const directory = pending.pop() as string;
+    let cursor: string | null = null;
+    while (true) {
+      const page = await files.list(ownerId, {
+        sandbox_id: sandboxId,
+        path: directory,
+        ...(cursor ? { cursor } : {}),
+      });
+      for (const entry of page.entries) {
+        const path = directory === WORKSPACE_ROOT ? `${directory}/${entry.name}` : `${directory}/${entry.name}`;
+        if (entry.type === "dir") {
+          pending.push(path);
+          continue;
+        }
+        if (entry.type !== "file") continue;
+        if (collected.size >= maxFiles) {
+          throw new CoreError("QUOTA_EXCEEDED", "The workspace holds more files than the repository budget allows.");
+        }
+        const read = await files.read(ownerId, { sandbox_id: sandboxId, path });
+        const data = Buffer.from(read.data_b64, "base64");
+        collected.set(path, {
+          data,
+          sha256: createHash("sha256").update(data).digest("hex"),
+        });
+      }
+      if (!page.next_cursor) break;
+      cursor = page.next_cursor;
+    }
+  }
+  return collected;
+}
+
+async function sha256OfHostFile(path: string): Promise<string | undefined> {
+  const data = await readFile(path).catch(() => undefined);
+  if (data === undefined) return undefined;
+  return createHash("sha256").update(data).digest("hex");
+}
+
+export function createRepoService(options: RepoServiceOptions): RepoService {
+  const indexes = new Map<string, RepoIndex>();
+
+  function sourceFor(label: string): string {
+    const source = options.sources?.find((entry) => entry.name === label);
+    if (source === undefined) {
+      throw new CoreError(
+        "PERMISSION_DENIED",
+        "The requested repository source is not configured by the operator.",
+      );
+    }
+    return source.path;
+  }
+
+  function indexFor(ownerId: string, sandboxId: string): RepoIndex {
+    const index = indexes.get(sandboxId);
+    if (index === undefined) {
+      throw new CoreError(
+        "CONFLICT",
+        "No repository is open in this sandbox; open one before diffing or applying.",
+      );
+    }
+    return index;
+  }
+
+  async function currentWorkspace(
+    ownerId: string,
+    sandboxId: string,
+  ): Promise<Map<string, WorkspaceFile>> {
+    return walkGuestWorkspace(ownerId, options.files, sandboxId, options.maxFiles);
+  }
+
+  async function openUncached(
+    ownerId: string,
+    sandboxId: string,
+    source: string,
+  ): Promise<ToolOutput<"sandbox_repo_open">> {
+    const started = options.clock.monotonicMs();
+    const hostRoot = resolve(sourceFor(source));
+    if (indexes.has(sandboxId)) {
+      throw new CoreError(
+        "CONFLICT",
+        "A repository is already open in this sandbox; it cannot be re-opened in 0.3.",
+      );
+    }
+    const lease = options.sandboxes.acquireFileOperation(ownerId, sandboxId, true);
+    try {
+      const existing = await lease.runtime.listFiles("/workspace", null, 1, lease.signal);
+      if (existing.entries.length > 0) {
+        throw new CoreError(
+          "CONFLICT",
+          "The workspace is not empty; a repository can only be opened into a fresh sandbox.",
+        );
+      }
+      const ignoreText = await readFile(join(hostRoot, ".gitignore"), "utf8").catch(() => "");
+      const walk = await walkHostDirectory(hostRoot, ignoreText);
+      if (walk.files.length > options.maxFiles || walk.totalBytes > options.maxBytes) {
+        // Abort before any write: nothing has streamed yet, so there is
+        // nothing to clean up. Mid-stream failures clean up via writtenPaths.
+        throw new CoreError(
+          "QUOTA_EXCEEDED",
+          "The repository exceeds the configured file or byte budget.",
+          {
+            details: {
+              files: walk.files.length,
+              bytes: walk.totalBytes,
+              max_files: options.maxFiles,
+              max_bytes: options.maxBytes,
+            },
+          },
+        );
+      }
+      const entries: RepoIndexEntry[] = [];
+      const writtenPaths: string[] = [];
+      try {
+      for (const file of walk.files) {
+        if (file.data.length > lease.sandbox.limits.max_file_bytes) {
+          if (walk.skipped.length < 64) {
+            walk.skipped.push({ path: file.guestPath, reason: "too-large" });
+          } else {
+            walk.skippedTruncated = true;
+          }
+          continue;
+        }
+        parseGuestPath(file.guestPath);
+        await lease.runtime.writeFile(file.guestPath, file.data, false, lease.signal);
+        writtenPaths.push(file.guestPath);
+        entries.push({
+          path: file.guestPath,
+          size: file.data.length,
+          sha256: createHash("sha256").update(file.data).digest("hex"),
+        });
+      }
+      } catch (error) {
+        // Best-effort cleanup so no half-streamed workspace survives a
+        // mid-stream failure; the quota check above runs before any write.
+        for (const path of writtenPaths) {
+          await options.mutations
+            .delete(ownerId, { sandbox_id: sandboxId, path, recursive: true })
+            .catch(() => undefined);
+        }
+        throw error;
+      }
+      const index: RepoIndex = {
+        source,
+        digest: computeRepoDigest(entries),
+        entries: new Map(entries.map((entry) => [entry.path, entry])),
+      };
+      indexes.set(sandboxId, index);
+      const skipped = [...walk.skipped].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      return {
+        sandbox_id: sandboxId,
+        source,
+        repo_digest: index.digest,
+        files: entries.length,
+        bytes: entries.reduce((total, entry) => total + entry.size, 0),
+        skipped,
+        skipped_truncated: walk.skippedTruncated,
+        elapsed_ms: Math.max(0, Math.round(options.clock.monotonicMs() - started)),
+      };
+    } finally {
+      lease.release();
+    }
+  }
+
+  async function applyUncached(
+    ownerId: string,
+    sandboxId: string,
+  ): Promise<ToolOutput<"sandbox_repo_apply">> {
+    if (!options.allowApply) {
+      throw new CoreError(
+        "UNSUPPORTED_CAPABILITY",
+        "Repository apply-back requires the operator flag allow_repo_apply.",
+      );
+    }
+    const index = indexFor(ownerId, sandboxId);
+    const hostRoot = resolve(sourceFor(index.source));
+    const current = await currentWorkspace(ownerId, sandboxId);
+    const beforeContent = async (path: string): Promise<Uint8Array | undefined> => {
+      const relative = relativeGuestPath(path);
+      return readFile(join(hostRoot, relative)).catch(() => undefined);
+    };
+    const report = await diffWorkspace(index, current, { diffMaxBytes: options.diffMaxBytes }, beforeContent);
+
+    if (report.changes.length === 0) {
+      return { sandbox_id: sandboxId, written: 0, deleted: 0, bytes: 0, relative_paths: [], truncated: false };
+    }
+
+    // Ignore-matched paths never reach the host.
+    const rules = parseIgnoreRules(`${BUILTIN_IGNORES.join("\n")}\n`);
+    for (const change of report.changes) {
+      if (isIgnored(rules, relativeGuestPath(change.path), false)) {
+        throw new CoreError(
+          "INVALID_ARGUMENT",
+          `The change ${relativeGuestPath(change.path)} matches the ignore rules and cannot be applied.`,
+        );
+      }
+    }
+
+    // Conflict check: a host file that changed since open blocks the apply.
+    for (const change of report.changes) {
+      const relative = relativeGuestPath(change.path);
+      const hostPath = join(hostRoot, relative);
+      const info = await lstat(hostPath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw new CoreError("CONFLICT", `The host path ${relative} is not a regular file.`);
+      });
+      if (change.kind === "deleted" || change.kind === "modified") {
+        if (info === undefined) continue; // disappeared on the host: deleted change is a no-op, modified is re-created
+        if (!info.isFile()) {
+          throw new CoreError("CONFLICT", `The host path ${relative} is not a regular file.`);
+        }
+        const digest = await sha256OfHostFile(hostPath);
+        if (digest !== undefined && digest !== index.entries.get(change.path)?.sha256) {
+          throw new CoreError(
+            "CONFLICT",
+            `The host file ${relative} changed since the repository was opened.`,
+          );
+        }
+      }
+    }
+
+    const newBytes = report.changes
+      .filter((change) => change.kind !== "deleted")
+      .reduce((total, change) => total + (change.new_size ?? 0), 0);
+    if (newBytes > options.applyMaxBytes) {
+      throw new CoreError("QUOTA_EXCEEDED", "The apply-back exceeds the configured byte budget.");
+    }
+
+    const relativePaths: string[] = [];
+    let written = 0;
+    let deleted = 0;
+    let bytes = 0;
+    for (const change of report.changes) {
+      const relative = relativeGuestPath(change.path);
+      const hostPath = join(hostRoot, relative);
+      if (change.kind === "deleted") {
+        const info = await lstat(hostPath).catch(() => undefined);
+        if (info?.isFile()) {
+          await unlink(hostPath);
+          deleted += 1;
+        }
+        relativePaths.push(relative);
+        continue;
+      }
+      const file = current.get(change.path);
+      if (!file) continue;
+      const handle = await open(
+        hostPath,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+        0o600,
+      );
+      try {
+        await handle.writeFile(file.data);
+      } finally {
+        await handle.close();
+      }
+      written += 1;
+      bytes += file.data.length;
+      relativePaths.push(relative);
+    }
+    return {
+      sandbox_id: sandboxId,
+      written,
+      deleted,
+      bytes,
+      relative_paths: relativePaths,
+      truncated: report.truncated,
+    };
+  }
+
+  return {
+    async open(ownerId, input) {
+      const run = () => openUncached(ownerId, input.sandbox_id, input.source);
+      if (input.request_id === undefined) return run();
+      return options.idempotencyStore.run(
+        { principal: ownerId, tool: "sandbox_repo_open", request_id: input.request_id },
+        { sandbox_id: input.sandbox_id, source: input.source },
+        run,
+      );
+    },
+    async diff(ownerId, input) {
+      const index = indexFor(ownerId, input.sandbox_id);
+      const current = await currentWorkspace(ownerId, input.sandbox_id);
+      const hostRoot = resolve(sourceFor(index.source));
+      const beforeContent = async (path: string): Promise<Uint8Array | undefined> => {
+        const relative = relativeGuestPath(path);
+        return readFile(join(hostRoot, relative)).catch(() => undefined);
+      };
+      const report = await diffWorkspace(index, current, { diffMaxBytes: options.diffMaxBytes }, beforeContent);
+      const digestInput = [...current.entries()].map(([path, file]) => ({
+        path,
+        size: file.data.length,
+        sha256: file.sha256,
+      }));
+      return {
+        sandbox_id: input.sandbox_id,
+        repo_digest: index.digest,
+        workspace_digest: computeRepoDigest(digestInput),
+        changes: report.changes.slice(0, MAX_DIFF_ENTRIES),
+        truncated: report.truncated || report.changes.length > MAX_DIFF_ENTRIES,
+        diff_bytes: report.diff_bytes,
+      };
+    },
+    async apply(ownerId, input) {
+      const run = () => applyUncached(ownerId, input.sandbox_id);
+      if (input.request_id === undefined) return run();
+      return options.idempotencyStore.run(
+        { principal: ownerId, tool: "sandbox_repo_apply", request_id: input.request_id },
+        { sandbox_id: input.sandbox_id },
+        run,
+      );
+    },
+    forget(sandboxId) {
+      indexes.delete(sandboxId);
+    },
+  };
+}

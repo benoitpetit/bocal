@@ -69,7 +69,9 @@ function matchSegments(patternSegments: string[], segments: readonly string[]): 
       p += 1;
       continue;
     }
-    if (p < patternSegments.length && segmentMatches(patternSegments[p], segments[s])) {
+    const patternSegment = patternSegments[p];
+    const pathSegment = segments[s];
+    if (patternSegment !== undefined && pathSegment !== undefined && segmentMatches(patternSegment, pathSegment)) {
       p += 1;
       s += 1;
       continue;

@@ -31,6 +31,7 @@ import {
   validateOutput,
 } from "@bocal/protocol";
 import { AUDIT_FILE_NAME, AuditService } from "./audit.js";
+import { createRepoService, type RepoService } from "./repo-service.js";
 import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
 import { SandboxListService } from "./list-cursors.js";
 import { createNetworkService, type NetworkService } from "./network-service.js";
@@ -67,6 +68,12 @@ export interface BocalServicesOptions {
   shutdownTimeoutMs?: number;
   audit?: { enabled: boolean; recordCommands?: boolean; maxBytes?: number };
   auditDataDirectory?: string;
+  repoSources?: readonly { name: string; path: string }[];
+  allowRepoApply?: boolean;
+  repoMaxFiles?: number;
+  repoMaxBytes?: number;
+  repoDiffMaxBytes?: number;
+  repoApplyMaxBytes?: number;
 }
 
 export interface BocalServices {
@@ -74,6 +81,7 @@ export interface BocalServices {
   readonly clock: Clock;
   readonly isolationMode: string | undefined;
   readonly audit: AuditService | null;
+  readonly repo: RepoService;
   readonly sandboxes: SandboxManager;
   readonly jobs: JobManager;
   readonly files: FileService;
@@ -305,6 +313,20 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     sandboxes,
     idempotencyStore,
   });
+  const repo = createRepoService({
+    files,
+    mutations,
+    sandboxes,
+    idempotencyStore,
+    clock,
+    logger,
+    ...(options.repoSources ? { sources: options.repoSources } : {}),
+    allowApply: options.allowRepoApply === true,
+    maxFiles: options.repoMaxFiles ?? 4000,
+    maxBytes: options.repoMaxBytes ?? 33_554_432,
+    diffMaxBytes: options.repoDiffMaxBytes ?? 262_144,
+    applyMaxBytes: options.repoApplyMaxBytes ?? 8_388_608,
+  });
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
       spec_version: SPEC_VERSION,
@@ -369,6 +391,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     clock,
     isolationMode: options.hostIsolation?.mode,
     audit,
+    repo,
     sandboxes,
     jobs,
     files,

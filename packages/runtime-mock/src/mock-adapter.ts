@@ -141,6 +141,7 @@ export class MockRuntimeInstance implements RuntimeInstance {
   async exec(input: ValidatedExec, signal: AbortSignal): Promise<RuntimeExecResult> {
     this.ensureActive(signal);
     if (this.hooks.exec) return this.hooks.exec(input);
+    this.interpretRm(input.command);
     return {
       job_id: input.job_id,
       exit_code: 0,
@@ -154,6 +155,28 @@ export class MockRuntimeInstance implements RuntimeInstance {
       stderr_truncated: false,
       termination: "normal",
     };
+  }
+
+  /**
+   * Test-runtime semantics: the default exec interprets busybox-style rm so
+   * command-based mutations (file-mutations.delete) affect the file map the
+   * way the real guest agent would.
+   */
+  private interpretRm(command: string): void {
+    if (!command.startsWith("rm")) return;
+    let changed = false;
+    for (const match of command.matchAll(/'([^']*)'/g)) {
+      const path = match[1];
+      if (path === undefined) continue;
+      const recursive = /-[A-Za-z]*r/.test(command);
+      for (const key of [...this.files.keys()]) {
+        if (key === path || (recursive && key.startsWith(path + "/"))) {
+          this.files.delete(key);
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.directoryGeneration += 1;
   }
 
   async openTerminal(
