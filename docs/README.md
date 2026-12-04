@@ -15,6 +15,7 @@ required.
 
 ## Contents
 
+- [Platforms](#platforms)
 - [Prerequisites](#prerequisites)
 - [Install Bocal](#install-bocal)
 - [Verify the installation](#verify-the-installation)
@@ -22,23 +23,14 @@ required.
 - [Connect an MCP client](#connect-an-mcp-client)
 - [Commands and capabilities](#commands-and-capabilities)
 - [Configuration](#configuration)
+- [Fork and warm sandboxes](#fork-and-warm-sandboxes)
+- [Repository workspaces](#repository-workspaces)
+- [Loopback ports](#loopback-ports)
+- [Signed third-party images](#signed-third-party-images)
+- [Audit trail](#audit-trail)
+- [Try it in the browser](#try-it-in-the-browser)
 - [Lifetime and data](#lifetime-and-data)
 - [Further reading](#further-reading)
-
-## Loopback ports
-
-A server started in the guest can be exposed on the host with
-`bocal sandbox port publish <id> <guest-port>` (operator flag
-`allow_ports` + capability `port.publish`). Loopback only, bounded, and
-removed when the sandbox dies.
-
-## Try it in the browser
-
-[bocal.devbyben.fr/try](https://bocal.devbyben.fr/try) boots the pinned
-Alpine image in a browser tab and runs real commands over GSP/0.2 — no
-daemon, no MCP and no network in the guest. It needs Chromium 137+ with JSPI
-and loads an 11 MB image on demand; other browsers keep the site's scripted
-demo.
 
 ## Platforms
 
@@ -214,12 +206,27 @@ MCP. The most useful settings:
 | `allow_tunnel` | `false` | allows `tunnel: true` on `sandbox_network_request` |
 | `tunnel_allowlist` | `[]` | HTTPS origins for the tunnel proxy (max 32) |
 | `tunnel_max_requests` | `60` | request budget per daemon (1..600) |
+| `allow_repo_apply` | `false` | enables `sandbox_repo_apply` / `bocal sandbox repo apply` |
+| `repo_sources` | `[]` | operator-named host repositories (max 8) opened by label |
+| `allow_ports` | `false` | enables guest loopback port publishing |
+| `max_published_ports` | `1` | published ports per sandbox (cap 4) |
+| `port_byte_budget` | `1048576` | bytes per port relay before it is closed |
+| `port_idle_ms` | `30000` | idle timeout for an unpublished port relay |
 
 When the tunnel is enabled, guest commands can call `bocal-net GET|HEAD <https-url>`; the guest agent relays the request to the host proxy, so the guest still has no network stack and the allowlist remains host-side.
 
-The three privileged flags are independent and all default to `false`. An agent
-must also hold the matching capability (`package.install`, `shell.root`,
-`network.tunnel`) in `allowed_capabilities`; a flag alone does not expose it.
+The five privileged flags are independent and all default to `false`. An agent
+must also hold the matching capability in `allowed_capabilities`; a flag alone
+does not expose it:
+
+| Operator flag | Capability | Unlocks |
+| --- | --- | --- |
+| `allow_packages` | `package.install` | verified package installation |
+| `allow_guest_root` | `shell.root` | `run_as_root: true` in the guest |
+| `allow_tunnel` | `network.tunnel` | bounded HTTPS tunnel from the guest |
+| `allow_repo_apply` | `repo.apply` | writing reviewed changes back to the host |
+| `allow_ports` | `port.publish` | publishing a guest loopback port on the host |
+
 The daemon records a fingerprint of this config and restarts when it changes.
 
 There is no MCP `set_policy` tool: policy is defined by the human operator,
@@ -251,6 +258,30 @@ bocal sandbox repo apply <sandbox-id>         # needs allow_repo_apply + repo.ap
 
 The agent never sees a host path; the apply is refused when the host moved
 since open. See `docs/capabilities.md` for the bounds and the ignore subset.
+
+## Loopback ports
+
+A server started in the guest can be exposed on the host with
+`bocal sandbox port publish <id> <guest-port>` (operator flag
+`allow_ports` + capability `port.publish`). Loopback only, bounded, and
+removed when the sandbox dies. Use `bocal sandbox port list <id>` and
+`bocal sandbox port close <id> <relay-id>` to manage mappings.
+
+## Signed third-party images
+
+An operator can add images signed with Ed25519: list the public key in
+`image_trust_keys`, add the name (optionally `name@sha256`) to `allowed_images`,
+then `bocal image fetch <name> --from <local-directory>`. Verification covers
+the signature, rootfs digest and runtime ABI pin; unsigned or untrusted images
+are refused. The official pinned image keeps its bundled trust root.
+
+## Try it in the browser
+
+[bocal.devbyben.fr/try](https://bocal.devbyben.fr/try) boots the pinned
+Alpine image in a browser tab and runs real commands over GSP/0.2 — no
+daemon, no MCP and no network in the guest. It needs Chromium 137+ with JSPI
+and loads an 11 MB image on demand; other browsers keep the site's scripted
+demo.
 
 ## Audit trail
 

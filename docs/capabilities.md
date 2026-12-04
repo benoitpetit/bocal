@@ -32,7 +32,7 @@ separate Node worker process, isolated by strict IPC but not by host identity.
 
 ## MCP tools
 
-The contract is versioned `0.2.0`. The 24 tools are announced by `tools/list`
+The contract is versioned `0.2.0`. The 31 tools are announced by `tools/list`
 with their `inputSchema` and `outputSchema`. A success returns an object in
 `structuredContent` and a compact JSON version in `content`. Annotations
 (`readOnlyHint`, `destructiveHint`, etc.) are indicative and do not replace
@@ -129,10 +129,12 @@ Console data is untrusted data.
 | `sandbox_network_request` | `sandbox_id`, `url`, `method?` (`GET`, `HEAD`), `timeout_ms?` (<= 30000), `tunnel?` | `{status, content_type, body_b64}` (<= 1 MiB). |
 | `sandbox_package_install` | `sandbox_id`, `name`, `version?`, `request_id?` | `{sandbox_id, name, version, files, bin?}`. |
 
-The three privileged operations are refused with `UNSUPPORTED_CAPABILITY` unless
+The five privileged operations are refused with `UNSUPPORTED_CAPABILITY` unless
 both the operator flag and the capability are present. `sandbox_exec` accepts
 `run_as_root: true` only with `shell.root`; `sandbox_package_install` requires
-`package.install`; and `tunnel: true` requires `network.tunnel`.
+`package.install`; `tunnel: true` requires `network.tunnel`;
+`sandbox_repo_apply` requires `repo.apply`; and the three port tools require
+`port.publish`.
 
 Snapshots cover only `/workspace`: no VM state, no kernel memory, no portability
 across engines, versions or images. `allow_snapshots` is disabled by default;
