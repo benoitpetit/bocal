@@ -8,7 +8,7 @@
   "rootfs": {
     "file": "bocal.erofs",
     "size_bytes": 10489856,
-    "sha256": "c1022fad42148edd8e8b2c97b155ba01ab05854cf10d77aca1a08634ebf846e7",
+    "sha256": "c32536dee1309ea4b082012a6001ec36bb03f3c9be12303d8e0882b64d724e63",
     "source": "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.4-aarch64.tar.gz",
     "version": "Alpine minirootfs 3.24.4 aarch64",
     "license": "Mixed Alpine Linux rootfs; see docs/licenses/unkernel/THIRD-PARTY.md"
