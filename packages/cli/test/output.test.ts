@@ -200,3 +200,54 @@ it("renders every structured command result as text and preserves JSON data", ()
     expect(JSON.parse(lines[1] ?? ""), output.kind).toEqual(output.data);
   }
 });
+
+describe("repository output kinds", () => {
+  it("renders repo open, diff and apply in human and JSON modes", () => {
+    const write = vi.fn();
+    writeCliOutput(write, false, {
+      kind: "sandbox-repo-open",
+      data: {
+        sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        source: "demo",
+        repo_digest: "ab".repeat(32),
+        files: 2,
+        bytes: 9,
+        skipped: [{ path: "/workspace/.git", reason: "ignored" }],
+        skipped_truncated: false,
+        elapsed_ms: 12,
+      },
+    });
+    expect(write).toHaveBeenCalledWith(
+      expect.stringContaining("demo"),
+    );
+    expect(write).toHaveBeenCalledWith(expect.stringContaining(".git (ignored)"));
+
+    write.mockClear();
+    writeCliOutput(write, false, {
+      kind: "sandbox-repo-diff",
+      data: {
+        sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        repo_digest: "ab".repeat(32),
+        workspace_digest: "cd".repeat(32),
+        changes: [{ path: "/workspace/notes.md", kind: "modified" }],
+        truncated: false,
+        diff_bytes: 42,
+      },
+    });
+    expect(write).toHaveBeenCalledWith(expect.stringContaining("modified /workspace/notes.md"));
+
+    write.mockClear();
+    writeCliOutput(write, true, {
+      kind: "sandbox-repo-apply",
+      data: {
+        sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        written: 1,
+        deleted: 0,
+        bytes: 4,
+        relative_paths: ["notes.md"],
+        truncated: false,
+      },
+    });
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('"written":1'));
+  });
+});

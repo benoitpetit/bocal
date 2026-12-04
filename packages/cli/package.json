@@ -15,6 +15,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run test"
   },
+  "devDependencies": {
+    "@bocal/runtime-mock": "workspace:*"
+  },
   "dependencies": {
     "@bocal/core": "workspace:*",
     "@bocal/mcp": "workspace:*",

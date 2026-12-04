@@ -373,9 +373,10 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       throw new CoreError("INVALID_ARGUMENT", "Use file <id> read|write|list <path>.");
     }
     if (action === "repo") {
-      const verb = second;
+      // rest = [verb, sandboxId, source?]
+      const verb = first;
+      const id = requiredId(second);
       if (verb === "open") {
-        const id = requiredId(first);
         const source = third;
         if (source === undefined) {
           throw new CoreError("INVALID_ARGUMENT", "A repository source label is required.");
@@ -389,18 +390,21 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
         });
         return 0;
       }
-      const id = requiredId(first);
       if (verb === "diff") {
         emit(context, {
           kind: "sandbox-repo-diff",
-          data: (await client.callTool("sandbox_repo_diff", { sandbox_id: id })) as never,
+          data: (await client.callTool("sandbox_repo_diff", {
+            sandbox_id: id,
+          })) as ToolOutput<"sandbox_repo_diff">,
         });
         return 0;
       }
       if (verb === "apply") {
         emit(context, {
           kind: "sandbox-repo-apply",
-          data: (await client.callTool("sandbox_repo_apply", { sandbox_id: id })) as never,
+          data: (await client.callTool("sandbox_repo_apply", {
+            sandbox_id: id,
+          })) as ToolOutput<"sandbox_repo_apply">,
         });
         return 0;
       }

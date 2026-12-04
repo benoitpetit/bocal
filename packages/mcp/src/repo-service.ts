@@ -65,10 +65,19 @@ interface WalkResult {
 const WORKSPACE_ROOT = "/workspace";
 const MAX_DIFF_ENTRIES = 512;
 
-/** Read-only walker over a host directory: no symlink follows, O_NOFOLLOW. */
+interface WalkBounds {
+  maxFileBytes: number;
+  maxFiles: number;
+  maxBytes: number;
+}
+
+/** Read-only walker over a host directory: no symlink follows, O_NOFOLLOW.
+ * Files larger than maxFileBytes are skipped unread; the count and byte
+ * quotas abort the walk incrementally, with the bounded skip list attached. */
 async function walkHostDirectory(
   root: string,
   ignoreText: string,
+  bounds: WalkBounds,
 ): Promise<WalkResult> {
   const rootPath = resolve(root);
   const rules = parseIgnoreRules(`${BUILTIN_IGNORES.join("\n")}\n${ignoreText}`);
@@ -76,6 +85,18 @@ async function walkHostDirectory(
   const skipped: WalkResult["skipped"] = [];
   let skippedTruncated = false;
   let totalBytes = 0;
+  let skippedBytes = 0;
+  const quotaAbort = (): CoreError =>
+    new CoreError("QUOTA_EXCEEDED", "The repository exceeds the configured file or byte budget.", {
+      details: {
+        files: files.length,
+        bytes: totalBytes + skippedBytes,
+        max_files: bounds.maxFiles,
+        max_bytes: bounds.maxBytes,
+        skipped: JSON.stringify(skipped.slice(0, 64)),
+        skipped_truncated: skippedTruncated,
+      },
+    });
 
   const stack: string[] = [""];
   while (stack.length > 0) {
@@ -108,6 +129,17 @@ async function walkHostDirectory(
         if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
         else skippedTruncated = true;
         continue;
+      }
+      if (childInfo.size > bounds.maxFileBytes) {
+        if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "too-large" });
+        else skippedTruncated = true;
+        // An oversize file still counts against the repository byte budget.
+        skippedBytes += childInfo.size;
+        if (totalBytes + skippedBytes > bounds.maxBytes) throw quotaAbort();
+        continue;
+      }
+      if (files.length + 1 > bounds.maxFiles || totalBytes + skippedBytes + childInfo.size > bounds.maxBytes) {
+        throw quotaAbort();
       }
       const data = await readFile(childPath);
       files.push({ relative: childRelative, guestPath: `/workspace/${childRelative}`, data });
@@ -220,35 +252,15 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
         );
       }
       const ignoreText = await readFile(join(hostRoot, ".gitignore"), "utf8").catch(() => "");
-      const walk = await walkHostDirectory(hostRoot, ignoreText);
-      if (walk.files.length > options.maxFiles || walk.totalBytes > options.maxBytes) {
-        // Abort before any write: nothing has streamed yet, so there is
-        // nothing to clean up. Mid-stream failures clean up via writtenPaths.
-        throw new CoreError(
-          "QUOTA_EXCEEDED",
-          "The repository exceeds the configured file or byte budget.",
-          {
-            details: {
-              files: walk.files.length,
-              bytes: walk.totalBytes,
-              max_files: options.maxFiles,
-              max_bytes: options.maxBytes,
-            },
-          },
-        );
-      }
+      const walk = await walkHostDirectory(hostRoot, ignoreText, {
+        maxFileBytes: lease.sandbox.limits.max_file_bytes,
+        maxFiles: options.maxFiles,
+        maxBytes: options.maxBytes,
+      });
       const entries: RepoIndexEntry[] = [];
       const writtenPaths: string[] = [];
       try {
       for (const file of walk.files) {
-        if (file.data.length > lease.sandbox.limits.max_file_bytes) {
-          if (walk.skipped.length < 64) {
-            walk.skipped.push({ path: file.guestPath, reason: "too-large" });
-          } else {
-            walk.skippedTruncated = true;
-          }
-          continue;
-        }
         parseGuestPath(file.guestPath);
         await lease.runtime.writeFile(file.guestPath, file.data, false, lease.signal);
         writtenPaths.push(file.guestPath);
@@ -260,7 +272,10 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
       }
       } catch (error) {
         // Best-effort cleanup so no half-streamed workspace survives a
-        // mid-stream failure; the quota check above runs before any write.
+        // mid-stream failure. The held file-operation lease makes job-based
+        // deletes throw BUSY, so release it first (release is idempotent and
+        // the finally below becomes a no-op).
+        lease.release();
         for (const path of writtenPaths) {
           await options.mutations
             .delete(ownerId, { sandbox_id: sandboxId, path, recursive: true })
@@ -312,6 +327,11 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
     if (report.changes.length === 0) {
       return { sandbox_id: sandboxId, written: 0, deleted: 0, bytes: 0, relative_paths: [], truncated: false };
     }
+    if (report.changes.length > 512) {
+      // The output schema caps relative_paths at 512: refusing before the
+      // write loop keeps the host and the agent's view consistent.
+      throw new CoreError("QUOTA_EXCEEDED", "The workspace diff exceeds the 512-change apply budget.");
+    }
 
     // Ignore-matched paths never reach the host.
     const rules = parseIgnoreRules(`${BUILTIN_IGNORES.join("\n")}\n`);
@@ -325,25 +345,44 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
     }
 
     // Conflict check: a host file that changed since open blocks the apply.
+    // Modified paths must still exist, be regular files and carry the
+    // open-time digest; an unreadable digest conflicts rather than passing.
+    // An added path must not collide with anything the host created since
+    // open. A deleted path whose host file already vanished is a no-op.
     for (const change of report.changes) {
       const relative = relativeGuestPath(change.path);
       const hostPath = join(hostRoot, relative);
       const info = await lstat(hostPath).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return undefined;
-        throw new CoreError("CONFLICT", `The host path ${relative} is not a regular file.`);
+        throw new CoreError("CONFLICT", `The host path ${relative} is not accessible.`);
       });
-      if (change.kind === "deleted" || change.kind === "modified") {
-        if (info === undefined) continue; // disappeared on the host: deleted change is a no-op, modified is re-created
-        if (!info.isFile()) {
-          throw new CoreError("CONFLICT", `The host path ${relative} is not a regular file.`);
-        }
-        const digest = await sha256OfHostFile(hostPath);
-        if (digest !== undefined && digest !== index.entries.get(change.path)?.sha256) {
+      if (change.kind === "added") {
+        if (info !== undefined) {
           throw new CoreError(
             "CONFLICT",
-            `The host file ${relative} changed since the repository was opened.`,
+            `A host entry appeared at ${relative} since the repository was opened.`,
           );
         }
+        continue;
+      }
+      const entry = index.entries.get(change.path);
+      if (change.kind === "modified") {
+        if (info === undefined || !info.isFile()) {
+          throw new CoreError(
+            "CONFLICT",
+            `The host file ${relative} moved since the repository was opened.`,
+          );
+        }
+      } else if (info !== undefined && !info.isFile()) {
+        throw new CoreError("CONFLICT", `The host path ${relative} is not a regular file.`);
+      }
+      if (info === undefined) continue;
+      const digest = await sha256OfHostFile(hostPath);
+      if (digest === undefined || digest !== entry?.sha256) {
+        throw new CoreError(
+          "CONFLICT",
+          `The host file ${relative} changed since the repository was opened.`,
+        );
       }
     }
 

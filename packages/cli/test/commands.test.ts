@@ -2,7 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AUDIT_FILE_NAME, AuditService } from "@bocal/mcp";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PRODUCT_VERSION } from "@bocal/protocol";
 import { parseArgs } from "../src/args.js";
 import { CLI_HELP, runOperatorCommand, waitForJob, waitForSandboxReady } from "../src/commands.js";
 
@@ -159,4 +160,97 @@ describe("audit commands", () => {
     expect(code).toBe(0);
     expect(lines.join("\n")).not.toContain("sandbox_");
   });
+});
+
+vi.mock("../src/server.js", () => ({
+  inspectOperatorDaemon: vi.fn(async () => ({
+    active: true,
+    version: PRODUCT_VERSION,
+    configFingerprint: undefined,
+  })),
+  startOperatorDaemon: vi.fn(async () => {
+    throw new Error("the mapping test must not spawn a daemon");
+  }),
+  stopOperatorDaemon: vi.fn(async () => undefined),
+  createOperatorServices: vi.fn(),
+  describeOperatorHostIsolation: vi.fn(),
+}));
+
+describe("sandbox repo command mapping", () => {
+  it("maps the three CLI verbs to the daemon tool calls", async () => {
+    const { mkdtemp, writeFile } = await import("node:fs/promises");
+    const hostRepo = await mkdtemp(join(tmpdir(), "bocal-cli-repo-host-"));
+    auditScratch.push(hostRepo);
+    await writeFile(join(hostRepo, "notes.md"), "old\n");
+    const dataDirectory = await mkdtemp(join(tmpdir(), "bocal-cli-repo-data-"));
+    auditScratch.push(dataDirectory);
+
+    const { createBocalServices, createServiceBackend, LocalControlServer } = await import(
+      "@bocal/mcp"
+    );
+    const { MockRuntimeAdapter } = await import("@bocal/runtime-mock");
+    const services = createBocalServices({
+      adapter: new MockRuntimeAdapter(),
+      ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      repoSources: [{ name: "demo", path: hostRepo }],
+      allowRepoApply: true,
+      sweepIntervalMs: 60_000,
+      policy: {
+        defaultRuntime: "mock",
+        defaultImage: "bocal-unkernel-aarch64-v1",
+        allowedRuntimes: ["mock"],
+        allowedImages: ["bocal-unkernel-aarch64-v1"],
+        allowedCapabilities: ["shell.exec", "fs.read", "fs.write", "fs.list", "repo.apply"],
+        maxSandboxes: 2,
+        maxMemoryMiB: 256,
+        maxTtlMs: 3_600_000,
+      },
+    });
+    const server = new LocalControlServer({
+      dataDirectory,
+      backend: createServiceBackend(services),
+    });
+    await server.start();
+    try {
+      const run = async (argv: string[]) => {
+        const lines: string[] = [];
+        const code = await runOperatorCommand({
+          args: parseArgs(argv),
+          dataDirectory,
+          write: (line) => lines.push(line),
+          writeError: () => undefined,
+          stdin: { isTTY: false } as never,
+        });
+        return { code, lines };
+      };
+
+      const created = await run(["sandbox", "create", "--json"]);
+      expect(created.code).toBe(0);
+      const id = JSON.parse(created.lines.join(""))["sandbox"]["sandbox_id"] as string;
+
+      const deadline = Date.now() + 2_000;
+      while (Date.now() < deadline) {
+        const status = await run(["sandbox", "status", id, "--json"]);
+        if (JSON.parse(status.lines.join(""))["sandbox"]["state"] === "ready") break;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+
+      const opened = await run(["sandbox", "repo", "open", id, "demo"]);
+      expect(opened.code).toBe(0);
+      expect(opened.lines.join("\n")).toContain("demo");
+
+      const diffed = await run(["sandbox", "repo", "diff", id]);
+      expect(diffed.code).toBe(0);
+      expect(diffed.lines.join("\n")).toContain("(no changes)");
+
+      const applied = await run(["sandbox", "repo", "apply", id]);
+      expect(applied.code).toBe(0);
+      expect(applied.lines.join("\n")).toContain("0 change(s)");
+
+      await run(["sandbox", "destroy", id]);
+    } finally {
+      await server.close();
+      await services.shutdown();
+    }
+  }, 15_000);
 });

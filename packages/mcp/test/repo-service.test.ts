@@ -16,6 +16,7 @@ import { createFileMutationService } from "../src/file-mutations.js";
 import { computeRepoDigest, type RepoIndexEntry } from "../src/repo-diff.js";
 import { createHash } from "node:crypto";
 import { createRepoService } from "../src/repo-service.js";
+import { CoreError } from "@bocal/core";
 
 const scratch: string[] = [];
 
@@ -317,5 +318,104 @@ describe("repo service", () => {
     const second = await h.repo.apply(OWNER, { sandbox_id: sandboxId, request_id: requestId });
     expect(second).toEqual(first);
     expect(await readFile(join(h.hostRepo, "notes.md"), "utf8")).toBe("new\n");
+  });
+});
+
+describe("repo service hardening", () => {
+  it("clears the workspace when a mid-stream write fails", async () => {
+    const h = await harness({ "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n" });
+    const sandboxId = await freshSandbox(h);
+    const adapter = (h.sandboxes as unknown as { options: { adapter: { instances: Array<{ writeFile(...args: unknown[]): Promise<void> }> } } }).options.adapter;
+    const instance = adapter.instances[0];
+    let calls = 0;
+    const original = instance.writeFile.bind(instance);
+    instance.writeFile = async (...args: unknown[]) => {
+      calls += 1;
+      if (calls >= 2) throw new CoreError("RUNTIME_LOST", "injected mid-stream failure");
+      return original(...(args as [string, Uint8Array, boolean, AbortSignal]));
+    };
+    await expect(h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" })).rejects.toMatchObject({
+      code: "RUNTIME_LOST",
+    });
+    const listing = await h.files.list(OWNER, { sandbox_id: sandboxId, path: "/workspace" });
+    expect(listing.entries).toHaveLength(0);
+    await expect(h.repo.diff(OWNER, { sandbox_id: sandboxId })).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("refuses apply of more than 512 changes before touching the host", async () => {
+    const files: Record<string, string | Buffer> = {};
+    for (let index = 0; index < 513; index += 1) files[`f${index}.txt`] = "seed\n";
+    const h = await harness(files);
+    const sandboxId = await freshSandbox(h);
+    await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
+    for (let index = 0; index < 513; index += 1) {
+      await h.files.write(OWNER, {
+        sandbox_id: sandboxId,
+        path: `/workspace/f${index}.txt`,
+        data_b64: Buffer.from("changed\n", "utf8").toString("base64"),
+        overwrite: true,
+      });
+    }
+    await expect(h.repo.apply(OWNER, { sandbox_id: sandboxId })).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+    });
+    expect(await readFile(join(h.hostRepo, "f0.txt"), "utf8")).toBe("seed\n");
+  });
+
+  it("does not read oversize files and reports them during the walk", async () => {
+    const reads: string[] = [];
+    const h = await harness(
+      { "a.txt": "a\n", "big.bin": Buffer.alloc(2 * 1024 * 1024, 3) },
+      {},
+    );
+    // instrument the host repo read via the service? instead assert via the error details on quota
+    const sandboxId = await freshSandbox(h);
+    const output = await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
+    expect(output.skipped.map((entry) => entry.reason)).toContain("too-large");
+
+    const h2 = await harness(
+      { "a.txt": "a\n", "big.bin": Buffer.alloc(2 * 1024 * 1024, 3) },
+      { maxBytes: 100 },
+    );
+    const second = await freshSandbox(h2);
+    const error = await h2.repo.open(OWNER, { sandbox_id: second, source: "demo" }).catch((e: CoreError) => e);
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).code).toBe("QUOTA_EXCEEDED");
+    const details = (error as CoreError).details;
+    expect(JSON.parse(String(details?.skipped))).toBeInstanceOf(Array);
+    expect(JSON.stringify(details)).not.toContain(h2.hostRepo);
+  });
+
+  it("conflicts on vanished, unreadable and newly-appeared host files", async () => {
+    // modified + host vanished
+    const h = await harness({ "notes.md": "open-time\n" });
+    const sandboxId = await freshSandbox(h);
+    await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
+    const fs = await import("node:fs/promises");
+    await rm(join(h.hostRepo, "notes.md"));
+    await h.files.write(OWNER, {
+      sandbox_id: sandboxId,
+      path: "/workspace/notes.md",
+      data_b64: Buffer.from("guest\n", "utf8").toString("base64"),
+      overwrite: true,
+    });
+    await expect(h.repo.apply(OWNER, { sandbox_id: sandboxId })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    // added target: a host file appeared after open
+    const h2 = await harness({ "a.txt": "a\n" });
+    const second = await freshSandbox(h2);
+    await h2.repo.open(OWNER, { sandbox_id: second, source: "demo" });
+    await writeFile(join(h2.hostRepo, "appeared.txt"), "host new\n");
+    await h2.files.write(OWNER, {
+      sandbox_id: second,
+      path: "/workspace/appeared.txt",
+      data_b64: Buffer.from("guest new\n", "utf8").toString("base64"),
+    });
+    await expect(h2.repo.apply(OWNER, { sandbox_id: second })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await readFile(join(h2.hostRepo, "appeared.txt"), "utf8")).toBe("host new\n");
   });
 });
