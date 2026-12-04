@@ -110,7 +110,9 @@ describe("audit service", () => {
     await service.record(execPayload());
     await service.close();
 
-    const report = await (await AuditService.open({ auditPath, clock: manualClock() })).verify();
+    const verifier = await AuditService.open({ auditPath, clock: manualClock() });
+    const report = await verifier.verify();
+    await verifier.close();
     expect(report.ok).toBe(true);
     expect(report.files).toHaveLength(2);
     expect(report.records).toBe((await lines(`${auditPath}.1`)).length + (await lines(auditPath)).length);
@@ -129,7 +131,9 @@ describe("audit service", () => {
     );
     await writeFile(auditPath, edited.join("\n") + "\n");
 
-    const report = await AuditService.open({ auditPath, clock: manualClock() }).then((s) => s.verify());
+    const verifier = await AuditService.open({ auditPath, clock: manualClock(), create: false });
+    const report = await verifier.verify();
+    await verifier.close();
     expect(report.ok).toBe(false);
     expect(report.first_gap?.seq).toBe(1);
   });
@@ -140,8 +144,11 @@ describe("audit service", () => {
     await service.record(execPayload());
     await service.close();
     await writeFile(auditPath, (await readFile(auditPath, "utf8")) + '{"seq":3,');
-    await AuditService.open({ auditPath, clock: manualClock() }).then((s) => s.close());
-    const report = await AuditService.open({ auditPath, clock: manualClock() }).then((s) => s.verify());
+    const opener = await AuditService.open({ auditPath, clock: manualClock() });
+    await opener.close();
+    const verifier = await AuditService.open({ auditPath, clock: manualClock(), create: false });
+    const report = await verifier.verify();
+    await verifier.close();
     expect(report.ok).toBe(true);
     expect((await lines(auditPath)).every((line) => line.endsWith("}"))).toBe(true);
   });
@@ -187,9 +194,9 @@ describe("audit service hardening", () => {
       ),
     );
     await service.close();
-    const report = await AuditService.open({ auditPath, clock: manualClock(), create: false }).then(
-      (s) => s.verify(),
-    );
+    const verifier = await AuditService.open({ auditPath, clock: manualClock(), create: false });
+    const report = await verifier.verify();
+    await verifier.close();
     expect(report).toMatchObject({ ok: true, records: 5 });
   });
 
