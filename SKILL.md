@@ -18,7 +18,9 @@ Do not use Bocal as a security boundary for hostile workloads or multi-tenant us
 
 ## Prerequisites
 
-- Linux x86_64 with Node.js 24 or newer (the verified host platform).
+- Linux x86_64 with Node.js 24 or newer (the verified host platform), or
+  macOS arm64 (verified by CI; host isolation is degraded and
+  `host_isolation: "required"` fails closed). Windows is not supported.
 - pnpm 11.29.0 only when building from a checkout.
 - Never run Bocal as `root`: the CLI refuses to start.
 

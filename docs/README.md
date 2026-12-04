@@ -25,6 +25,15 @@ required.
 - [Lifetime and data](#lifetime-and-data)
 - [Further reading](#further-reading)
 
+## Platforms
+
+Bocal runs on **Linux x86_64** (verified reference: namespaces, cgroups,
+seccomp, systemd scope) and **macOS arm64** (verified by CI; host isolation is
+degraded — the supervisor warns and `host_isolation: "required"` fails closed
+by design). Windows is refused before any side effect. On macOS, `pnpm
+setup:local` fetches the official release image instead of building it (the
+image builder is Linux-x64-only).
+
 ## Prerequisites
 
 | Requirement | Detail |

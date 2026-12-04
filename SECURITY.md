@@ -154,6 +154,16 @@ scripts are not audited by this project, so `allow_guest_root` plus
 `shell.root` still refuses root inside a third-party image. The official
 image keeps its compiled-in trust root.
 
+## Platform isolation matrix
+
+Linux x86_64 remains the verified reference: worker namespaces, cgroup
+quotas, the seccomp denylist and the hardened systemd scope are active there.
+On macOS arm64 (verified by CI) those mechanisms do not exist: every worker
+runs without per-worker host quotas, the doctor reports isolation as
+degraded (warning), and `host_isolation: "required"` fails closed by design.
+Treat macOS as a developer convenience for trusted work, not as a hardening
+boundary.
+
 ## Supported versions
 
 Bocal is publicly released and installable with `npm install --global bocal`.

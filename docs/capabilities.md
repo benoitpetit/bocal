@@ -257,6 +257,10 @@ hostile workloads or multi-tenant use.
 - `host_isolation` may be `best-effort` (default), `required` or `disabled`.
   With `required`, startup fails if hardened worker namespaces and cgroup
   controls are unavailable.
+- Platform matrix: on Linux x86_64, namespaces, cgroup quotas and the seccomp
+  denylist are active (when systemd confirms the scope). On macOS arm64, none
+  of those exist: the supervisor warns, isolation is `unavailable`/`best-effort`
+  (doctor reports a warning), and `required` fails closed.
 - `bocal doctor` and `sandbox_capabilities` report the effective mode, without
   certifying absolute security.
 - Mandatory access control (AppArmor or SELinux) is reported indicatively by

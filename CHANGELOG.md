@@ -11,6 +11,12 @@ Changelog conventions. **A public release is available**; see
 - A hash-chained, single-writer audit log: every mutating MCP tool call appends one JSONL record (tool, identifiers, effective isolation mode, outcome, error code, duration, byte counts) to `audit.jsonl` under the data directory, rotated once to `audit.jsonl.1`. `audit.record_commands: true` additionally records command strings and guest paths; URLs are never recorded.
 - `bocal audit list [--tool <tool>]`, `bocal audit verify` and `bocal audit export <path>`, available without a running daemon; `verify` reports the first gap of an edited chain and exits 1.
 - The `audit` operator config block (`enabled`, `record_commands`, `max_bytes`) and the `audit_writable` doctor check; audit write failures never change a tool outcome and surface as `audit.write_failed` log events.
+- macOS arm64 host support, verified by a CI job running the portable unit
+  suite: platform gate (Windows refused before any side effect), the
+  104-byte darwin socket-path limit, `pnpm setup:local` on darwin fetching
+  the official release image (the builder stays Linux-x64-only), and the
+  npm package matrix widened to `linux/darwin` × `x64/arm64`. Host
+  isolation on macOS is degraded by design: `required` fails closed.
 - Signed third-party images: a v1 manifest format with an Ed25519 signature over the canonical manifest, verified against operator `image_trust_keys` at fetch time and re-verified in the worker at boot; `allowed_images` accepts third-party names with optional `name@sha256` pins; advisory limits hints are recorded and never applied; the official image keeps its compiled-in trust root.
 - `sandbox_fork`: one atomic call forks a sandbox into a ready child with an identical workspace, carrying `forked_from` and inheriting any open repository index; `BUSY` while the parent runs a job, the child destroyed if the restore fails.
 - An optional warm pool (`warm_sandboxes`, 0–2): the daemon pre-boots sandboxes and `sandbox_create` hands them out ready, with the TTL re-armed at handout and background refill. `max_sandboxes` default is now 2 with a ceiling of 8.
