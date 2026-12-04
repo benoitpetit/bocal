@@ -9,7 +9,7 @@ const scripts = await import("../scripts/generate-schemas.mjs");
 describe("contract exhaustiveness", () => {
   it("derives the tool name list from the schema registry", () => {
     expect(protocol.TOOL_NAMES).toEqual(Object.keys(protocol.ToolSchemas));
-    expect(protocol.TOOL_NAMES).toHaveLength(28);
+    expect(protocol.TOOL_NAMES).toHaveLength(31);
   });
 
   it("detects generated schema files that are no longer produced", async () => {

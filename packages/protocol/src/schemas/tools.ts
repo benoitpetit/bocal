@@ -341,6 +341,43 @@ export const ToolSchemas = {
       truncated: z.boolean(),
     }),
   },
+  sandbox_port_publish: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      guest_port: z.number().int().min(1024).max(65_535),
+      request_id: UuidSchema.optional(),
+    }),
+    output: z.strictObject({
+      sandbox_id: UuidSchema,
+      relay_id: UuidSchema,
+      guest_port: z.number().int().min(1024).max(65_535),
+      host_port: z.number().int().min(1).max(65_535),
+    }),
+  },
+  sandbox_port_list: {
+    input: z.strictObject({ sandbox_id: UuidSchema }),
+    output: z.strictObject({
+      sandbox_id: UuidSchema,
+      ports: z
+        .array(
+          z.strictObject({
+            relay_id: UuidSchema,
+            guest_port: z.number().int().min(1024).max(65_535),
+            host_port: z.number().int().min(1).max(65_535),
+            bytes: z.number().int().min(0),
+          }),
+        )
+        .max(4),
+    }),
+  },
+  sandbox_port_close: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      relay_id: UuidSchema,
+      request_id: UuidSchema.optional(),
+    }),
+    output: z.strictObject({ sandbox_id: UuidSchema, relay_id: UuidSchema, closed: z.boolean() }),
+  },
 } as const;
 
 /**
@@ -357,6 +394,8 @@ export const TOOL_CAPABILITIES: Partial<Record<ToolName, Capability>> = {
   sandbox_fork: "snapshot",
   sandbox_package_install: "package.install",
   sandbox_repo_apply: "repo.apply",
+  sandbox_port_publish: "port.publish",
+  sandbox_port_close: "port.publish",
 };
 
 export type ToolName = keyof typeof ToolSchemas;

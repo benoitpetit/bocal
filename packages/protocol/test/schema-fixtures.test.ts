@@ -35,6 +35,9 @@ const expectedTools = [
   "sandbox_repo_diff",
   "sandbox_fork",
   "sandbox_repo_apply",
+  "sandbox_port_publish",
+  "sandbox_port_list",
+  "sandbox_port_close",
 ];
 
 describe("Bocal 0.2 contract schemas", () => {

@@ -53,7 +53,8 @@
               "package.install",
               "shell.root",
               "network.tunnel",
-              "repo.apply"
+              "repo.apply",
+              "port.publish"
             ]
           }
         },

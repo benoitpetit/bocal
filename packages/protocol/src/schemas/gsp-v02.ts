@@ -16,7 +16,9 @@ import {
   ExecStartRequestSchema,
   FrameIdSchema,
   FsListChunkEventSchema,
+  PortDataEventSchema,
   FsListRequestSchema,
+  PortWriteRequestSchema,
   FsReadChunkEventSchema,
   FsReadRequestSchema,
   FsReadResponsePayloadSchema,
@@ -72,6 +74,7 @@ export const GspV02RequestSchema = z.union([
   useV02Envelope(FsWriteCommitRequestSchema),
   useV02Envelope(FsWriteAbortRequestSchema),
   useV02Envelope(FsListRequestSchema),
+  useV02Envelope(PortWriteRequestSchema),
   GspV02ShutdownRequestSchema,
 ]);
 
@@ -79,6 +82,7 @@ export const GspV02EventSchema = z.union([
   useV02Envelope(ExecChunkEventSchema),
   useV02Envelope(FsReadChunkEventSchema),
   useV02Envelope(FsListChunkEventSchema),
+  useV02Envelope(PortDataEventSchema),
   useV02Envelope(NetRequestEventSchema),
 ]);
 

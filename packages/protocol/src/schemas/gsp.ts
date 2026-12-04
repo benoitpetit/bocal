@@ -94,6 +94,17 @@ export const FsWriteChunkRequestSchema = z.strictObject({
     data_b64: ChunkSchema,
   }),
 });
+export const PortWriteRequestSchema = z.strictObject({
+  v: z.literal(1),
+  type: z.literal("request"),
+  id: FrameIdSchema,
+  op: z.literal("port.write"),
+  payload: z.strictObject({
+    relay_id: FrameIdSchema,
+    seq: SequenceSchema,
+    data_b64: ChunkSchema,
+  }),
+});
 export const FsWriteCommitRequestSchema = z.strictObject({
   v: z.literal(1),
   type: z.literal("request"),
@@ -130,6 +141,7 @@ export const GspRequestSchema = z.union([
   FsWriteCommitRequestSchema,
   FsWriteAbortRequestSchema,
   FsListRequestSchema,
+  PortWriteRequestSchema,
 ]);
 
 export const ExecChunkEventSchema = z.strictObject({
@@ -150,6 +162,17 @@ export const FsReadChunkEventSchema = z.strictObject({
   id: FrameIdSchema,
   op: z.literal("fs.read.chunk"),
   payload: z.strictObject({ seq: SequenceSchema, data_b64: ChunkSchema }),
+});
+export const PortDataEventSchema = z.strictObject({
+  v: z.literal(1),
+  type: z.literal("event"),
+  id: FrameIdSchema,
+  op: z.literal("port.data"),
+  payload: z.strictObject({
+    relay_id: FrameIdSchema,
+    seq: SequenceSchema,
+    data_b64: ChunkSchema,
+  }),
 });
 export const FsListChunkEventSchema = z.strictObject({
   v: z.literal(1),
@@ -184,6 +207,7 @@ export const GspEventSchema = z.union([
   ExecChunkEventSchema,
   FsReadChunkEventSchema,
   FsListChunkEventSchema,
+  PortDataEventSchema,
   NetRequestEventSchema,
 ]);
 

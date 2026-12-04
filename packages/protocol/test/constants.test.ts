@@ -98,8 +98,9 @@ describe("protocol single source of truth", () => {
       "shell.root",
       "network.tunnel",
       "repo.apply",
+      "port.publish",
     ]);
-    expect([...protocol.ALL_CAPABILITIES]).toHaveLength(13);
+    expect([...protocol.ALL_CAPABILITIES]).toHaveLength(14);
     expect([...protocol.ALL_CAPABILITIES]).toEqual([
       ...protocol.BOCAL_CAPABILITIES,
       ...protocol.PRIVILEGED_CAPABILITIES,
@@ -158,6 +159,7 @@ describe("protocol single source of truth", () => {
         allowGuestRoot: true,
         allowTunnel: true,
         allowRepoApply: true,
+        allowPorts: true,
       },
       network: "none",
     });
