@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { decodeTrustKeys, parseImageIdEntry } from "./third-party-images.js";
 import { fileURLToPath } from "node:url";
 import { CoreError, type SandboxStateSink } from "@bocal/core";
 import {
@@ -23,6 +22,7 @@ import {
 } from "@bocal/runtime-unkernel";
 import { configFingerprint, ensureWorkerTempDirectory, type OperatorConfig } from "./config.js";
 import { verifyImage } from "./images.js";
+import { decodeTrustKeys, parseImageIdEntry } from "./third-party-images.js";
 import {
   IMAGE_ID,
   PINNED_IMAGE_MANIFEST_PATH,
@@ -86,7 +86,8 @@ function buildImageProfiles(config: OperatorConfig, dataDirectory: string) {
       const bytes = readFileSync(provenancePath, { encoding: "utf8" });
       const provenance = JSON.parse(bytes) as { manifest_sha256?: string };
       if (typeof provenance.manifest_sha256 !== "string") continue;
-      if (parsed.digestPin !== undefined && parsed.digestPin !== provenance.manifest_sha256) continue;
+      if (parsed.digestPin !== undefined && parsed.digestPin !== provenance.manifest_sha256)
+        continue;
       profiles.push({
         id: parsed.name,
         directory: join(dataDirectory, "images", parsed.name),
@@ -94,9 +95,7 @@ function buildImageProfiles(config: OperatorConfig, dataDirectory: string) {
         trustedManifestPath: join(dataDirectory, "images", parsed.name, "manifest.json"),
         trustKeysJson: JSON.stringify(config.image_trust_keys),
       });
-    } catch {
-      continue;
-    }
+    } catch {}
   }
   return profiles;
 }

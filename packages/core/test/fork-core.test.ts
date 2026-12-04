@@ -1,5 +1,12 @@
+import {
+  CoreError,
+  IdempotencyStore,
+  JobManager,
+  PolicyEngine,
+  SandboxManager,
+  StructuredLogger,
+} from "@bocal/core";
 import { describe, expect, it } from "vitest";
-import { CoreError, IdempotencyStore, JobManager, PolicyEngine, SandboxManager, StructuredLogger } from "@bocal/core";
 import { flushPromises, ManualClock, makeRuntimeAdapter, readyGuest } from "./helpers.js";
 
 const OWNER = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
@@ -33,7 +40,11 @@ describe("sandbox fork plumbing", () => {
     const clock = new ManualClock();
     const sandboxes = manager(clock);
     const parent = await sandboxes.create(OWNER, { memory_mib: 64 });
-    const child = await sandboxes.create(OWNER, { memory_mib: 64 }, { forkedFrom: parent.sandbox_id });
+    const child = await sandboxes.create(
+      OWNER,
+      { memory_mib: 64 },
+      { forkedFrom: parent.sandbox_id },
+    );
     expect(child.forked_from).toBe(parent.sandbox_id);
     const plain = await sandboxes.create(OWNER, { memory_mib: 64 });
     expect(plain.forked_from).toBeUndefined();
@@ -71,7 +82,10 @@ describe("guest root image gating", () => {
     const base = makeRuntimeAdapter();
     const adapter = {
       ...base.adapter,
-      describe: () => ({ ...base.adapter.describe(), images: ["bocal-unkernel-aarch64-v1", "demo"] }),
+      describe: () => ({
+        ...base.adapter.describe(),
+        images: ["bocal-unkernel-aarch64-v1", "demo"],
+      }),
     };
     const sandboxes = new SandboxManager({
       adapter,
@@ -80,7 +94,14 @@ describe("guest root image gating", () => {
         defaultImage: "demo",
         allowedRuntimes: ["mock"],
         allowedImages: ["bocal-unkernel-aarch64-v1", "demo"],
-        allowedCapabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list", "shell.root"],
+        allowedCapabilities: [
+          "shell.exec",
+          "shell.cancel",
+          "fs.read",
+          "fs.write",
+          "fs.list",
+          "shell.root",
+        ],
         maxSandboxes: 2,
         maxMemoryMiB: 256,
         maxTtlMs: 3_600_000,

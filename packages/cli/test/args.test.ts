@@ -193,23 +193,29 @@ describe("audit arguments", () => {
 
 describe("sandbox repo arguments", () => {
   it("parses the three repo subactions", () => {
-    const open = parseArgs(["sandbox", "repo", "open", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb", "demo"]);
+    const open = parseArgs([
+      "sandbox",
+      "repo",
+      "open",
+      "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "demo",
+    ]);
     expect(open.command).toBe("sandbox");
     expect(open.action).toBe("repo");
     expect(open.rest).toEqual(["open", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb", "demo"]);
-    expect(parseArgs(["sandbox", "repo", "diff", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]).rest).toEqual([
-      "diff",
-      "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
-    ]);
-    expect(parseArgs(["sandbox", "repo", "apply", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]).rest).toEqual([
-      "apply",
-      "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
-    ]);
+    expect(
+      parseArgs(["sandbox", "repo", "diff", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]).rest,
+    ).toEqual(["diff", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]);
+    expect(
+      parseArgs(["sandbox", "repo", "apply", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]).rest,
+    ).toEqual(["apply", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]);
   });
 
   it("rejects unknown subactions and missing arguments", () => {
     expect(() => parseArgs(["sandbox", "repo", "frobnicate"])).toThrow();
-    expect(() => parseArgs(["sandbox", "repo", "open", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"])).toThrow();
+    expect(() =>
+      parseArgs(["sandbox", "repo", "open", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]),
+    ).toThrow();
     expect(() => parseArgs(["sandbox", "repo", "open"])).toThrow();
   });
 });

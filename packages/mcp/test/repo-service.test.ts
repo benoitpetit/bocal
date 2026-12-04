@@ -1,22 +1,22 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CoreError,
   FileService,
   IdempotencyStore,
   JobManager,
   PolicyEngine,
   SandboxManager,
-  SystemClock,
   StructuredLogger,
+  SystemClock,
 } from "@bocal/core";
 import { MockRuntimeAdapter } from "@bocal/runtime-mock";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFileMutationService } from "../src/file-mutations.js";
 import { computeRepoDigest, type RepoIndexEntry } from "../src/repo-diff.js";
-import { createHash } from "node:crypto";
 import { createRepoService } from "../src/repo-service.js";
-import { CoreError } from "@bocal/core";
 
 const scratch: string[] = [];
 
@@ -158,7 +158,9 @@ describe("repo service", () => {
   it("refuses an unconfigured source", async () => {
     const h = await harness({ "a.txt": "a\n" });
     const sandboxId = await freshSandbox(h);
-    await expect(h.repo.open(OWNER, { sandbox_id: sandboxId, source: "other" })).rejects.toMatchObject({
+    await expect(
+      h.repo.open(OWNER, { sandbox_id: sandboxId, source: "other" }),
+    ).rejects.toMatchObject({
       code: "PERMISSION_DENIED",
     });
   });
@@ -167,7 +169,9 @@ describe("repo service", () => {
     const h = await harness({ "a.txt": "a\n" });
     const sandboxId = await freshSandbox(h);
     await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
-    await expect(h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" })).rejects.toMatchObject({
+    await expect(
+      h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" }),
+    ).rejects.toMatchObject({
       code: "CONFLICT",
     });
 
@@ -243,7 +247,9 @@ describe("repo service", () => {
       data_b64: Buffer.from("guest change\n", "utf8").toString("base64"),
       overwrite: true,
     });
-    await expect(h2.repo.apply(OWNER, { sandbox_id: second })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(h2.repo.apply(OWNER, { sandbox_id: second })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
     expect(await readFile(join(h2.hostRepo, "notes.md"), "utf8")).toBe("host changed\n");
 
     // ignored paths never reach the host
@@ -295,10 +301,14 @@ describe("repo service", () => {
       { maxBytes: 100 },
     );
     const sandboxId = await freshSandbox(h);
-    await expect(h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" })).rejects.toMatchObject({
+    await expect(
+      h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" }),
+    ).rejects.toMatchObject({
       code: "QUOTA_EXCEEDED",
     });
-    await expect(h.repo.diff(OWNER, { sandbox_id: sandboxId })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(h.repo.diff(OWNER, { sandbox_id: sandboxId })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
     const listing = await h.files.list(OWNER, { sandbox_id: sandboxId, path: "/workspace" });
     expect(listing.entries).toHaveLength(0);
   });
@@ -325,7 +335,13 @@ describe("repo service hardening", () => {
   it("clears the workspace when a mid-stream write fails", async () => {
     const h = await harness({ "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n" });
     const sandboxId = await freshSandbox(h);
-    const adapter = (h.sandboxes as unknown as { options: { adapter: { instances: Array<{ writeFile(...args: unknown[]): Promise<void> }> } } }).options.adapter;
+    const adapter = (
+      h.sandboxes as unknown as {
+        options: {
+          adapter: { instances: Array<{ writeFile(...args: unknown[]): Promise<void> }> };
+        };
+      }
+    ).options.adapter;
     const instance = adapter.instances[0];
     let calls = 0;
     const original = instance.writeFile.bind(instance);
@@ -334,12 +350,16 @@ describe("repo service hardening", () => {
       if (calls >= 2) throw new CoreError("RUNTIME_LOST", "injected mid-stream failure");
       return original(...(args as [string, Uint8Array, boolean, AbortSignal]));
     };
-    await expect(h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" })).rejects.toMatchObject({
+    await expect(
+      h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" }),
+    ).rejects.toMatchObject({
       code: "RUNTIME_LOST",
     });
     const listing = await h.files.list(OWNER, { sandbox_id: sandboxId, path: "/workspace" });
     expect(listing.entries).toHaveLength(0);
-    await expect(h.repo.diff(OWNER, { sandbox_id: sandboxId })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(h.repo.diff(OWNER, { sandbox_id: sandboxId })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
   });
 
   it("refuses apply of more than 512 changes before touching the host", async () => {
@@ -364,10 +384,7 @@ describe("repo service hardening", () => {
 
   it("does not read oversize files and reports them during the walk", async () => {
     const reads: string[] = [];
-    const h = await harness(
-      { "a.txt": "a\n", "big.bin": Buffer.alloc(2 * 1024 * 1024, 3) },
-      {},
-    );
+    const h = await harness({ "a.txt": "a\n", "big.bin": Buffer.alloc(2 * 1024 * 1024, 3) }, {});
     // instrument the host repo read via the service? instead assert via the error details on quota
     const sandboxId = await freshSandbox(h);
     const output = await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
@@ -378,7 +395,9 @@ describe("repo service hardening", () => {
       { maxBytes: 100 },
     );
     const second = await freshSandbox(h2);
-    const error = await h2.repo.open(OWNER, { sandbox_id: second, source: "demo" }).catch((e: CoreError) => e);
+    const error = await h2.repo
+      .open(OWNER, { sandbox_id: second, source: "demo" })
+      .catch((e: CoreError) => e);
     expect(error).toBeInstanceOf(CoreError);
     expect((error as CoreError).code).toBe("QUOTA_EXCEEDED");
     const details = (error as CoreError).details;

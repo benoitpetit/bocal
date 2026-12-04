@@ -217,9 +217,7 @@ describe("repository output kinds", () => {
         elapsed_ms: 12,
       },
     });
-    expect(write).toHaveBeenCalledWith(
-      expect.stringContaining("demo"),
-    );
+    expect(write).toHaveBeenCalledWith(expect.stringContaining("demo"));
     expect(write).toHaveBeenCalledWith(expect.stringContaining(".git (ignored)"));
 
     write.mockClear();

@@ -2,13 +2,13 @@ import { Buffer } from "node:buffer";
 import {
   CapabilitySchema,
   ChunkSchema,
-  SequenceSchema,
   ErrorInfoSchema,
   FrameIdSchema,
   GSP_V02_VERSION,
   GspV02MessageSchema,
   GspV02RequestSchema,
   NetResponsePayloadSchema,
+  SequenceSchema,
   Sha256Schema,
   utf8String,
 } from "@bocal/protocol";

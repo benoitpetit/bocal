@@ -6,7 +6,9 @@ const OWNER = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
 const SB = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const RELAY = "11111111-1111-4111-8111-111111111111";
 
-function fakeManager(options: { failPublish?: boolean; gate?: Promise<void>; relayIds?: string[] } = {}) {
+function fakeManager(
+  options: { failPublish?: boolean; gate?: Promise<void>; relayIds?: string[] } = {},
+) {
   const writes: Array<Uint8Array> = [];
   const closed: string[] = [];
   let emitted: ((seq: number, data_b64: string) => void) | undefined;
@@ -30,19 +32,28 @@ function fakeManager(options: { failPublish?: boolean; gate?: Promise<void>; rel
     runtimeFor: () => runtime,
     assertReady: () => undefined,
   };
-  return { sandboxes: sandboxes as never, writes, closed, emit: (seq: number, b64: string) => emitted?.(seq, b64) };
+  return {
+    sandboxes: sandboxes as never,
+    writes,
+    closed,
+    emit: (seq: number, b64: string) => emitted?.(seq, b64),
+  };
 }
 
 async function connect(port: number) {
   const socket = createConnection({ host: "127.0.0.1", port });
-  await new Promise<void>((resolve, reject) => socket.once("connect", resolve).once("error", reject));
+  await new Promise<void>((resolve, reject) =>
+    socket.once("connect", resolve).once("error", reject),
+  );
   return socket;
 }
 
 function closesWithin(socket: ReturnType<typeof createConnection>, ms = 300) {
   return Promise.race([
     new Promise<void>((resolve) => socket.once("close", () => resolve())),
-    new Promise<void>((_resolve, reject) => setTimeout(() => reject(new Error("socket survived")), ms)),
+    new Promise<void>((_resolve, reject) =>
+      setTimeout(() => reject(new Error("socket survived")), ms),
+    ),
   ]);
 }
 
@@ -50,12 +61,16 @@ describe("port service", () => {
   it("publishes on loopback, lists and closes; refuses privileged guest ports and over-cap calls", async () => {
     const { sandboxes, closed } = fakeManager();
     const service = createPortService({ sandboxes, maxPorts: 1, byteBudget: 1024, idleMs: 60_000 });
-    await expect(service.publish(OWNER, SB, 80)).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(service.publish(OWNER, SB, 80)).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+    });
     const published = await service.publish(OWNER, SB, 3000);
     expect(published.guest_port).toBe(3000);
     expect(published.host_port).toBeGreaterThan(0);
     expect(service.list(OWNER, SB).ports).toHaveLength(1);
-    await expect(service.publish(OWNER, SB, 3001)).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
+    await expect(service.publish(OWNER, SB, 3001)).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+    });
     expect(service.close(OWNER, SB, RELAY)).toEqual({ closed: true });
     expect(closed).toEqual([RELAY]);
     expect(service.list(OWNER, SB).ports).toHaveLength(0);
@@ -65,11 +80,17 @@ describe("port service", () => {
   it("destroys established host sockets on close and on forget", async () => {
     for (const mode of ["close", "forget"] as const) {
       const { sandboxes, closed } = fakeManager({ relayIds: [RELAY] });
-      const service = createPortService({ sandboxes, maxPorts: 2, byteBudget: 1024, idleMs: 60_000 });
+      const service = createPortService({
+        sandboxes,
+        maxPorts: 2,
+        byteBudget: 1024,
+        idleMs: 60_000,
+      });
       const published = await service.publish(OWNER, SB, 3000);
       const socket = await connect(published.host_port);
       const closedSocket = closesWithin(socket);
-      if (mode === "close") expect(service.close(OWNER, SB, published.relay_id)).toEqual({ closed: true });
+      if (mode === "close")
+        expect(service.close(OWNER, SB, published.relay_id)).toEqual({ closed: true });
       else service.forget(SB);
       await closedSocket;
       expect(closed).toEqual([RELAY]);
@@ -89,7 +110,12 @@ describe("port service", () => {
     expect(service.list(OWNER, SB).ports).toHaveLength(0);
 
     const idle = fakeManager();
-    const short = createPortService({ sandboxes: idle.sandboxes, maxPorts: 2, byteBudget: 1024, idleMs: 30 });
+    const short = createPortService({
+      sandboxes: idle.sandboxes,
+      maxPorts: 2,
+      byteBudget: 1024,
+      idleMs: 30,
+    });
     const second = await short.publish(OWNER, SB, 3000);
     const idleSocket = await connect(second.host_port);
     await closesWithin(idleSocket);
@@ -104,8 +130,12 @@ describe("port service", () => {
     emit(0, Buffer.from("HTTP/1.1 200 OK\r\n\r\nbanner").toString("base64"));
     const socket = await connect(published.host_port);
     const received = await Promise.race([
-      new Promise<string>((resolve) => socket.once("data", (chunk: Buffer) => resolve(chunk.toString()))),
-      new Promise<string>((_resolve, reject) => setTimeout(() => reject(new Error("early bytes lost")), 300)),
+      new Promise<string>((resolve) =>
+        socket.once("data", (chunk: Buffer) => resolve(chunk.toString())),
+      ),
+      new Promise<string>((_resolve, reject) =>
+        setTimeout(() => reject(new Error("early bytes lost")), 300),
+      ),
     ]);
     expect(received).toContain("banner");
     socket.destroy();
@@ -118,8 +148,15 @@ describe("port service", () => {
     await expect(service.publish(OWNER, SB, 3000)).rejects.toThrow("guest refused");
     expect(service.list(OWNER, SB).ports).toHaveLength(0);
     const good = fakeManager();
-    const retryService = createPortService({ sandboxes: good.sandboxes, maxPorts: 1, byteBudget: 1024, idleMs: 60_000 });
-    await expect(retryService.publish(OWNER, SB, 3000)).resolves.toMatchObject({ host_port: expect.any(Number) });
+    const retryService = createPortService({
+      sandboxes: good.sandboxes,
+      maxPorts: 1,
+      byteBudget: 1024,
+      idleMs: 60_000,
+    });
+    await expect(retryService.publish(OWNER, SB, 3000)).resolves.toMatchObject({
+      host_port: expect.any(Number),
+    });
   });
 
   it("does not exceed maxPorts under concurrent publishes", async () => {
@@ -127,7 +164,10 @@ describe("port service", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const { sandboxes } = fakeManager({ gate, relayIds: [RELAY, "22222222-2222-4222-8222-222222222222"] });
+    const { sandboxes } = fakeManager({
+      gate,
+      relayIds: [RELAY, "22222222-2222-4222-8222-222222222222"],
+    });
     const service = createPortService({ sandboxes, maxPorts: 1, byteBudget: 1024, idleMs: 60_000 });
     const first = service.publish(OWNER, SB, 3000);
     const second = service.publish(OWNER, SB, 3001);

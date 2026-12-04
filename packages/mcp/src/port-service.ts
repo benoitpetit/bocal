@@ -22,8 +22,15 @@ interface PublishedPort {
 }
 
 export interface PortService {
-  publish(ownerId: string, sandboxId: string, guestPort: number): Promise<{ relay_id: string; guest_port: number; host_port: number }>;
-  list(ownerId: string, sandboxId: string): { ports: Array<{ relay_id: string; guest_port: number; host_port: number; bytes: number }> };
+  publish(
+    ownerId: string,
+    sandboxId: string,
+    guestPort: number,
+  ): Promise<{ relay_id: string; guest_port: number; host_port: number }>;
+  list(
+    ownerId: string,
+    sandboxId: string,
+  ): { ports: Array<{ relay_id: string; guest_port: number; host_port: number; bytes: number }> };
   close(ownerId: string, sandboxId: string, relayId: string): { closed: boolean };
   forget(sandboxId: string): void;
 }
@@ -69,7 +76,10 @@ export function createPortService(options: PortServiceOptions): PortService {
       const writePort = runtime.writePort?.bind(runtime);
       const closePort = runtime.closePort?.bind(runtime);
       if (publishPort === undefined || writePort === undefined || closePort === undefined) {
-        throw new CoreError("UNSUPPORTED_CAPABILITY", "The runtime does not support port publishing.");
+        throw new CoreError(
+          "UNSUPPORTED_CAPABILITY",
+          "The runtime does not support port publishing.",
+        );
       }
 
       // Reserve synchronously: concurrent publishes cannot both take the last slot.

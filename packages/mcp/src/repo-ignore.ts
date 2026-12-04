@@ -42,7 +42,13 @@ export function parseIgnoreRules(text: string): IgnoreRule[] {
     }
     if (source.includes("/")) anchored = true;
     if (source.length === 0) continue;
-    rules.push({ source: rawLine.trim(), directoryOnly, anchored, pattern: source, negated: false });
+    rules.push({
+      source: rawLine.trim(),
+      directoryOnly,
+      anchored,
+      pattern: source,
+      negated: false,
+    });
   }
   return rules;
 }
@@ -71,7 +77,11 @@ function matchSegments(patternSegments: string[], segments: readonly string[]): 
     }
     const patternSegment = patternSegments[p];
     const pathSegment = segments[s];
-    if (patternSegment !== undefined && pathSegment !== undefined && segmentMatches(patternSegment, pathSegment)) {
+    if (
+      patternSegment !== undefined &&
+      pathSegment !== undefined &&
+      segmentMatches(patternSegment, pathSegment)
+    ) {
       p += 1;
       s += 1;
       continue;
@@ -88,7 +98,11 @@ function matchSegments(patternSegments: string[], segments: readonly string[]): 
   return p === patternSegments.length;
 }
 
-function ruleMatchesPath(rule: IgnoreRule, segments: readonly string[], isDirectory: boolean): boolean {
+function ruleMatchesPath(
+  rule: IgnoreRule,
+  segments: readonly string[],
+  isDirectory: boolean,
+): boolean {
   if (rule.directoryOnly && !isDirectory) return false;
   const patternSegments = rule.pattern.split("/");
   if (rule.anchored) {

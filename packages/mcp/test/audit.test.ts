@@ -19,8 +19,8 @@ async function directory(): Promise<string> {
 }
 
 function manualClock(): Clock {
-  let monotonic = 10_000;
-  let wall = Date.parse("2026-11-27T10:00:00Z");
+  const monotonic = 10_000;
+  const wall = Date.parse("2026-11-27T10:00:00Z");
   return {
     monotonicMs: () => monotonic,
     wallNow: () => new Date(wall),
@@ -67,7 +67,9 @@ describe("audit service", () => {
     await service.record(execPayload());
     await service.close();
 
-    const records = (await lines(auditPath)).map((line) => JSON.parse(line) as Record<string, unknown>);
+    const records = (await lines(auditPath)).map(
+      (line) => JSON.parse(line) as Record<string, unknown>,
+    );
     expect(records).toHaveLength(2);
     expect(records[0].prev).toBe(AUDIT_CHAIN_ORIGIN);
     expect(records[1].prev).toBe(records[0].sha256);
@@ -105,7 +107,13 @@ describe("audit service", () => {
     const service = await AuditService.open({ auditPath, clock: manualClock(), maxBytes: 2048 });
     for (let index = 0; index < 40; index += 1) {
       await service.record(execPayload());
-      if (await stat(`${auditPath}.1`).then(() => true, () => false)) break;
+      if (
+        await stat(`${auditPath}.1`).then(
+          () => true,
+          () => false,
+        )
+      )
+        break;
     }
     await service.record(execPayload());
     await service.close();
@@ -115,7 +123,9 @@ describe("audit service", () => {
     await verifier.close();
     expect(report.ok).toBe(true);
     expect(report.files).toHaveLength(2);
-    expect(report.records).toBe((await lines(`${auditPath}.1`)).length + (await lines(auditPath)).length);
+    expect(report.records).toBe(
+      (await lines(`${auditPath}.1`)).length + (await lines(auditPath)).length,
+    );
   });
 
   it("verify detects an edited record", async () => {
@@ -183,7 +193,6 @@ describe("audit service", () => {
   });
 });
 
-
 describe("audit service hardening", () => {
   it("serializes concurrent records into one intact chain", async () => {
     const auditPath = join(await directory(), AUDIT_FILE_NAME);
@@ -219,7 +228,9 @@ describe("audit service hardening", () => {
     const service = await AuditService.open({ auditPath, clock: manualClock() });
     await service.record({ tool: "sandbox_exec", ok: true, duration_ms: 1 });
 
-    const internals = service as unknown as { handle: import("node:fs/promises").FileHandle | null };
+    const internals = service as unknown as {
+      handle: import("node:fs/promises").FileHandle | null;
+    };
     const real = internals.handle;
     if (real === null) throw new Error("handle must be open");
     internals.handle = {

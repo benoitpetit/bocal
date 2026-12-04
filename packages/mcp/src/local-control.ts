@@ -23,7 +23,7 @@ export const LOCAL_CONTROL_SOCKET_NAME = "bocal.sock";
 export const MAX_CONTROL_FRAME_BYTES = 65_536;
 export const MAX_TERMINAL_QUEUE_BYTES = 1_048_576;
 // macOS sockaddr_un.sun_path is 104 bytes (Linux is 108): use the stricter
-  // of the two limits so a data directory accepted here listens on both.
+// of the two limits so a data directory accepted here listens on both.
 const MAX_SUN_PATH_BYTES = 104;
 const CONNECT_TIMEOUT_MS = 2_000;
 const READY_TIMEOUT_MS = 30_000;

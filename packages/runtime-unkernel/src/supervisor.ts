@@ -267,7 +267,9 @@ export class WorkerSupervisor {
   private readonly abandonedRequestIds = new Set<string>();
   private readonly gspByIpcRequest = new Map<string, string>();
   private readonly ipcByGspId = new Map<string, string>();
-  private readonly portDataListeners = new Set<(payload: { relay_id: string; seq: number; data_b64: string }) => void>();
+  private readonly portDataListeners = new Set<
+    (payload: { relay_id: string; seq: number; data_b64: string }) => void
+  >();
   private readonly gspListeners = new Set<(message: GspV02Message) => void>();
   private workerResourceControl: WorkerHostResourceControl = "none";
   private workerHostIsolation: HostIsolationStatus = "disabled";
@@ -579,7 +581,9 @@ export class WorkerSupervisor {
     return () => this.gspListeners.delete(listener);
   }
 
-  onPortData(listener: (payload: { relay_id: string; seq: number; data_b64: string }) => void): () => void {
+  onPortData(
+    listener: (payload: { relay_id: string; seq: number; data_b64: string }) => void,
+  ): () => void {
     this.portDataListeners.add(listener);
     return () => this.portDataListeners.delete(listener);
   }
@@ -653,9 +657,7 @@ export class WorkerSupervisor {
       ...(this.trustedManifestPath
         ? { BOCAL_TRUSTED_MANIFEST_PATH: resolve(this.trustedManifestPath) }
         : {}),
-      ...(this.imageTrustKeysJson
-        ? { BOCAL_IMAGE_TRUST_KEYS: this.imageTrustKeysJson }
-        : {}),
+      ...(this.imageTrustKeysJson ? { BOCAL_IMAGE_TRUST_KEYS: this.imageTrustKeysJson } : {}),
       ...(this.workerEnvironmentForTests ?? {}),
     };
     let executable = process.execPath;

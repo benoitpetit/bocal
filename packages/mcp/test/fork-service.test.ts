@@ -165,7 +165,10 @@ async function seed(h: Harness, files: Record<string, string>) {
 describe("fork service", () => {
   it("forks a populated parent into a ready identical child", async () => {
     const h = await harness();
-    const parentId = await seed(h, { "/workspace/notes.md": "old\n", "/workspace/src/a.txt": "a\n" });
+    const parentId = await seed(h, {
+      "/workspace/notes.md": "old\n",
+      "/workspace/src/a.txt": "a\n",
+    });
     const output = await h.fork.fork(OWNER, { sandbox_id: parentId });
     expect(output.sandbox.forked_from).toBe(parentId);
     expect(output.sandbox.state).toBe("ready");
@@ -187,7 +190,9 @@ describe("fork service", () => {
       command: "sleep 30",
       timeout_ms: 5_000,
     });
-    await expect(h.fork.fork(OWNER, { sandbox_id: parentId })).rejects.toMatchObject({ code: "BUSY" });
+    await expect(h.fork.fork(OWNER, { sandbox_id: parentId })).rejects.toMatchObject({
+      code: "BUSY",
+    });
     const list = await h.sandboxes.list(OWNER);
     expect(list.filter((entry) => entry.state !== "destroyed")).toHaveLength(1);
 
@@ -222,7 +227,9 @@ describe("fork service", () => {
       clock,
       logger: new StructuredLogger({ clock, sink: () => undefined }),
     });
-    await expect(fork.fork(OWNER, { sandbox_id: parentId })).rejects.toMatchObject({ code: "INTERNAL" });
+    await expect(fork.fork(OWNER, { sandbox_id: parentId })).rejects.toMatchObject({
+      code: "INTERNAL",
+    });
     const list = await h.sandboxes.list(OWNER);
     expect(list.filter((entry) => entry.state !== "destroyed")).toHaveLength(1);
   });

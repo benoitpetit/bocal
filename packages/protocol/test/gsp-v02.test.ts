@@ -125,11 +125,23 @@ describe("GSP/0.2 strict message schema", () => {
 describe("port relay GSP responses", () => {
   it("accepts publish and close success payloads", () => {
     const id = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
-    expect(protocol.GspV02ResponseSchema.parse({
-      v: 2, type: "response", id, ok: true, payload: { relay_id: id },
-    })).toMatchObject({ ok: true });
-    expect(protocol.GspV02ResponseSchema.parse({
-      v: 2, type: "response", id, ok: true, payload: { closed: true },
-    })).toMatchObject({ ok: true });
+    expect(
+      protocol.GspV02ResponseSchema.parse({
+        v: 2,
+        type: "response",
+        id,
+        ok: true,
+        payload: { relay_id: id },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      protocol.GspV02ResponseSchema.parse({
+        v: 2,
+        type: "response",
+        id,
+        ok: true,
+        payload: { closed: true },
+      }),
+    ).toMatchObject({ ok: true });
   });
 });

@@ -1,4 +1,9 @@
-import { createPrivateKey, createPublicKey, sign as cryptoSign, verify as cryptoVerify } from "node:crypto";
+import {
+  createPrivateKey,
+  createPublicKey,
+  sign as cryptoSign,
+  verify as cryptoVerify,
+} from "node:crypto";
 
 /**
  * Canonical JSON: object keys sorted recursively, exactly the encoding the
@@ -35,8 +40,8 @@ export function ed25519Verify(
   }
 }
 
-import { canonicalBase64Schema, ThirdPartyImageManifestSchema } from "./common.js";
 import { z } from "zod";
+import { canonicalBase64Schema, ThirdPartyImageManifestSchema } from "./common.js";
 
 export interface ImageTrustKeyInput {
   name: string;

@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MockRuntimeAdapter } from "@bocal/runtime-mock";
 import { afterEach, describe, expect, it } from "vitest";
-import { AUDIT_FILE_NAME, AuditService, createBocalServices, createServiceBackend, LocalControlClient, LocalControlServer } from "../src/index.js";
+import {
+  AUDIT_FILE_NAME,
+  AuditService,
+  createBocalServices,
+  createServiceBackend,
+  LocalControlClient,
+  LocalControlServer,
+} from "../src/index.js";
 
 const directories: string[] = [];
 const servers: LocalControlServer[] = [];
@@ -26,7 +33,10 @@ describe("audit exit criteria over the daemon socket path", () => {
       auditDataDirectory: directory,
       sweepIntervalMs: 60_000,
     });
-    const server = new LocalControlServer({ dataDirectory: directory, backend: createServiceBackend(services) });
+    const server = new LocalControlServer({
+      dataDirectory: directory,
+      backend: createServiceBackend(services),
+    });
     servers.push(server);
     await server.start();
     const client = new LocalControlClient({ dataDirectory: directory });
@@ -82,10 +92,14 @@ describe("audit exit criteria over the daemon socket path", () => {
       }
       expect(await audit.verify()).toMatchObject({ ok: true, records: 4 });
 
-      const raw = await import("node:fs/promises").then((fs) => fs.readFile(join(directory, AUDIT_FILE_NAME), "utf8"));
+      const raw = await import("node:fs/promises").then((fs) =>
+        fs.readFile(join(directory, AUDIT_FILE_NAME), "utf8"),
+      );
       await (await import("node:fs/promises")).writeFile(
         join(directory, AUDIT_FILE_NAME),
-        raw.replace('"tool":"sandbox_exec"', '"tool":"sandbox_exec"').replace('"ok":true', '"ok":false'),
+        raw
+          .replace('"tool":"sandbox_exec"', '"tool":"sandbox_exec"')
+          .replace('"ok":true', '"ok":false'),
         "utf8",
       );
       const tampered = await audit.verify();

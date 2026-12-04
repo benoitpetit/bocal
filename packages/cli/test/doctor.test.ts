@@ -1,9 +1,9 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { UNKERNEL_RUNTIME_VERSION } from "@bocal/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseOperatorConfig } from "../src/config.js";
-import { UNKERNEL_RUNTIME_VERSION } from "@bocal/protocol";
 import { auditWritableCheck, inspectDoctor } from "../src/doctor.js";
 
 const scratchDirectories: string[] = [];
@@ -185,7 +185,11 @@ describe("doctor third-party images", () => {
     const signature = sign(
       null,
       canonical,
-      createPrivateKey({ key: keys.privateKey.export({ format: "der", type: "pkcs8" }) as Buffer, format: "der", type: "pkcs8" }),
+      createPrivateKey({
+        key: keys.privateKey.export({ format: "der", type: "pkcs8" }) as Buffer,
+        format: "der",
+        type: "pkcs8",
+      }),
     );
     const imagesDirectory = join(directory, "images", "demo");
     const fs = await import("node:fs/promises");
@@ -226,9 +230,13 @@ describe("doctor third-party images", () => {
     const fs = await import("node:fs/promises");
     const imagesDirectory = join(directory, "images", "demo");
     await fs.mkdir(imagesDirectory, { recursive: true, mode: 0o700 });
-    await fs.writeFile(join(imagesDirectory, "manifest.json"), Buffer.from('{"id":"demo"}'), { mode: 0o600 });
+    await fs.writeFile(join(imagesDirectory, "manifest.json"), Buffer.from('{"id":"demo"}'), {
+      mode: 0o600,
+    });
     await fs.writeFile(join(imagesDirectory, "bocal.erofs"), Buffer.from("x"), { mode: 0o600 });
-    await fs.writeFile(join(imagesDirectory, "provenance.json"), Buffer.from("{}"), { mode: 0o600 });
+    await fs.writeFile(join(imagesDirectory, "provenance.json"), Buffer.from("{}"), {
+      mode: 0o600,
+    });
 
     const report = await inspectDoctor({ dataDirectory: directory });
     const imageCheck = report.checks.find((check) => check.name === "image");
@@ -288,6 +296,8 @@ describe("doctor port_publish", () => {
       dataDirectory: directory,
       config: parseOperatorConfig({ allow_ports: true }),
     });
-    expect(report.checks.find((check) => check.name === "port_publish")).toMatchObject({ status: "warning" });
+    expect(report.checks.find((check) => check.name === "port_publish")).toMatchObject({
+      status: "warning",
+    });
   });
 });

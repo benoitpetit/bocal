@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, lstat, open, readFile, rename } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, rename } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { Clock } from "@bocal/core";
 import type { ToolName } from "@bocal/protocol";
@@ -211,9 +211,7 @@ export class AuditService {
   }
 
   private async append(payload: AuditPayload): Promise<void> {
-    const kept: AuditPayload = this.recordCommands
-      ? payload
-      : omitSensitive(payload);
+    const kept: AuditPayload = this.recordCommands ? payload : omitSensitive(payload);
     const candidate: AuditRecord = {
       ...kept,
       seq: this.lastSeq + 1,
@@ -225,7 +223,11 @@ export class AuditService {
     const line = JSON.stringify(candidate) + "\n";
     const lineBytes = Buffer.byteLength(line, "utf8");
     await this.ensureHandle();
-    if (this.handle !== null && this.currentSize > 0 && this.currentSize + lineBytes > this.maxBytes) {
+    if (
+      this.handle !== null &&
+      this.currentSize > 0 &&
+      this.currentSize + lineBytes > this.maxBytes
+    ) {
       await this.rotate();
       // The triggering record belongs in the fresh file, not to the next call.
       await this.ensureHandle();
@@ -321,16 +323,36 @@ export class AuditService {
         if (line.length === 0) continue;
         const record = parseRecord(line);
         if (record === undefined) {
-          return { records: expectedSeq, files: existing, ok: false, first_gap: { seq: expectedSeq + 1, reason: "unparseable-line" } };
+          return {
+            records: expectedSeq,
+            files: existing,
+            ok: false,
+            first_gap: { seq: expectedSeq + 1, reason: "unparseable-line" },
+          };
         }
         if (record.seq !== expectedSeq + 1) {
-          return { records: expectedSeq, files: existing, ok: false, first_gap: { seq: record.seq, reason: "sequence-gap" } };
+          return {
+            records: expectedSeq,
+            files: existing,
+            ok: false,
+            first_gap: { seq: record.seq, reason: "sequence-gap" },
+          };
         }
         if (record.prev !== previous) {
-          return { records: expectedSeq, files: existing, ok: false, first_gap: { seq: record.seq, reason: "broken-link" } };
+          return {
+            records: expectedSeq,
+            files: existing,
+            ok: false,
+            first_gap: { seq: record.seq, reason: "broken-link" },
+          };
         }
         if (recordDigest(record) !== record.sha256) {
-          return { records: expectedSeq, files: existing, ok: false, first_gap: { seq: record.seq, reason: "digest-mismatch" } };
+          return {
+            records: expectedSeq,
+            files: existing,
+            ok: false,
+            first_gap: { seq: record.seq, reason: "digest-mismatch" },
+          };
         }
         expectedSeq = record.seq;
         previous = record.sha256;

@@ -222,13 +222,13 @@ function humanOutput(output: CliOutput): string {
         `Files: ${output.data.files} (${output.data.bytes} bytes)`,
         `Digest: ${output.data.repo_digest}`,
         ...(output.data.skipped.length > 0
-          ? [`Skipped: ${output.data.skipped.map((entry) => `${entry.path} (${entry.reason})`).join(", ")}`]
+          ? [
+              `Skipped: ${output.data.skipped.map((entry) => `${entry.path} (${entry.reason})`).join(", ")}`,
+            ]
           : []),
       ].join("\n");
     case "sandbox-repo-diff": {
-      const lines = output.data.changes.map((change) =>
-        `${change.kind.padEnd(8)} ${change.path}`,
-      );
+      const lines = output.data.changes.map((change) => `${change.kind.padEnd(8)} ${change.path}`);
       return [
         `Workspace vs ${output.data.repo_digest.slice(0, 12)}`,
         ...(lines.length === 0 ? ["(no changes)"] : lines),
@@ -248,7 +248,10 @@ function humanOutput(output: CliOutput): string {
         record.ok ? "ok" : `error ${record.error_code ?? ""}`.trim(),
         String(record.duration_ms),
       ]);
-      const tablePart = rows.length === 0 ? "(no audit records)" : table(["seq", "time", "tool", "outcome", "duration_ms"], rows);
+      const tablePart =
+        rows.length === 0
+          ? "(no audit records)"
+          : table(["seq", "time", "tool", "outcome", "duration_ms"], rows);
       return [
         ...(output.data.truncated > 0 ? [`${output.data.truncated} older records truncated`] : []),
         tablePart,

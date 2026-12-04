@@ -5,12 +5,13 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
-import { ThirdPartyImageManifestSchema, verifySignedImageManifest } from "@bocal/protocol";
 import {
   BOCAL_IMAGE_ID,
   IMAGE_MANIFEST_SHA256,
   UNKERNEL_RUNTIME_VERSION as PINNED_RUNTIME_VERSION,
+  ThirdPartyImageManifestSchema,
   UnkernelImageManifestSchema,
+  verifySignedImageManifest,
 } from "@bocal/protocol";
 
 export const UNKERNEL_IMAGE_ID = BOCAL_IMAGE_ID;

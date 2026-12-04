@@ -251,7 +251,8 @@ describe("socket path limits", () => {
     let long = directory;
     const pad = "n";
     while ((long + "/bocal.sock").length < 105) {
-      if ((long + "/n/bocal.sock").length > 108) long += pad.repeat(Math.min(4, 105 - (long + "/bocal.sock").length));
+      if ((long + "/n/bocal.sock").length > 108)
+        long += pad.repeat(Math.min(4, 105 - (long + "/bocal.sock").length));
       else long = join(long, "n");
     }
     const oversized = long;

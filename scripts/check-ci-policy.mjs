@@ -236,11 +236,11 @@ export function checkCiWorkflow(source) {
           }
           if (action === "actions/setup-node") {
             hasNode24 ||= [24, "24"].includes(step.with?.["node-version"]);
-          jobNode24 ||= [24, "24"].includes(step.with?.["node-version"]);
+            jobNode24 ||= [24, "24"].includes(step.with?.["node-version"]);
           }
           if (action === "pnpm/action-setup") {
             hasPinnedPnpm ||= step.with?.version === "11.29.0";
-          jobPinnedPnpm ||= step.with?.version === "11.29.0";
+            jobPinnedPnpm ||= step.with?.version === "11.29.0";
           }
         }
       }
@@ -260,13 +260,8 @@ export function checkCiWorkflow(source) {
         }
         // Linux-only commands must never migrate onto the macOS runner: the
         // image builder and the systemd/seccomp suites cannot run there.
-        if (
-          profile?.allowedCommands !== undefined &&
-          !profile.allowedCommands.has(command)
-        ) {
-          violations.push(
-            `Workflow command ${command} is not approved for the ${jobName} runner`,
-          );
+        if (profile?.allowedCommands !== undefined && !profile.allowedCommands.has(command)) {
+          violations.push(`Workflow command ${command} is not approved for the ${jobName} runner`);
         }
         if (
           /\b(?:pnpm|npm|yarn|bun)\s+(?:publish|deploy)\b|\b(?:gh\s+release\s+(?:create|upload)|wrangler\s+deploy|vercel\s+deploy)\b/i.test(

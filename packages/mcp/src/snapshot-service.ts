@@ -71,9 +71,9 @@ export function createSnapshotService(
       }
       if (sandboxes !== undefined) {
         for (const [snapshotId, snapshot] of [...snapshots.entries()]) {
-          const status = await sandboxes.status(snapshot.ownerId, snapshot.sandboxId).catch(
-            () => undefined,
-          );
+          const status = await sandboxes
+            .status(snapshot.ownerId, snapshot.sandboxId)
+            .catch(() => undefined);
           if (
             status === undefined ||
             status.sandbox.state === "destroyed" ||

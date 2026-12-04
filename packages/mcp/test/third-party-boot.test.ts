@@ -1,7 +1,7 @@
+import type { RuntimeDescriptor } from "@bocal/protocol";
 import { MockRuntimeAdapter } from "@bocal/runtime-mock";
 import { describe, expect, it } from "vitest";
 import { createBocalServices, createServiceToolBackend } from "../src/index.js";
-import type { RuntimeDescriptor } from "@bocal/protocol";
 
 const descriptor: RuntimeDescriptor = {
   id: "mock",

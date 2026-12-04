@@ -31,17 +31,17 @@ import {
   validateOutput,
 } from "@bocal/protocol";
 import { AUDIT_FILE_NAME, AuditService } from "./audit.js";
-import { createForkService, type ForkService } from "./fork-service.js";
-import { createPortService, type PortService } from "./port-service.js";
-import { createRepoService, type RepoService } from "./repo-service.js";
-import { createWarmPool, type WarmPool } from "./warm-pool.js";
 import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
+import { createForkService, type ForkService } from "./fork-service.js";
 import { SandboxListService } from "./list-cursors.js";
 import { createNetworkService, type NetworkService } from "./network-service.js";
 import { createPackageService, type PackageService } from "./package-service.js";
+import { createPortService, type PortService } from "./port-service.js";
 import type { RecoveryRecord } from "./recovery.js";
+import { createRepoService, type RepoService } from "./repo-service.js";
 import { createSnapshotService, type SnapshotService } from "./snapshot-service.js";
 import { type AgentTerminalService, createTerminalService } from "./terminal-service.js";
+import { createWarmPool, type WarmPool } from "./warm-pool.js";
 
 export type BocalLogLevel = "silent" | "error" | "info" | "debug";
 
@@ -315,7 +315,12 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
   const mutations = createFileMutationService(jobs, sandboxes);
-  const snapshots = createSnapshotService(files, mutations, options.allowSnapshots === true, sandboxes);
+  const snapshots = createSnapshotService(
+    files,
+    mutations,
+    options.allowSnapshots === true,
+    sandboxes,
+  );
   const network = createNetworkService(networkAllowlist);
   const tunnel =
     options.tunnelService ??

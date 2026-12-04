@@ -1,23 +1,23 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readFile, readdir, unlink } from "node:fs/promises";
+import { lstat, open, readdir, readFile, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
-  CoreError,
   type Clock,
+  CoreError,
   type FileService,
   type IdempotencyStore,
   type SandboxManager,
   type StructuredLogger,
 } from "@bocal/core";
 import { parseGuestPath, type ToolInput, type ToolOutput } from "@bocal/protocol";
-import { createHash } from "node:crypto";
 import type { FileMutationService } from "./file-mutations.js";
 import {
   computeRepoDigest,
   diffWorkspace,
-  relativeGuestPath,
   type RepoIndex,
   type RepoIndexEntry,
+  relativeGuestPath,
   type WorkspaceFile,
 } from "./repo-diff.js";
 import { BUILTIN_IGNORES, isIgnored, parseIgnoreRules } from "./repo-ignore.js";
@@ -114,7 +114,8 @@ async function walkHostDirectory(
       if (childInfo === undefined) continue;
       if (childInfo.isDirectory()) {
         if (isIgnored(rules, childRelative, true)) {
-          if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
+          if (skipped.length < 64)
+            skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
           else skippedTruncated = true;
           continue;
         }
@@ -123,24 +124,30 @@ async function walkHostDirectory(
       }
       if (!childInfo.isFile()) {
         // Symlinks, devices and sockets never enter the workspace.
-        if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
+        if (skipped.length < 64)
+          skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
         else skippedTruncated = true;
         continue;
       }
       if (isIgnored(rules, childRelative, false)) {
-        if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
+        if (skipped.length < 64)
+          skipped.push({ path: `/workspace/${childRelative}`, reason: "ignored" });
         else skippedTruncated = true;
         continue;
       }
       if (childInfo.size > bounds.maxFileBytes) {
-        if (skipped.length < 64) skipped.push({ path: `/workspace/${childRelative}`, reason: "too-large" });
+        if (skipped.length < 64)
+          skipped.push({ path: `/workspace/${childRelative}`, reason: "too-large" });
         else skippedTruncated = true;
         // An oversize file still counts against the repository byte budget.
         skippedBytes += childInfo.size;
         if (totalBytes + skippedBytes > bounds.maxBytes) throw quotaAbort();
         continue;
       }
-      if (files.length + 1 > bounds.maxFiles || totalBytes + skippedBytes + childInfo.size > bounds.maxBytes) {
+      if (
+        files.length + 1 > bounds.maxFiles ||
+        totalBytes + skippedBytes + childInfo.size > bounds.maxBytes
+      ) {
         throw quotaAbort();
       }
       const data = await readFile(childPath);
@@ -170,14 +177,20 @@ async function walkGuestWorkspace(
         ...(cursor ? { cursor } : {}),
       });
       for (const entry of page.entries) {
-        const path = directory === WORKSPACE_ROOT ? `${directory}/${entry.name}` : `${directory}/${entry.name}`;
+        const path =
+          directory === WORKSPACE_ROOT
+            ? `${directory}/${entry.name}`
+            : `${directory}/${entry.name}`;
         if (entry.type === "dir") {
           pending.push(path);
           continue;
         }
         if (entry.type !== "file") continue;
         if (collected.size >= maxFiles) {
-          throw new CoreError("QUOTA_EXCEEDED", "The workspace holds more files than the repository budget allows.");
+          throw new CoreError(
+            "QUOTA_EXCEEDED",
+            "The workspace holds more files than the repository budget allows.",
+          );
         }
         const read = await files.read(ownerId, { sandbox_id: sandboxId, path });
         const data = Buffer.from(read.data_b64, "base64");
@@ -262,16 +275,16 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
       const entries: RepoIndexEntry[] = [];
       const writtenPaths: string[] = [];
       try {
-      for (const file of walk.files) {
-        parseGuestPath(file.guestPath);
-        await lease.runtime.writeFile(file.guestPath, file.data, false, lease.signal);
-        writtenPaths.push(file.guestPath);
-        entries.push({
-          path: file.guestPath,
-          size: file.data.length,
-          sha256: createHash("sha256").update(file.data).digest("hex"),
-        });
-      }
+        for (const file of walk.files) {
+          parseGuestPath(file.guestPath);
+          await lease.runtime.writeFile(file.guestPath, file.data, false, lease.signal);
+          writtenPaths.push(file.guestPath);
+          entries.push({
+            path: file.guestPath,
+            size: file.data.length,
+            sha256: createHash("sha256").update(file.data).digest("hex"),
+          });
+        }
       } catch (error) {
         // Best-effort cleanup so no half-streamed workspace survives a
         // mid-stream failure. The held file-operation lease makes job-based
@@ -291,7 +304,9 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
         entries: new Map(entries.map((entry) => [entry.path, entry])),
       };
       indexes.set(sandboxId, index);
-      const skipped = [...walk.skipped].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      const skipped = [...walk.skipped].sort((a, b) =>
+        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+      );
       return {
         sandbox_id: sandboxId,
         source,
@@ -324,15 +339,30 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
       const relative = relativeGuestPath(path);
       return readFile(join(hostRoot, relative)).catch(() => undefined);
     };
-    const report = await diffWorkspace(index, current, { diffMaxBytes: options.diffMaxBytes }, beforeContent);
+    const report = await diffWorkspace(
+      index,
+      current,
+      { diffMaxBytes: options.diffMaxBytes },
+      beforeContent,
+    );
 
     if (report.changes.length === 0) {
-      return { sandbox_id: sandboxId, written: 0, deleted: 0, bytes: 0, relative_paths: [], truncated: false };
+      return {
+        sandbox_id: sandboxId,
+        written: 0,
+        deleted: 0,
+        bytes: 0,
+        relative_paths: [],
+        truncated: false,
+      };
     }
     if (report.changes.length > 512) {
       // The output schema caps relative_paths at 512: refusing before the
       // write loop keeps the host and the agent's view consistent.
-      throw new CoreError("QUOTA_EXCEEDED", "The workspace diff exceeds the 512-change apply budget.");
+      throw new CoreError(
+        "QUOTA_EXCEEDED",
+        "The workspace diff exceeds the 512-change apply budget.",
+      );
     }
 
     // Ignore-matched paths never reach the host.
@@ -455,7 +485,12 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
         const relative = relativeGuestPath(path);
         return readFile(join(hostRoot, relative)).catch(() => undefined);
       };
-      const report = await diffWorkspace(index, current, { diffMaxBytes: options.diffMaxBytes }, beforeContent);
+      const report = await diffWorkspace(
+        index,
+        current,
+        { diffMaxBytes: options.diffMaxBytes },
+        beforeContent,
+      );
       const digestInput = [...current.entries()].map(([path, file]) => ({
         path,
         size: file.data.length,

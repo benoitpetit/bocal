@@ -1,15 +1,21 @@
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign } from "node:crypto";
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  sign as cryptoSign,
+  generateKeyPairSync,
+} from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
 import { canonicalJson, UNKERNEL_RUNTIME_VERSION } from "@bocal/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import { parseOperatorConfig } from "../src/config.js";
 import {
   fetchThirdPartyImage,
   parseImageIdEntry,
   verifyThirdPartyImage,
 } from "../src/third-party-images.js";
-import { parseOperatorConfig } from "../src/config.js";
 
 const scratch: string[] = [];
 
@@ -34,7 +40,13 @@ function signManifest(manifest: Record<string, unknown>, privateDer: Buffer): st
   const withoutSignature = { ...manifest };
   delete withoutSignature.signature;
   const canonical = Buffer.from(canonicalJson(withoutSignature), "utf8");
-  return Buffer.from(cryptoSign(null, canonical, createPrivateKey({ key: privateDer, format: "der", type: "pkcs8" }))).toString("base64");
+  return Buffer.from(
+    cryptoSign(
+      null,
+      canonical,
+      createPrivateKey({ key: privateDer, format: "der", type: "pkcs8" }),
+    ),
+  ).toString("base64");
 }
 
 async function sourceImage(key: ReturnType<typeof keyMaterial>, signer = "demo-key") {
@@ -59,9 +71,17 @@ async function sourceImage(key: ReturnType<typeof keyMaterial>, signer = "demo-k
     signature: "",
   };
   manifest.signature = signManifest(manifest, key.privateDer);
-  await writeFile(join(source, "manifest.json"), JSON.stringify(manifest, null, 1), { mode: 0o600 });
+  await writeFile(join(source, "manifest.json"), JSON.stringify(manifest, null, 1), {
+    mode: 0o600,
+  });
   await writeFile(join(source, "bocal.erofs"), rootfs, { mode: 0o600 });
-  return { source, rootfs, manifestDigest: createHash("sha256").update(JSON.stringify(manifest, null, 1)).digest("hex") };
+  return {
+    source,
+    rootfs,
+    manifestDigest: createHash("sha256")
+      .update(JSON.stringify(manifest, null, 1))
+      .digest("hex"),
+  };
 }
 
 const demoKey = keyMaterial();
@@ -83,7 +103,9 @@ describe("third-party image fetch and verify", () => {
     expect(record.verified).toBe(true);
     expect(record.id).toBe("demo");
     expect(record.manifestSha256).toBe(manifestDigest);
-    const provenance = JSON.parse(await readFile(join(dataDirectory, "images", "demo", "provenance.json"), "utf8"));
+    const provenance = JSON.parse(
+      await readFile(join(dataDirectory, "images", "demo", "provenance.json"), "utf8"),
+    );
     expect(provenance.signer).toBe("demo-key");
     expect(provenance.manifest_sha256).toBe(manifestDigest);
   });
@@ -101,14 +123,24 @@ describe("third-party image fetch and verify", () => {
     const { source } = await sourceImage(other, "other-key");
     const dataDirectory = await directory("bocal-m5-data-");
     await expect(
-      fetchThirdPartyImage({ imageId: "demo", from: source, dataDirectory, trustKeys: trustKeys() }),
+      fetchThirdPartyImage({
+        imageId: "demo",
+        from: source,
+        dataDirectory,
+        trustKeys: trustKeys(),
+      }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
 
   it("fails verify when the rootfs is tampered after fetch", async () => {
     const { source } = await sourceImage(demoKey);
     const dataDirectory = await directory("bocal-m5-data-");
-    await fetchThirdPartyImage({ imageId: "demo", from: source, dataDirectory, trustKeys: trustKeys() });
+    await fetchThirdPartyImage({
+      imageId: "demo",
+      from: source,
+      dataDirectory,
+      trustKeys: trustKeys(),
+    });
     await writeFile(join(dataDirectory, "images", "demo", "bocal.erofs"), Buffer.from("tampered"));
     await expect(
       verifyThirdPartyImage({ imageId: "demo", dataDirectory, trustKeys: trustKeys() }),
@@ -118,7 +150,12 @@ describe("third-party image fetch and verify", () => {
   it("fails verify when the provenance digest is tampered", async () => {
     const { source, manifestDigest } = await sourceImage(demoKey);
     const dataDirectory = await directory("bocal-m5-data-");
-    await fetchThirdPartyImage({ imageId: "demo", from: source, dataDirectory, trustKeys: trustKeys() });
+    await fetchThirdPartyImage({
+      imageId: "demo",
+      from: source,
+      dataDirectory,
+      trustKeys: trustKeys(),
+    });
     const provenancePath = join(dataDirectory, "images", "demo", "provenance.json");
     const provenance = JSON.parse(await readFile(provenancePath, "utf8"));
     provenance.manifest_sha256 = "b".repeat(64);
@@ -132,7 +169,12 @@ describe("third-party image fetch and verify", () => {
   it("enforces the digest pin from allowed_images", async () => {
     const { source, manifestDigest } = await sourceImage(demoKey);
     const dataDirectory = await directory("bocal-m5-data-");
-    await fetchThirdPartyImage({ imageId: "demo", from: source, dataDirectory, trustKeys: trustKeys() });
+    await fetchThirdPartyImage({
+      imageId: "demo",
+      from: source,
+      dataDirectory,
+      trustKeys: trustKeys(),
+    });
     await expect(
       verifyThirdPartyImage({
         imageId: "demo",
@@ -173,11 +215,18 @@ describe("third-party image fetch and verify", () => {
       signature: "",
     };
     manifest.signature = signManifest(manifest, demoKey.privateDer);
-    await writeFile(join(source, "manifest.json"), JSON.stringify(manifest, null, 1), { mode: 0o600 });
+    await writeFile(join(source, "manifest.json"), JSON.stringify(manifest, null, 1), {
+      mode: 0o600,
+    });
     await writeFile(join(source, "bocal.erofs"), rootfs, { mode: 0o600 });
     const dataDirectory = await directory("bocal-m5-data-");
     await expect(
-      fetchThirdPartyImage({ imageId: "demo", from: source, dataDirectory, trustKeys: trustKeys() }),
+      fetchThirdPartyImage({
+        imageId: "demo",
+        from: source,
+        dataDirectory,
+        trustKeys: trustKeys(),
+      }),
     ).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
   });
 
@@ -224,10 +273,16 @@ describe("third-party image boot wiring", () => {
     };
     const without = { ...manifest };
     delete without.signature;
-    manifest.signature = sign(null, Buffer.from(canonicalJson(without), "utf8"), createPrivateKey({ key: privateDer, format: "der", type: "pkcs8" })).toString("base64");
+    manifest.signature = sign(
+      null,
+      Buffer.from(canonicalJson(without), "utf8"),
+      createPrivateKey({ key: privateDer, format: "der", type: "pkcs8" }),
+    ).toString("base64");
     const fs = await import("node:fs/promises");
     await fs.mkdir(source, { recursive: true });
-    await fs.writeFile(join(source, "manifest.json"), JSON.stringify(manifest, null, 1), { mode: 0o600 });
+    await fs.writeFile(join(source, "manifest.json"), JSON.stringify(manifest, null, 1), {
+      mode: 0o600,
+    });
     await fs.writeFile(join(source, "bocal.erofs"), rootfs, { mode: 0o600 });
 
     const config = parseOperatorConfig({
@@ -238,7 +293,12 @@ describe("third-party image boot wiring", () => {
       memory_mib_max: 256,
       ttl_ms_max: 3_600_000,
     });
-    await fetchThirdPartyImage({ imageId: "demo", from: source, dataDirectory, trustKeys: [{ name: "demo-key", publicKeyDer: publicDer }] });
+    await fetchThirdPartyImage({
+      imageId: "demo",
+      from: source,
+      dataDirectory,
+      trustKeys: [{ name: "demo-key", publicKeyDer: publicDer }],
+    });
 
     const { createOperatorServices } = await import("../src/server.js");
     const services = await createOperatorServices({
@@ -306,10 +366,16 @@ describe("third-party image path safety", () => {
     };
     const without = { ...manifest };
     delete without.signature;
-    manifest.signature = sign(null, Buffer.from(canonicalJson(without), "utf8"), createPrivateKey({ key: privateDer, format: "der", type: "pkcs8" })).toString("base64");
+    manifest.signature = sign(
+      null,
+      Buffer.from(canonicalJson(without), "utf8"),
+      createPrivateKey({ key: privateDer, format: "der", type: "pkcs8" }),
+    ).toString("base64");
     const fs = await import("node:fs/promises");
     await fs.mkdir(source, { recursive: true });
-    await fs.writeFile(join(source, "manifest.json"), JSON.stringify(manifest, null, 1), { mode: 0o600 });
+    await fs.writeFile(join(source, "manifest.json"), JSON.stringify(manifest, null, 1), {
+      mode: 0o600,
+    });
     await fs.writeFile(join(source, "escape.erofs"), rootfs, { mode: 0o600 });
 
     await expect(
@@ -320,6 +386,8 @@ describe("third-party image path safety", () => {
         trustKeys: [{ name: "demo-key", publicKeyDer: publicDer }],
       }),
     ).rejects.toMatchObject({ code: "PATH_DENIED" });
-    await expect(fs.stat(join(dataDirectory, "escape.erofs"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.stat(join(dataDirectory, "escape.erofs"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 });

@@ -95,7 +95,10 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
     return {
       ...descriptor,
       architectures: [...descriptor.architectures],
-      images: [...descriptor.images, ...(this.options.imageProfiles ?? []).map((profile) => profile.id)],
+      images: [
+        ...descriptor.images,
+        ...(this.options.imageProfiles ?? []).map((profile) => profile.id),
+      ],
       capabilities: [...descriptor.capabilities],
       limits: { ...descriptor.limits },
     };

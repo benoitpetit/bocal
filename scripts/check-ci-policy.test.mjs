@@ -250,7 +250,7 @@ test("CI requires the real guest egress probe to fail if its listener cannot bin
 test("CI policy admits a macOS arm64 job running the portable suite", () => {
   assert.equal(typeof checker.checkCiWorkflow, "function");
   if (typeof checker.checkCiWorkflow !== "function") return;
-  assert.match(workflow, /^  macos:\n    runs-on: macos-latest$/m);
+  assert.match(workflow, /^ {2}macos:\n {4}runs-on: macos-latest$/m);
   assert.match(workflow, /^\s*run:\s*pnpm test:portable\s*$/m);
   // the workflow with the macos job must pass the policy as a whole
   assert.deepEqual(checker.checkCiWorkflow(workflow), []);
@@ -270,7 +270,7 @@ test("CI policy scopes command and action duplication per job", () => {
     "    runs-on: ubuntu-24.04",
     "    timeout-minutes: 240",
     "    env:",
-    "      BOCAL_REQUIRE_REAL_EGRESS_TEST: \"1\"",
+    '      BOCAL_REQUIRE_REAL_EGRESS_TEST: "1"',
     "    steps:",
     "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     "      - run: pnpm test",
@@ -298,7 +298,7 @@ test("CI policy scopes command and action duplication per job", () => {
     "    runs-on: ubuntu-24.04",
     "    timeout-minutes: 240",
     "    env:",
-    "      BOCAL_REQUIRE_REAL_EGRESS_TEST: \"1\"",
+    '      BOCAL_REQUIRE_REAL_EGRESS_TEST: "1"',
     "    steps:",
     "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     "      - run: pnpm test",

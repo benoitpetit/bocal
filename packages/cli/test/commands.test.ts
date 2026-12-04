@@ -1,10 +1,10 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AUDIT_FILE_NAME, AuditService } from "@bocal/mcp";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { PRODUCT_VERSION } from "@bocal/protocol";
 import type { RuntimeAdapter, RuntimeCreateOptions, RuntimeInstance } from "@bocal/core";
+import { AUDIT_FILE_NAME, AuditService } from "@bocal/mcp";
+import { PRODUCT_VERSION } from "@bocal/protocol";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 /** A minimal in-memory runtime for the CLI mapping test — the real mock
  * runtime lives in @bocal/runtime-mock, which the cli package must not
@@ -115,6 +115,7 @@ function stubRepoAdapter(): RuntimeAdapter {
     },
   };
 }
+
 import { parseArgs } from "../src/args.js";
 import { CLI_HELP, runOperatorCommand, waitForJob, waitForSandboxReady } from "../src/commands.js";
 
@@ -195,9 +196,22 @@ describe("audit commands", () => {
   it("lists seeded records and filters by tool without the daemon", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-cli-audit-"));
     auditScratch.push(directory);
-    const audit = await AuditService.open({ auditPath: join(directory, AUDIT_FILE_NAME), clock: auditClock() });
-    await audit.record({ tool: "sandbox_create", ok: true, duration_ms: 300, sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb" });
-    await audit.record({ tool: "sandbox_exec", ok: true, duration_ms: 40, sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb" });
+    const audit = await AuditService.open({
+      auditPath: join(directory, AUDIT_FILE_NAME),
+      clock: auditClock(),
+    });
+    await audit.record({
+      tool: "sandbox_create",
+      ok: true,
+      duration_ms: 300,
+      sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    });
+    await audit.record({
+      tool: "sandbox_exec",
+      ok: true,
+      duration_ms: 40,
+      sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+    });
     await audit.close();
 
     const all = await auditContext(["audit", "list"], directory);
@@ -214,7 +228,10 @@ describe("audit commands", () => {
   it("marks truncated records beyond 1000", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-cli-audit-trunc-"));
     auditScratch.push(directory);
-    const audit = await AuditService.open({ auditPath: join(directory, AUDIT_FILE_NAME), clock: auditClock() });
+    const audit = await AuditService.open({
+      auditPath: join(directory, AUDIT_FILE_NAME),
+      clock: auditClock(),
+    });
     for (let index = 0; index < 1002; index += 1) {
       await audit.record({ tool: "sandbox_exec", ok: true, duration_ms: 1 });
     }
@@ -248,7 +265,10 @@ describe("audit commands", () => {
   it("exports records as JSONL and refuses to overwrite", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-cli-audit-export-"));
     auditScratch.push(directory);
-    const audit = await AuditService.open({ auditPath: join(directory, AUDIT_FILE_NAME), clock: auditClock() });
+    const audit = await AuditService.open({
+      auditPath: join(directory, AUDIT_FILE_NAME),
+      clock: auditClock(),
+    });
     await audit.record({ tool: "sandbox_create", ok: true, duration_ms: 300 });
     await audit.record({ tool: "sandbox_exec", ok: true, duration_ms: 40 });
     await audit.close();

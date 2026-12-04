@@ -5,29 +5,25 @@ import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
 import { serveBocalHttp } from "@bocal/mcp";
 import { type CliArguments, parseArgs } from "./args.js";
-import { isSupportedHost } from "./platform.js";
 import { runOperatorCommand } from "./commands.js";
 import {
   configFingerprint,
   loadOperatorConfig,
+  type OperatorConfig,
   platformDefaultDataDirectory,
   resolveDataDirectory,
-  type OperatorConfig,
 } from "./config.js";
 import { inspectDoctor } from "./doctor.js";
 import { isRootHostUser } from "./host-user.js";
 import { fetchImage, listImages, verifyImage } from "./images.js";
 import { writeCliDiagnostic, writeCliOutput } from "./output.js";
-import {
-  decodeTrustKeys,
-  fetchThirdPartyImage,
-  parseImageIdEntry,
-} from "./third-party-images.js";
+import { isSupportedHost } from "./platform.js";
 import {
   createRecoveredOperatorServices,
   runOperatorServer,
   serveOperatorStdioThroughDaemon,
 } from "./server.js";
+import { decodeTrustKeys, fetchThirdPartyImage, parseImageIdEntry } from "./third-party-images.js";
 
 function cliCommandLabel(args: CliArguments) {
   switch (args.command) {
@@ -51,7 +47,10 @@ function cliCommandLabel(args: CliArguments) {
       return `audit ${args.action ?? ""}`.trim();
     case "sandbox": {
       const indexed =
-        args.action === "file" || args.action === "job" || args.action === "repo" || args.action === "port";
+        args.action === "file" ||
+        args.action === "job" ||
+        args.action === "repo" ||
+        args.action === "port";
       const subcommand = indexed
         ? args.rest[1]
         : ["package", "network"].includes(args.action ?? "")
@@ -82,8 +81,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       event: "cli.error",
       command: "platform",
       code: "PERMISSION_DENIED",
-      detail:
-        "Bocal supports macOS (arm64) and Linux (x86_64); this platform is not supported.",
+      detail: "Bocal supports macOS (arm64) and Linux (x86_64); this platform is not supported.",
     });
     return 1;
   }

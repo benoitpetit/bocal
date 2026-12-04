@@ -42,7 +42,12 @@ function manifestBytes(signer = "demo-key") {
   return {
     manifest,
     bytes: Buffer.from(
-      JSON.stringify({ ...manifest, signature: Buffer.from(ed25519Sign(Buffer.from(canonical), keyPair().privateDer)).toString("base64") }),
+      JSON.stringify({
+        ...manifest,
+        signature: Buffer.from(ed25519Sign(Buffer.from(canonical), keyPair().privateDer)).toString(
+          "base64",
+        ),
+      }),
       "utf8",
     ),
     canonical,
@@ -72,9 +77,7 @@ describe("signed third-party image manifests", () => {
     };
     const canonical = canonicalJson(manifest);
     const signature = ed25519Sign(Buffer.from(canonical), keys.privateDer);
-    expect(
-      ed25519Verify(Buffer.from(canonical), signature, keys.publicDer),
-    ).toBe(true);
+    expect(ed25519Verify(Buffer.from(canonical), signature, keys.publicDer)).toBe(true);
   });
 
   it("detects a flipped manifest byte", () => {
@@ -124,7 +127,9 @@ describe("signed third-party image manifests", () => {
       signature: "",
     };
     const canonical = canonicalJson(manifest);
-    const signature = Buffer.from(ed25519Sign(Buffer.from(canonical), keys.privateDer)).toString("base64");
+    const signature = Buffer.from(ed25519Sign(Buffer.from(canonical), keys.privateDer)).toString(
+      "base64",
+    );
     const bytes = Buffer.from(JSON.stringify({ ...manifest, signature }), "utf8");
 
     expect(verifySignedImageManifest(bytes, [])).toEqual({ ok: false, reason: "unknown-signer" });
@@ -167,10 +172,15 @@ describe("signed third-party image manifests", () => {
       ThirdPartyImageManifestSchema.parse({ ...base, runtime_version: "9.9.9-other" }),
     ).toThrow();
     expect(() =>
-      ThirdPartyImageManifestSchema.parse({ ...base, runtime_version: UNKERNEL_RUNTIME_VERSION, sneaky: 1 }),
+      ThirdPartyImageManifestSchema.parse({
+        ...base,
+        runtime_version: UNKERNEL_RUNTIME_VERSION,
+        sneaky: 1,
+      }),
     ).toThrow();
     expect(
-      ThirdPartyImageManifestSchema.parse({ ...base, runtime_version: UNKERNEL_RUNTIME_VERSION }).id,
+      ThirdPartyImageManifestSchema.parse({ ...base, runtime_version: UNKERNEL_RUNTIME_VERSION })
+        .id,
     ).toBe("demo");
   });
 });

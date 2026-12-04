@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   computeRepoDigest,
   diffWorkspace,
-  relativeGuestPath,
-  renderUnifiedDiff,
   type RepoIndex,
   type RepoIndexEntry,
+  relativeGuestPath,
+  renderUnifiedDiff,
 } from "../src/repo-diff.js";
 
 function entry(path: string, data: string): RepoIndexEntry {
@@ -30,10 +30,7 @@ function current(files: Record<string, string>) {
   return new Map(
     Object.entries(files).map(([path, data]) => {
       const bytes = Buffer.from(data, "utf8");
-      return [
-        path,
-        { data: bytes, sha256: createHash("sha256").update(bytes).digest("hex") },
-      ];
+      return [path, { data: bytes, sha256: createHash("sha256").update(bytes).digest("hex") }];
     }),
   );
 }
@@ -59,7 +56,10 @@ describe("repository diff", () => {
   });
 
   it("classifies modified, added and deleted with sizes", async () => {
-    const entries = [entry("/workspace/notes.txt", "old line\n"), entry("/workspace/gone.txt", "bye\n")];
+    const entries = [
+      entry("/workspace/notes.txt", "old line\n"),
+      entry("/workspace/gone.txt", "bye\n"),
+    ];
     const report = await changesOf(entries, {
       "/workspace/notes.txt": "new line\n",
       "/workspace/fresh.txt": "hello world\n",
@@ -104,7 +104,10 @@ describe("repository diff", () => {
       },
     ];
     const map = new Map([
-      ["/workspace/blob.bin", { data: Buffer.from([0x4c, 0x00, 0x99, 0x77]), sha256: "ff".repeat(64) }],
+      [
+        "/workspace/blob.bin",
+        { data: Buffer.from([0x4c, 0x00, 0x99, 0x77]), sha256: "ff".repeat(64) },
+      ],
     ]);
     const report = await diffWorkspace(index(entries), map, { diffMaxBytes: 262_144 });
     const modified = report.changes.find((change) => change.kind === "modified");

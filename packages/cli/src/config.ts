@@ -48,19 +48,21 @@ const OperatorConfigSchema = z
     data_directory: z.string().min(1).max(4096).optional(),
     default_runtime: z.literal("unkernel").default("unkernel"),
     allowed_images: z
-    .array(z.string().regex(/^(bocal-unkernel-aarch64-v1|[a-z0-9][a-z0-9-]{0,63}(@[a-f0-9]{64})?)$/))
-    .min(1)
-    .max(8)
-    .default([IMAGE_ID]),
-  image_trust_keys: z
-    .array(
-      z.strictObject({
-        name: z.string().regex(/^[a-z0-9-]{1,64}$/),
-        public_key: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/),
-      }),
-    )
-    .max(8)
-    .default([]),
+      .array(
+        z.string().regex(/^(bocal-unkernel-aarch64-v1|[a-z0-9][a-z0-9-]{0,63}(@[a-f0-9]{64})?)$/),
+      )
+      .min(1)
+      .max(8)
+      .default([IMAGE_ID]),
+    image_trust_keys: z
+      .array(
+        z.strictObject({
+          name: z.string().regex(/^[a-z0-9-]{1,64}$/),
+          public_key: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/),
+        }),
+      )
+      .max(8)
+      .default([]),
     network: z.enum(["none", "allowlist"]).default("none"),
     network_allowlist: z
       .array(z.string().max(2048).refine(isCanonicalHttpsOrigin))
@@ -108,7 +110,9 @@ const OperatorConfigSchema = z
       .array(
         z.strictObject({
           name: z.string().regex(/^[a-z0-9-]{1,64}$/),
-          path: z.string().refine((value) => isAbsolute(value) && Buffer.byteLength(value, "utf8") <= 1024),
+          path: z
+            .string()
+            .refine((value) => isAbsolute(value) && Buffer.byteLength(value, "utf8") <= 1024),
         }),
       )
       .max(8)

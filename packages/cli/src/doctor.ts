@@ -1,16 +1,16 @@
 import { constants } from "node:fs";
 import { access, lstat, open } from "node:fs/promises";
-import { join } from "node:path";
 import { freemem } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { AUDIT_FILE_NAME } from "@bocal/mcp";
 import type { HostIsolation } from "@bocal/protocol";
 import { UnkernelRuntimeAdapter } from "@bocal/runtime-unkernel";
-import { AUDIT_FILE_NAME } from "@bocal/mcp";
-import { decodeTrustKeys, parseImageIdEntry } from "./third-party-images.js";
 import type { OperatorConfig } from "./config.js";
 import { listImages } from "./images.js";
 import { readSecurityContext, type SecurityContext } from "./security-profile.js";
 import { createOperatorServices, describeOperatorHostIsolation } from "./server.js";
+import { decodeTrustKeys, parseImageIdEntry } from "./third-party-images.js";
 
 export type DoctorStatus =
   | "ok"
@@ -237,7 +237,10 @@ export async function auditWritableCheck(
       };
     }
     if (info !== undefined) {
-      const handle = await open(auditPath, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+      const handle = await open(
+        auditPath,
+        constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW,
+      );
       await handle.close();
     } else {
       await access(dataDirectory, constants.W_OK);
@@ -245,8 +248,7 @@ export async function auditWritableCheck(
     return {
       name: "audit_writable",
       status: "ok",
-      detail:
-        "The audit log accepts appends; chain integrity is checked by 'bocal audit verify'.",
+      detail: "The audit log accepts appends; chain integrity is checked by 'bocal audit verify'.",
     };
   } catch (error) {
     return {
@@ -294,27 +296,31 @@ export async function inspectDoctor(options: {
   const signerByName = new Map<string, string>();
   for (const entry of thirdPartyVerified) {
     try {
-      const provenanceBytes = await (
-        await import("node:fs/promises")
-      ).readFile(
+      const provenanceBytes = await (await import("node:fs/promises")).readFile(
         join(options.dataDirectory, "images", entry.id, "provenance.json"),
         "utf8",
       );
-      signerByName.set(entry.id, (JSON.parse(provenanceBytes) as { signer?: string }).signer ?? "unknown");
+      signerByName.set(
+        entry.id,
+        (JSON.parse(provenanceBytes) as { signer?: string }).signer ?? "unknown",
+      );
     } catch {
       signerByName.set(entry.id, "unknown");
     }
   }
   const thirdPartyDetail = [
     ...thirdPartyVerified.map(
-      (entry) => `Signed third-party image ${entry.id} (signer ${signerByName.get(entry.id)}) passed integrity checks.`,
+      (entry) =>
+        `Signed third-party image ${entry.id} (signer ${signerByName.get(entry.id)}) passed integrity checks.`,
     ),
     ...thirdPartyInvalid.map(
       (entry) => `Signed third-party image ${entry.id} failed its signature or integrity checks.`,
     ),
   ];
   const image = officialImage;
-  const defaultName = parseImageIdEntry(options.config?.allowed_images[0] ?? "bocal-unkernel-aarch64-v1").name;
+  const defaultName = parseImageIdEntry(
+    options.config?.allowed_images[0] ?? "bocal-unkernel-aarch64-v1",
+  ).name;
   const defaultStatus = images.find((entry) => entry.id === defaultName)?.status ?? "missing";
   const imageStatus: DoctorStatus =
     thirdPartyInvalid.length > 0 || images.some((entry) => entry.status === "invalid")

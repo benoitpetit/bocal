@@ -335,8 +335,14 @@ describe("effective capability contract", () => {
     });
     servicesForCleanup.push(services);
     const backend = createServiceToolBackend(services);
-    for (const tool of ["sandbox_port_publish", "sandbox_port_list", "sandbox_port_close"] as const) {
-      await expect(backend.callTool(tool, { sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" })).rejects.toMatchObject({
+    for (const tool of [
+      "sandbox_port_publish",
+      "sandbox_port_list",
+      "sandbox_port_close",
+    ] as const) {
+      await expect(
+        backend.callTool(tool, { sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" }),
+      ).rejects.toMatchObject({
         code: "UNSUPPORTED_CAPABILITY",
       });
     }
@@ -855,7 +861,10 @@ describe("audit wiring", () => {
   it("exposes a null audit when disabled and creates no file", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-audit-off-"));
     scratchDirectoriesMcp.push(directory);
-    const { services } = await connectTools({ audit: { enabled: false }, auditDataDirectory: directory });
+    const { services } = await connectTools({
+      audit: { enabled: false },
+      auditDataDirectory: directory,
+    });
     expect(services.audit).toBeNull();
     const entries = await readdir(directory);
     expect(entries).not.toContain("audit.jsonl");
@@ -864,7 +873,10 @@ describe("audit wiring", () => {
   it("exposes an audit and creates the file when enabled", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-audit-on-"));
     scratchDirectoriesMcp.push(directory);
-    const { services } = await connectTools({ audit: { enabled: true }, auditDataDirectory: directory });
+    const { services } = await connectTools({
+      audit: { enabled: true },
+      auditDataDirectory: directory,
+    });
     expect(services.audit).not.toBeNull();
     const deadline = Date.now() + 2_000;
     let entries: string[] = [];
@@ -879,12 +891,17 @@ describe("audit wiring", () => {
   it("records every mutating call at the choke point only", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-audit-hook-"));
     scratchDirectoriesMcp.push(directory);
-    const { services } = await connectTools({ audit: { enabled: true }, auditDataDirectory: directory });
+    const { services } = await connectTools({
+      audit: { enabled: true },
+      auditDataDirectory: directory,
+    });
     const backend = createServiceToolBackend(services);
     const audit = services.audit;
     if (!audit) throw new Error("audit must be enabled for this test");
 
-    const created = (await backend.callTool("sandbox_create", {})) as { sandbox: { sandbox_id: string } };
+    const created = (await backend.callTool("sandbox_create", {})) as {
+      sandbox: { sandbox_id: string };
+    };
     const sandboxId = created.sandbox.sandbox_id;
     const deadline = Date.now() + 2_000;
     while (Date.now() < deadline) {
@@ -905,7 +922,10 @@ describe("audit wiring", () => {
       backend.callTool("sandbox_snapshot_create", { sandbox_id: sandboxId }),
     ).rejects.toMatchObject({ code: "UNSUPPORTED_CAPABILITY" });
 
-    await backend.callTool("sandbox_file_read", { sandbox_id: sandboxId, path: "/workspace/hello.txt" });
+    await backend.callTool("sandbox_file_read", {
+      sandbox_id: sandboxId,
+      path: "/workspace/hello.txt",
+    });
 
     await backend.callTool("sandbox_exec", {
       sandbox_id: sandboxId,
@@ -949,7 +969,9 @@ describe("audit wiring", () => {
     const backend = createServiceToolBackend(services);
     const audit = services.audit;
     if (!audit) throw new Error("audit must be enabled for this test");
-    const created = (await backend.callTool("sandbox_create", {})) as { sandbox: { sandbox_id: string } };
+    const created = (await backend.callTool("sandbox_create", {})) as {
+      sandbox: { sandbox_id: string };
+    };
     const sandboxId = created.sandbox.sandbox_id;
     await backend.callTool("sandbox_file_write", {
       sandbox_id: sandboxId,
@@ -1002,7 +1024,9 @@ describe("audit created-id coverage", () => {
 });
 
 describe("repo wiring", () => {
-  async function readySandbox(backend: { callTool(name: string, input: unknown): Promise<unknown> }) {
+  async function readySandbox(backend: {
+    callTool(name: string, input: unknown): Promise<unknown>;
+  }) {
     const created = (await backend.callTool("sandbox_create", {})) as {
       sandbox: { sandbox_id: string };
     };

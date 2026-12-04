@@ -167,10 +167,14 @@ export async function diffWorkspace(
       if (isBinary(file.data)) {
         change.binary = true;
       } else {
-        const before =
-          kind === "added" ? new Uint8Array() : await beforeContent?.(path);
+        const before = kind === "added" ? new Uint8Array() : await beforeContent?.(path);
         if (before !== undefined) {
-          const diff = renderUnifiedDiff(relativeGuestPath(path), before, file.data, options.contextLines ?? 3);
+          const diff = renderUnifiedDiff(
+            relativeGuestPath(path),
+            before,
+            file.data,
+            options.contextLines ?? 3,
+          );
           const bytes = Buffer.byteLength(diff, "utf8");
           if (diffBytes + bytes > options.diffMaxBytes) {
             truncated = true;

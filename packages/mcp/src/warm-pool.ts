@@ -27,8 +27,15 @@ export function createWarmPool(options: WarmPoolOptions): WarmPool {
   /** Drops tracked ids that failed, were swept or were destroyed out-of-band. */
   async function prune(): Promise<void> {
     for (const sandboxId of [...tracked]) {
-      const status = await options.sandboxes.status(options.ownerId, sandboxId).catch(() => undefined);
-      if (status === undefined || status.sandbox.state === "destroyed" || status.sandbox.state === "failed" || status.sandbox.state === "stopping") {
+      const status = await options.sandboxes
+        .status(options.ownerId, sandboxId)
+        .catch(() => undefined);
+      if (
+        status === undefined ||
+        status.sandbox.state === "destroyed" ||
+        status.sandbox.state === "failed" ||
+        status.sandbox.state === "stopping"
+      ) {
         tracked.delete(sandboxId);
       }
     }
@@ -63,15 +70,15 @@ export function createWarmPool(options: WarmPoolOptions): WarmPool {
         // same warm sandbox. A claimed id that turns out not ready is dropped;
         // the refill replaces it.
         tracked.delete(sandboxId);
-        const status = await options.sandboxes.status(options.ownerId, sandboxId).catch(() => undefined);
+        const status = await options.sandboxes
+          .status(options.ownerId, sandboxId)
+          .catch(() => undefined);
         if (status === undefined || status.sandbox.state !== "ready") continue;
         try {
           const rearmed = options.sandboxes.rearmTtl(options.ownerId, sandboxId);
           void fill().catch(() => undefined);
           return rearmed;
-        } catch {
-          continue;
-        }
+        } catch {}
       }
       return undefined;
     },

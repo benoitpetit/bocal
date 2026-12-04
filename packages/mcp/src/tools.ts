@@ -48,10 +48,8 @@ const descriptions: Record<ToolName, string> = {
     "Fork one sandbox into a ready child with an identical workspace, carrying forked_from and inheriting any open repository index. Requires the snapshot capability.",
   sandbox_port_publish:
     "Publish a guest loopback port at a bounded host 127.0.0.1 port. Requires allow_ports and port.publish.",
-  sandbox_port_list:
-    "List the loopback ports published in a sandbox.",
-  sandbox_port_close:
-    "Close one published port. Requires port.publish.",
+  sandbox_port_list: "List the loopback ports published in a sandbox.",
+  sandbox_port_close: "Close one published port. Requires port.publish.",
   sandbox_repo_open:
     "Stream an operator-configured repository (by source label) into an empty guest workspace and record the open-time index. Host paths are never exposed; the ignore subset drops .git, node_modules, target, .venv, .cache and .bocal-control.",
   sandbox_repo_diff:
@@ -312,14 +310,13 @@ function publicError(error: unknown): ErrorInfo {
   };
 }
 
-
 // sandbox_network_request is read-only for the sandbox workspace but performs
 // state-changing egress through the host proxy, so it is audited too.
 export const AUDITED_TOOLS: readonly ToolName[] = [
   ...new Set<ToolName>([
-    ...(Object.entries(annotations)
+    ...Object.entries(annotations)
       .filter(([, annotation]) => !annotation.readOnlyHint)
-      .map(([name]) => name as ToolName)),
+      .map(([name]) => name as ToolName),
     "sandbox_network_request",
   ]),
 ];
@@ -371,7 +368,9 @@ function auditPayload(
     payload.snapshot_id = resultRecord.snapshot_id;
   }
   if (typeof args.command === "string") payload.command = args.command;
-  const paths = [args.path, args.new_path].filter((value): value is string => typeof value === "string");
+  const paths = [args.path, args.new_path].filter(
+    (value): value is string => typeof value === "string",
+  );
   if (paths.length > 0) payload.paths = paths;
   const bytes = resultBytes(result);
   if (bytes !== undefined) payload.bytes = bytes;
@@ -488,37 +487,34 @@ export function createServiceToolBackend(
   );
 
   const inner: (name: ToolName, input: unknown) => Promise<unknown> = (name, input) => {
-      // Enforced here, not just in tools/list, so the local control socket
-      // cannot bypass an operator-disabled capability.
-      const required = TOOL_CAPABILITIES[name];
-      if (required !== undefined && !enabledCapabilities.has(required)) {
+    // Enforced here, not just in tools/list, so the local control socket
+    // cannot bypass an operator-disabled capability.
+    const required = TOOL_CAPABILITIES[name];
+    if (required !== undefined && !enabledCapabilities.has(required)) {
+      return Promise.reject(
+        new CoreError("UNSUPPORTED_CAPABILITY", `Tool ${name} requires capability ${required}.`),
+      );
+    }
+    if (
+      name === "sandbox_exec" &&
+      (input as { run_as_root?: unknown })?.run_as_root === true &&
+      !enabledCapabilities.has("shell.root")
+    ) {
+      return Promise.reject(
+        new CoreError("UNSUPPORTED_CAPABILITY", "Guest root requires capability shell.root."),
+      );
+    }
+    if (name === "sandbox_network_request") {
+      const tunneled = (input as { tunnel?: unknown })?.tunnel === true;
+      const needed = tunneled ? "network.tunnel" : "network.allowlist";
+      if (!enabledCapabilities.has(needed)) {
         return Promise.reject(
-          new CoreError("UNSUPPORTED_CAPABILITY", `Tool ${name} requires capability ${required}.`),
+          new CoreError("UNSUPPORTED_CAPABILITY", `Network requests require capability ${needed}.`),
         );
       }
-      if (
-        name === "sandbox_exec" &&
-        (input as { run_as_root?: unknown })?.run_as_root === true &&
-        !enabledCapabilities.has("shell.root")
-      ) {
-        return Promise.reject(
-          new CoreError("UNSUPPORTED_CAPABILITY", "Guest root requires capability shell.root."),
-        );
-      }
-      if (name === "sandbox_network_request") {
-        const tunneled = (input as { tunnel?: unknown })?.tunnel === true;
-        const needed = tunneled ? "network.tunnel" : "network.allowlist";
-        if (!enabledCapabilities.has(needed)) {
-          return Promise.reject(
-            new CoreError(
-              "UNSUPPORTED_CAPABILITY",
-              `Network requests require capability ${needed}.`,
-            ),
-          );
-        }
-      }
-      const handler = handlers[name] as (value: unknown) => Promise<unknown>;
-      return handler(validateInput(name, input));
+    }
+    const handler = handlers[name] as (value: unknown) => Promise<unknown>;
+    return handler(validateInput(name, input));
   };
 
   const callToolWithAudit = (name: ToolName, input: unknown): Promise<unknown> => {

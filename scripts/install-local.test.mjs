@@ -530,7 +530,11 @@ test("on darwin, the release image is fetched into the private data directory an
     assert.ok(fetchCall[1].includes("--data-dir"));
     assert.equal(fetchCall[1][fetchCall[1].indexOf("--data-dir") + 1], dataDirectory);
     // and never invoked the Linux-only image builder
-    assert.ok(calls.every(([command, args]) => !(command === "pnpm" && args.includes("build:image:unkernel"))));
+    assert.ok(
+      calls.every(
+        ([command, args]) => !(command === "pnpm" && args.includes("build:image:unkernel")),
+      ),
+    );
   } finally {
     for (const [index, descriptor] of previous.entries()) {
       const key = index === 0 ? "platform" : "arch";

@@ -382,7 +382,12 @@ function runProcess(command, args, { cwd }) {
   });
 }
 
-export async function resolveImageSourceOrBuild({ rootDirectory, manifest, runner = runProcess, dataDirectory }) {
+export async function resolveImageSourceOrBuild({
+  rootDirectory,
+  manifest,
+  runner = runProcess,
+  dataDirectory,
+}) {
   const root = resolve(rootDirectory);
   const candidates = [
     join(root, ".build", "unkernel-image", "distro", IMAGE_FILE),

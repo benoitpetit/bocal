@@ -4,7 +4,7 @@ import { open as openFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { CoreError, SystemClock } from "@bocal/core";
-import { AUDIT_FILE_NAME, AuditService, type AuditRecord, LocalControlClient } from "@bocal/mcp";
+import { AUDIT_FILE_NAME, type AuditRecord, AuditService, LocalControlClient } from "@bocal/mcp";
 import { PRODUCT_VERSION, type ToolOutput, UuidSchema } from "@bocal/protocol";
 import type { CliArguments } from "./args.js";
 import { type CliOutput, writeCliDiagnostic, writeCliOutput } from "./output.js";
@@ -415,7 +415,9 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
       const id = requiredId(first);
       emit(context, {
         kind: "sandbox-fork",
-        data: (await client.callTool("sandbox_fork", { sandbox_id: id })) as ToolOutput<"sandbox_fork">,
+        data: (await client.callTool("sandbox_fork", {
+          sandbox_id: id,
+        })) as ToolOutput<"sandbox_fork">,
       });
       return 0;
     }
@@ -455,7 +457,10 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
         });
         return 0;
       }
-      throw new CoreError("INVALID_ARGUMENT", "Use repo open <id> <source> | diff <id> | apply <id>.");
+      throw new CoreError(
+        "INVALID_ARGUMENT",
+        "Use repo open <id> <source> | diff <id> | apply <id>.",
+      );
     }
     throw new CoreError("INVALID_ARGUMENT", "Unknown sandbox action.");
   } finally {

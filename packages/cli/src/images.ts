@@ -545,7 +545,9 @@ export { isTrustedGithubAssetRedirect };
 import { readdirSync } from "node:fs";
 import { verifyThirdPartyImage } from "./third-party-images.js";
 
-async function verifyThirdPartyImageExternal(options: ImageCommandOptions): Promise<VerifiedImageRecord> {
+async function verifyThirdPartyImageExternal(
+  options: ImageCommandOptions,
+): Promise<VerifiedImageRecord> {
   if (options.thirdParty === undefined) {
     throw new Error("The requested image is not allowlisted.");
   }
@@ -566,7 +568,9 @@ async function listThirdPartySummaries(
   let entries: string[];
   try {
     entries = readdirSync(imagesRoot, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== IMAGE_ID)
+      .filter(
+        (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== IMAGE_ID,
+      )
       .map((entry) => entry.name);
   } catch {
     return [];
