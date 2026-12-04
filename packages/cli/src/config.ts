@@ -85,6 +85,13 @@ const OperatorConfigSchema = z
       .max(32)
       .default([]),
     allow_guest_root: z.boolean().default(false),
+    audit: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        record_commands: z.boolean().default(false),
+        max_bytes: z.number().int().min(1_048_576).max(67_108_864).default(8_388_608),
+      })
+      .default({ enabled: true, record_commands: false, max_bytes: 8_388_608 }),
     allow_tunnel: z.boolean().default(false),
     tunnel_allowlist: z
       .array(z.string().max(2048).refine(isCanonicalHttpsOrigin))

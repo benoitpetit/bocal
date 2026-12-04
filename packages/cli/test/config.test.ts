@@ -309,3 +309,30 @@ describe("operator configuration", () => {
     await expect(ensurePrivateDirectory(linkPath)).rejects.toThrow();
   });
 });
+
+describe("audit configuration", () => {
+  it("defaults to enabled lifecycle-only audit at 8 MiB", () => {
+    expect(parseOperatorConfig({}).audit).toEqual({
+      enabled: true,
+      record_commands: false,
+      max_bytes: 8_388_608,
+    });
+  });
+
+  it("parses an explicit audit block", () => {
+    const config = parseOperatorConfig({
+      audit: { record_commands: true, max_bytes: 33_554_432 },
+    });
+    expect(config.audit).toEqual({
+      enabled: true,
+      record_commands: true,
+      max_bytes: 33_554_432,
+    });
+  });
+
+  it("rejects out-of-bounds and mistyped audit keys", () => {
+    expect(() => parseOperatorConfig({ audit: { max_bytes: 1 } })).toThrow();
+    expect(() => parseOperatorConfig({ audit: { enabled: "yes" } })).toThrow();
+    expect(() => parseOperatorConfig({ audit: { sneaky: 1 } })).toThrow();
+  });
+});

@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { CoreError } from "@bocal/core";
 import type { ErrorInfo, ToolInput, ToolName, ToolOutput } from "@bocal/protocol";
 import {
@@ -10,6 +11,7 @@ import {
   validateOutput,
 } from "@bocal/protocol";
 import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
+import type { AuditPayload, AuditService } from "./audit.js";
 import type { ToolCallBackend } from "./local-control.js";
 import type { BocalServices } from "./services.js";
 import type { AgentTerminalService } from "./terminal-service.js";
@@ -247,6 +249,55 @@ function publicError(error: unknown): ErrorInfo {
   };
 }
 
+
+// sandbox_network_request is read-only for the sandbox workspace but performs
+// state-changing egress through the host proxy, so it is audited too.
+export const AUDITED_TOOLS: readonly ToolName[] = [
+  ...new Set<ToolName>([
+    ...(Object.entries(annotations)
+      .filter(([, annotation]) => !annotation.readOnlyHint)
+      .map(([name]) => name as ToolName)),
+    "sandbox_network_request",
+  ]),
+];
+
+function resultBytes(result: unknown): number | undefined {
+  if (result === null || typeof result !== "object") return undefined;
+  const size = (result as { size_bytes?: unknown }).size_bytes;
+  if (typeof size === "number") return size;
+  const body = (result as { body_b64?: unknown }).body_b64;
+  if (typeof body === "string") return Buffer.from(body, "base64").byteLength;
+  return undefined;
+}
+
+function auditPayload(
+  name: ToolName,
+  input: unknown,
+  ok: boolean,
+  errorCode: string | undefined,
+  result: unknown,
+  isolation: string | undefined,
+  elapsedMs: number,
+): AuditPayload {
+  const payload: AuditPayload = {
+    tool: name,
+    ok,
+    duration_ms: Math.max(0, Math.round(elapsedMs)),
+    ...(isolation !== undefined ? { isolation } : {}),
+    ...(errorCode !== undefined ? { error_code: errorCode } : {}),
+  };
+  const args = (input ?? {}) as Record<string, unknown>;
+  for (const key of ["sandbox_id", "job_id", "terminal_id", "snapshot_id"] as const) {
+    if (typeof args[key] === "string") payload[key] = args[key];
+  }
+  if (typeof args.command === "string") payload.command = args.command;
+  const paths = [args.path, args.new_path].filter((value): value is string => typeof value === "string");
+  if (paths.length > 0) payload.paths = paths;
+  const bytes = resultBytes(result);
+  if (bytes !== undefined) payload.bytes = bytes;
+  return payload;
+}
+
 export function createServiceToolBackend(
   services: BocalServices,
   terminals: AgentTerminalService = services.terminals,
@@ -312,8 +363,7 @@ export function createServiceToolBackend(
     services.capabilities().runtimes.flatMap((runtime) => runtime.capabilities),
   );
 
-  return {
-    callTool: (name, input) => {
+  const inner: (name: ToolName, input: unknown) => Promise<unknown> = (name, input) => {
       // Enforced here, not just in tools/list, so the local control socket
       // cannot bypass an operator-disabled capability.
       const required = TOOL_CAPABILITIES[name];
@@ -345,7 +395,53 @@ export function createServiceToolBackend(
       }
       const handler = handlers[name] as (value: unknown) => Promise<unknown>;
       return handler(validateInput(name, input));
-    },
+  };
+
+  const callToolWithAudit = (name: ToolName, input: unknown): Promise<unknown> => {
+    if (!services.audit || !AUDITED_TOOLS.includes(name)) return inner(name, input);
+    return recordAndRun(name, input);
+  };
+
+  const recordAndRun = async (name: ToolName, input: unknown): Promise<unknown> => {
+    const audit = services.audit;
+    if (audit === null) return inner(name, input);
+    const startedMs = services.clock.monotonicMs();
+    try {
+      const result = await inner(name, input);
+      await audit.record(
+        auditPayload(
+          name,
+          input,
+          true,
+          undefined,
+          result,
+          services.isolationMode,
+          services.clock.monotonicMs() - startedMs,
+        ),
+      );
+      return result;
+    } catch (error) {
+      const code =
+        error instanceof CoreError || error instanceof ProtocolValidationError
+          ? error.code
+          : "INTERNAL";
+      await audit.record(
+        auditPayload(
+          name,
+          input,
+          false,
+          code,
+          undefined,
+          services.isolationMode,
+          services.clock.monotonicMs() - startedMs,
+        ),
+      );
+      throw error;
+    }
+  };
+
+  return {
+    callTool: callToolWithAudit,
   };
 }
 

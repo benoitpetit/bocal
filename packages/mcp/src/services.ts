@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   type Clock,
@@ -29,6 +30,7 @@ import {
   UuidSchema,
   validateOutput,
 } from "@bocal/protocol";
+import { AUDIT_FILE_NAME, AuditService } from "./audit.js";
 import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
 import { SandboxListService } from "./list-cursors.js";
 import { createNetworkService, type NetworkService } from "./network-service.js";
@@ -63,10 +65,15 @@ export interface BocalServicesOptions {
   logSink?: (line: string) => void;
   sweepIntervalMs?: number;
   shutdownTimeoutMs?: number;
+  audit?: { enabled: boolean; recordCommands?: boolean; maxBytes?: number };
+  auditDataDirectory?: string;
 }
 
 export interface BocalServices {
   readonly ownerId: string;
+  readonly clock: Clock;
+  readonly isolationMode: string | undefined;
+  readonly audit: AuditService | null;
   readonly sandboxes: SandboxManager;
   readonly jobs: JobManager;
   readonly files: FileService;
@@ -200,6 +207,18 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
       status: options.hostIsolation.status,
     });
   }
+  const audit =
+    options.audit?.enabled === true && options.auditDataDirectory !== undefined
+      ? AuditService.create({
+          auditPath: join(options.auditDataDirectory, AUDIT_FILE_NAME),
+          clock,
+          ...(options.audit.maxBytes !== undefined ? { maxBytes: options.audit.maxBytes } : {}),
+          ...(options.audit.recordCommands !== undefined
+            ? { recordCommands: options.audit.recordCommands }
+            : {}),
+          onFailure: (reason) => logger.log("audit.write_failed", { reason }),
+        })
+      : null;
   const idempotencyStore = new IdempotencyStore({ clock, maxEntries: 4096 });
   // Terminal, snapshots, egress and privileged operations are implemented at
   // the MCP layer. Advertise them before the single intersection gate so the
@@ -332,7 +351,10 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
             .map((sandbox) => sandboxes.destroy(ownerId, sandbox.sandbox_id)),
         );
         const remaining = await sandboxes.list(ownerId);
-        if (remaining.every((sandbox) => sandbox.state === "destroyed")) return;
+        if (remaining.every((sandbox) => sandbox.state === "destroyed")) {
+          await audit?.close();
+          return;
+        }
         if (Date.now() >= deadline) {
           throw new Error("Bocal shutdown could not confirm that every worker stopped.");
         }
@@ -344,6 +366,9 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
 
   return {
     ownerId,
+    clock,
+    isolationMode: options.hostIsolation?.mode,
+    audit,
     sandboxes,
     jobs,
     files,

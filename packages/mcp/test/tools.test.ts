@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { TOOL_CAPABILITIES } from "@bocal/protocol";
 import { MockRuntimeAdapter } from "@bocal/runtime-mock";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
@@ -9,6 +12,15 @@ import {
 } from "../src/index.js";
 
 const servicesForCleanup: Array<ReturnType<typeof createBocalServices>> = [];
+const scratchDirectoriesMcp: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    scratchDirectoriesMcp
+      .splice(0)
+      .map((directory) => rm(directory, { recursive: true, force: true })),
+  );
+});
 
 afterEach(async () => {
   await Promise.all(servicesForCleanup.splice(0).map((services) => services.shutdown()));
@@ -30,6 +42,8 @@ async function connectTools(
     allowGuestRoot?: boolean;
     allowTunnel?: boolean;
     execInputs?: Array<Record<string, unknown>>;
+    audit?: { enabled: boolean; recordCommands?: boolean };
+    auditDataDirectory?: string;
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -88,6 +102,17 @@ async function connectTools(
     ...(options.allowPackages ? { allowPackages: true } : {}),
     ...(options.allowGuestRoot ? { allowGuestRoot: true } : {}),
     ...(options.allowTunnel ? { allowTunnel: true } : {}),
+    ...(options.audit && options.auditDataDirectory
+      ? {
+          audit: {
+            enabled: options.audit.enabled,
+            ...(options.audit.recordCommands !== undefined
+              ? { recordCommands: options.audit.recordCommands }
+              : {}),
+          },
+          auditDataDirectory: options.auditDataDirectory,
+        }
+      : {}),
     sweepIntervalMs: 60_000,
   });
   servicesForCleanup.push(services);
@@ -773,5 +798,110 @@ describe("Bocal MCP tools", () => {
         limit: 1,
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+});
+
+describe("audit wiring", () => {
+  it("exposes a null audit when disabled and creates no file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-audit-off-"));
+    scratchDirectoriesMcp.push(directory);
+    const { services } = await connectTools({ audit: { enabled: false }, auditDataDirectory: directory });
+    expect(services.audit).toBeNull();
+    const entries = await readdir(directory);
+    expect(entries).not.toContain("audit.jsonl");
+  });
+
+  it("exposes an audit and creates the file when enabled", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-audit-on-"));
+    scratchDirectoriesMcp.push(directory);
+    const { services } = await connectTools({ audit: { enabled: true }, auditDataDirectory: directory });
+    expect(services.audit).not.toBeNull();
+    const deadline = Date.now() + 2_000;
+    let entries: string[] = [];
+    while (Date.now() < deadline) {
+      entries = await readdir(directory);
+      if (entries.includes("audit.jsonl")) break;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(entries).toContain("audit.jsonl");
+  });
+
+  it("records every mutating call at the choke point only", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-audit-hook-"));
+    scratchDirectoriesMcp.push(directory);
+    const { services } = await connectTools({ audit: { enabled: true }, auditDataDirectory: directory });
+    const backend = createServiceToolBackend(services);
+    const audit = services.audit;
+    if (!audit) throw new Error("audit must be enabled for this test");
+
+    const created = (await backend.callTool("sandbox_create", {})) as { sandbox: { sandbox_id: string } };
+    const sandboxId = created.sandbox.sandbox_id;
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline) {
+      const status = (await backend.callTool("sandbox_status", { sandbox_id: sandboxId })) as {
+        sandbox: { state: string };
+      };
+      if (status.sandbox.state === "ready") break;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+
+    const write = (await backend.callTool("sandbox_file_write", {
+      sandbox_id: sandboxId,
+      path: "/workspace/hello.txt",
+      data_b64: Buffer.from("hi").toString("base64"),
+    })) as { size_bytes: number };
+
+    await expect(
+      backend.callTool("sandbox_snapshot_create", { sandbox_id: sandboxId }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_CAPABILITY" });
+
+    await backend.callTool("sandbox_file_read", { sandbox_id: sandboxId, path: "/workspace/hello.txt" });
+
+    await backend.callTool("sandbox_exec", {
+      sandbox_id: sandboxId,
+      command: "echo classified",
+    });
+
+    const records = await audit.readAll();
+    const toolsCalled = records.map((record) => record.tool);
+    expect(toolsCalled).toEqual([
+      "sandbox_create",
+      "sandbox_file_write",
+      "sandbox_snapshot_create",
+      "sandbox_exec",
+    ]);
+    const writeRecord = records[1];
+    expect(writeRecord.ok).toBe(true);
+    expect(writeRecord.sandbox_id).toBe(sandboxId);
+    expect(writeRecord.bytes).toBe(write.size_bytes);
+    const refused = records[2];
+    expect(refused.ok).toBe(false);
+    expect(refused.error_code).toBe("UNSUPPORTED_CAPABILITY");
+    const execRecord = records[3];
+    expect(execRecord.duration_ms).toBeGreaterThanOrEqual(0);
+    expect(execRecord.command).toBeUndefined();
+    expect(execRecord.isolation).toBeUndefined();
+  });
+
+  it("records commands when record_commands is on", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-audit-cmd-"));
+    scratchDirectoriesMcp.push(directory);
+    const { services } = await connectTools({
+      audit: { enabled: true, recordCommands: true },
+      auditDataDirectory: directory,
+    });
+    const backend = createServiceToolBackend(services);
+    const audit = services.audit;
+    if (!audit) throw new Error("audit must be enabled for this test");
+    const created = (await backend.callTool("sandbox_create", {})) as { sandbox: { sandbox_id: string } };
+    const sandboxId = created.sandbox.sandbox_id;
+    await backend.callTool("sandbox_file_write", {
+      sandbox_id: sandboxId,
+      path: "/workspace/hello.txt",
+      data_b64: Buffer.from("hi").toString("base64"),
+    });
+    const records = await audit.readAll();
+    const writeRecord = records[1];
+    expect(writeRecord.paths).toEqual(["/workspace/hello.txt"]);
   });
 });

@@ -63,6 +63,11 @@ function recordDigest(record: AuditRecord): string {
   return createHash("sha256").update(canonical(rest)).digest("hex");
 }
 
+function omitSensitive(payload: AuditPayload): AuditPayload {
+  const { command: _command, paths: _paths, ...rest } = payload;
+  return rest;
+}
+
 function parseRecord(line: string): AuditRecord | undefined {
   try {
     const parsed: unknown = JSON.parse(line);
@@ -78,6 +83,7 @@ function parseRecord(line: string): AuditRecord | undefined {
  * reads. The chain detects editing (digest mismatch) but is not a signature:
  * a local attacker with write access to the data directory can rewrite it.
  */
+
 export class AuditService {
   private handle: FileHandle | null = null;
   private readonly maxBytes: number;
@@ -86,6 +92,7 @@ export class AuditService {
   private readonly auditPath: string;
   private readonly clock: Clock;
   private failures = 0;
+  private readyPromise: Promise<void> = Promise.resolve();
   private lastSeq = 0;
   private lastDigest = AUDIT_CHAIN_ORIGIN;
   private currentSize = 0;
@@ -95,11 +102,18 @@ export class AuditService {
     this.clock = options.clock;
     this.maxBytes = options.maxBytes ?? 8_388_608;
     this.recordCommands = options.recordCommands ?? false;
-    this.onFailure = options.onFailure;
+    if (options.onFailure !== undefined) this.onFailure = options.onFailure;
   }
 
   get writeFailures(): number {
     return this.failures;
+  }
+
+  /** Non-blocking construction for the synchronous daemon composition. */
+  static create(options: AuditServiceOptions): AuditService {
+    const service = new AuditService(options);
+    service.startOpen();
+    return service;
   }
 
   static async open(options: AuditServiceOptions): Promise<AuditService> {
@@ -113,9 +127,18 @@ export class AuditService {
       throw new Error("Bocal audit file must not be a symbolic link.");
     }
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    await service.adoptTail();
-    await service.ensureHandle();
+    service.startOpen();
+    await service.readyPromise;
     return service;
+  }
+
+  private startOpen(): void {
+    this.readyPromise = this.adoptTail()
+      .then(() => this.ensureHandle())
+      .catch(() => {
+        this.failures += 1;
+        this.onFailure?.("open");
+      });
   }
 
   /** Replay the existing chain and drop a crash-torn trailing line. */
@@ -165,9 +188,10 @@ export class AuditService {
   }
 
   async record(payload: AuditPayload): Promise<void> {
+    await this.readyPromise;
     const kept: AuditPayload = this.recordCommands
       ? payload
-      : { ...payload, command: undefined, paths: undefined };
+      : omitSensitive(payload);
     const candidate: AuditRecord = {
       ...kept,
       seq: this.lastSeq + 1,
@@ -188,7 +212,7 @@ export class AuditService {
       return;
     }
     try {
-      await this.handle.write(line, 0, lineBytes, null);
+      await this.handle.writeFile(line);
       this.currentSize += lineBytes;
       this.lastSeq = candidate.seq;
       this.lastDigest = candidate.sha256;
@@ -217,6 +241,7 @@ export class AuditService {
   }
 
   async readAll(): Promise<AuditRecord[]> {
+    await this.readyPromise;
     const records: AuditRecord[] = [];
     for (const path of this.files()) {
       let raw: string;
@@ -236,6 +261,7 @@ export class AuditService {
   }
 
   async verify(): Promise<AuditVerifyReport> {
+    await this.readyPromise;
     const existing: string[] = [];
     for (const path of this.files()) {
       try {
@@ -272,6 +298,7 @@ export class AuditService {
   }
 
   async close(): Promise<void> {
+    await this.readyPromise;
     const handle = this.handle;
     this.handle = null;
     if (handle !== null) await handle.close();
