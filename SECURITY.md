@@ -133,6 +133,27 @@ operator accepts by enabling `repo.apply`: the guest content of the
 workspace is written into the named repository (review the diff first), and
 the host walk reads the repository directory (no symlink follows).
 
+## Signed third-party images
+
+Third-party guest images are anchored on an Ed25519 signature verified
+against operator-configured trust keys at fetch time and re-verified in the
+worker at boot. The manifest pins the compiled unkernel runtime version (the
+guest-agent ABI check) and carries advisory limits hints that never raise the
+operator limits. Residual risk an operator accepts: the signer's key is
+trusted for arbitrary guest root filesystems — add only keys whose images you
+audit. The official image keeps its compiled-in trust root.
+
+## Signed third-party images and guest root
+
+Third-party guest images are anchored on an Ed25519 signature verified
+against operator-configured trust keys at fetch time and re-verified in the
+worker at boot. Trust keys live only in the operator config; no MCP tool can
+add one. Manifest limits hints are advisory and never applied. Guest root
+(`run_as_root`) applies only to the official pinned image: third-party init
+scripts are not audited by this project, so `allow_guest_root` plus
+`shell.root` still refuses root inside a third-party image. The official
+image keeps its compiled-in trust root.
+
 ## Supported versions
 
 Bocal is publicly released and installable with `npm install --global bocal`.
