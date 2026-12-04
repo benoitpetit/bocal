@@ -34,3 +34,4 @@ Thumbs.db
 /spikes/v86-boot/assets/*.wasm
 /spikes/v86-boot/assets/*.cpio
 /spikes/v86-boot/assets/*.tar.*
+.codegraph/
