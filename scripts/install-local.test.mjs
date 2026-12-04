@@ -64,10 +64,12 @@ test("rejects missing, relative, repeated, and unknown installer options", () =>
   }
 });
 
-test("allows only the verified Linux x86_64 host", () => {
+test("allows the verified Linux x86_64 host and macOS arm64", () => {
   assert.doesNotThrow(() => assertSupportedHost("linux", "x64"));
+  assert.doesNotThrow(() => assertSupportedHost("darwin", "arm64"));
   assert.throws(() => assertSupportedHost("darwin", "x64"));
   assert.throws(() => assertSupportedHost("linux", "arm64"));
+  assert.throws(() => assertSupportedHost("win32", "x64"));
 });
 
 test("refuses to run setup as root before installing dependencies or images", () => {

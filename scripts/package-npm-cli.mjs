@@ -179,8 +179,8 @@ const packageManifest = {
   bin: cliManifest.bin,
   files: ["dist", "resources", "README.md", "LICENSE", "THIRD-PARTY.md"],
   engines: { node: ">=24" },
-  os: ["linux"],
-  cpu: ["x64"],
+  os: ["linux", "darwin"],
+  cpu: ["x64", "arm64"],
   repository: {
     type: "git",
     url: "https://github.com/benoitpetit/bocal.git",

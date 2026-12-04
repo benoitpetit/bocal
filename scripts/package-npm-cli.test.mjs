@@ -55,6 +55,14 @@ test("packed CLI installs globally with every runtime dependency", {
       assert.ok(files.has(required), `tarball is missing ${required}`);
     }
 
+    const manifest = JSON.parse(
+      run("tar", ["-xzf", tarball, "-O", "package/package.json"], {
+        maxBuffer: 1024 * 1024,
+      }).stdout,
+    );
+    assert.deepEqual(manifest.os, ["linux", "darwin"]);
+    assert.deepEqual(manifest.cpu, ["x64", "arm64"]);
+
     const installed = run(
       "npm",
       [

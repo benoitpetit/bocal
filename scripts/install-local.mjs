@@ -56,8 +56,12 @@ export function resolveInstallOptions(argv, rootDirectory) {
 }
 
 export function assertSupportedHost(platform, arch) {
-  if (platform !== "linux" || arch !== "x64") {
-    throw new Error("Local Unkernel setup is supported only on Linux x86_64.");
+  const linuxX64 = platform === "linux" && arch === "x64";
+  const darwinArm64 = platform === "darwin" && arch === "arm64";
+  if (!linuxX64 && !darwinArm64) {
+    throw new Error(
+      "Bocal setup supports Linux x86_64 and macOS arm64; this platform is not supported.",
+    );
   }
 }
 
@@ -394,8 +398,27 @@ export async function resolveImageSourceOrBuild({ rootDirectory, manifest, runne
     return readImageSource(candidate, manifest);
   }
 
-  await runner("pnpm", ["build:image:unkernel"], { cwd: root });
-  return readImageSource(candidates[0], manifest);
+  if (process.platform === "linux" && process.arch === "x64") {
+    await runner("pnpm", ["build:image:unkernel"], { cwd: root });
+    return readImageSource(candidates[0], manifest);
+  }
+  // macOS arm64 cannot run the pinned image builder: fetch the official
+  // release through the built CLI, then read the fetched bytes.
+  const fetched = join(root, ".build", "release", IMAGE_ID, IMAGE_FILE);
+  await mkdir(dirname(fetched), { recursive: true });
+  await runner(
+    process.execPath,
+    [
+      resolve(root, "packages", "cli", "dist", "index.js"),
+      "image",
+      "fetch",
+      IMAGE_ID,
+      "--data-dir",
+      dirname(fetched).replace(join("images", IMAGE_ID), ""),
+    ],
+    { cwd: root },
+  );
+  return readImageSource(fetched, manifest);
 }
 
 async function runCliCommand(runner, rootDirectory, cliEntrypoint, dataDirectory, args) {
