@@ -97,8 +97,9 @@ describe("protocol single source of truth", () => {
       "package.install",
       "shell.root",
       "network.tunnel",
+      "repo.apply",
     ]);
-    expect([...protocol.ALL_CAPABILITIES]).toHaveLength(12);
+    expect([...protocol.ALL_CAPABILITIES]).toHaveLength(13);
     expect([...protocol.ALL_CAPABILITIES]).toEqual([
       ...protocol.BOCAL_CAPABILITIES,
       ...protocol.PRIVILEGED_CAPABILITIES,
@@ -145,6 +146,7 @@ describe("protocol single source of truth", () => {
     expect(withPackages).toContain("package.install");
     expect(withPackages).not.toContain("shell.root");
     expect(withPackages).not.toContain("network.tunnel");
+    expect(withPackages).not.toContain("repo.apply");
     expect(withPackages).toContain("network.none");
 
     const withAllFlags = protocol.resolveCapabilities({
@@ -155,6 +157,7 @@ describe("protocol single source of truth", () => {
         allowPackages: true,
         allowGuestRoot: true,
         allowTunnel: true,
+        allowRepoApply: true,
       },
       network: "none",
     });

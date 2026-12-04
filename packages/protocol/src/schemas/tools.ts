@@ -269,6 +269,68 @@ export const ToolSchemas = {
       bin: guestPathSchema("file").optional(),
     }),
   },
+  sandbox_repo_open: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      source: utf8String(64),
+      request_id: UuidSchema.optional(),
+    }),
+    output: z.strictObject({
+      sandbox_id: UuidSchema,
+      source: utf8String(64),
+      repo_digest: Sha256Schema,
+      files: z.number().int().min(0),
+      bytes: z.number().int().min(0),
+      skipped: z
+        .array(
+          z.strictObject({
+            path: guestPathSchema("file"),
+            reason: z.enum(["ignored", "too-large"]),
+          }),
+        )
+        .max(64),
+      skipped_truncated: z.boolean(),
+      elapsed_ms: z.number().int().min(0),
+    }),
+  },
+  sandbox_repo_diff: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+    }),
+    output: z.strictObject({
+      sandbox_id: UuidSchema,
+      repo_digest: Sha256Schema,
+      workspace_digest: Sha256Schema,
+      changes: z
+        .array(
+          z.strictObject({
+            path: guestPathSchema("file"),
+            kind: z.enum(["modified", "added", "deleted"]),
+            old_size: z.number().int().min(0).optional(),
+            new_size: z.number().int().min(0).optional(),
+            binary: z.boolean().optional(),
+            diff_b64: canonicalBase64Schema(262_144).optional(),
+          }),
+        )
+        .max(512),
+      truncated: z.boolean(),
+      diff_bytes: z.number().int().min(0),
+    }),
+  },
+  sandbox_repo_apply: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      request_id: UuidSchema.optional(),
+    }),
+    output: z.strictObject({
+      sandbox_id: UuidSchema,
+      written: z.number().int().min(0),
+      deleted: z.number().int().min(0),
+      bytes: z.number().int().min(0),
+      relative_paths: z.array(z.string().max(1024)).max(512),
+      truncated: z.boolean(),
+    }),
+  },
 } as const;
 
 /**
@@ -283,6 +345,7 @@ export const TOOL_CAPABILITIES: Partial<Record<ToolName, Capability>> = {
   sandbox_snapshot_create: "snapshot",
   sandbox_snapshot_restore: "snapshot",
   sandbox_package_install: "package.install",
+  sandbox_repo_apply: "repo.apply",
 };
 
 export type ToolName = keyof typeof ToolSchemas;

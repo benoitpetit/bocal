@@ -52,7 +52,8 @@
               "network.allowlist",
               "package.install",
               "shell.root",
-              "network.tunnel"
+              "network.tunnel",
+              "repo.apply"
             ]
           }
         },

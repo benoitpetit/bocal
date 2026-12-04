@@ -71,6 +71,7 @@ export interface CapabilityResolutionOptions {
     allowPackages?: boolean | undefined;
     allowGuestRoot?: boolean | undefined;
     allowTunnel?: boolean | undefined;
+    allowRepoApply?: boolean | undefined;
   };
   network?: "none" | "allowlist";
 }
@@ -79,6 +80,7 @@ const PRIVILEGED_FLAG_KEYS = {
   "package.install": "allowPackages",
   "shell.root": "allowGuestRoot",
   "network.tunnel": "allowTunnel",
+  "repo.apply": "allowRepoApply",
 } as const satisfies Record<(typeof PRIVILEGED_CAPABILITIES)[number], string>;
 
 /**
