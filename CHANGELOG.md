@@ -6,6 +6,8 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-04
+
 ### Added
 
 - A hash-chained, single-writer audit log: every mutating MCP tool call appends one JSONL record (tool, identifiers, effective isolation mode, outcome, error code, duration, byte counts) to `audit.jsonl` under the data directory, rotated once to `audit.jsonl.1`. `audit.record_commands: true` additionally records command strings and guest paths; URLs are never recorded.
