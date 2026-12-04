@@ -4,6 +4,117 @@ import { join } from "node:path";
 import { AUDIT_FILE_NAME, AuditService } from "@bocal/mcp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PRODUCT_VERSION } from "@bocal/protocol";
+import type { RuntimeAdapter, RuntimeCreateOptions, RuntimeInstance } from "@bocal/core";
+
+/** A minimal in-memory runtime for the CLI mapping test — the real mock
+ * runtime lives in @bocal/runtime-mock, which the cli package must not
+ * depend on (check-package-edges policy). */
+function stubRepoAdapter(): RuntimeAdapter {
+  const instances: RuntimeInstance[] = [];
+  const makeInstance = (createOptions: RuntimeCreateOptions): RuntimeInstance => {
+    const files = new Map<string, Uint8Array>();
+    let generation = 0;
+    const interpretRm = (command: string) => {
+      if (!/^rm\s/.test(command)) return;
+      const recursive = /-[A-Za-z]*r/.test(command);
+      const tokens = command
+        .split(/\s+/)
+        .slice(1)
+        .filter((token) => token.length > 0 && !token.startsWith("-"))
+        .map((token) => token.replace(/^'+|'+$/g, ""));
+      for (const path of tokens) {
+        for (const key of [...files.keys()]) {
+          if (key === path || (recursive && key.startsWith(path + "/"))) files.delete(key);
+        }
+      }
+    };
+    return {
+      ready: async () => ({
+        guest_protocol: "GSP/0.2",
+        arch: "aarch64",
+        image_id: createOptions.image,
+        image_digest: "a".repeat(64),
+        capabilities: ["shell.exec", "fs.read", "fs.write", "fs.list"],
+      }),
+      exec: async (input) => {
+        interpretRm(input.command);
+        generation += 1;
+        return {
+          job_id: input.job_id,
+          exit_code: 0,
+          signal: null,
+          duration_ms: 0,
+          stdout_b64: "",
+          stderr_b64: "",
+          stdout_bytes: 0,
+          stderr_bytes: 0,
+          stdout_truncated: false,
+          stderr_truncated: false,
+          termination: "normal",
+        };
+      },
+      cancel: async () => "process_group_stopped",
+      readFile: async (path) => {
+        const data = files.get(path);
+        if (!data) throw new Error("FILE_NOT_FOUND");
+        return data.slice();
+      },
+      writeFile: async (path, data, overwrite) => {
+        if (!overwrite && files.has(path)) throw new Error("FILE_EXISTS");
+        files.set(path, data.slice());
+        generation += 1;
+      },
+      listFiles: async (path) => {
+        const prefix = path === "/workspace" ? "/workspace/" : path + "/";
+        const names = new Set<string>();
+        for (const key of files.keys()) {
+          if (!key.startsWith(prefix)) continue;
+          const rest = key.slice(prefix.length);
+          names.add(rest.includes("/") ? rest.slice(0, rest.indexOf("/")) + "/" : rest);
+        }
+        return {
+          entries: [...names].sort().map((name) => ({
+            name,
+            type: name.endsWith("/") ? ("dir" as const) : ("file" as const),
+            size_bytes: 0,
+          })),
+          generation: String(generation),
+          next_cursor: null,
+        };
+      },
+      openTerminal: async () => {
+        throw new Error("terminals are not exercised by the CLI mapping test");
+      },
+      health: async () => ({ status: "healthy" }),
+      destroy: async () => "runtime_stopped",
+    } satisfies RuntimeInstance;
+  };
+  return {
+    describe: () => ({
+      id: "mock",
+      kind: "mock",
+      version: "0.1.0-test",
+      architectures: ["aarch64"],
+      images: ["bocal-unkernel-aarch64-v1"],
+      capabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list"],
+      limits: {
+        memory_mib: 256,
+        ttl_ms: 3_600_000,
+        max_exec_ms: 60_000,
+        max_output_bytes: 262_144,
+        max_file_bytes: 4_194_304,
+        workspace_bytes: 67_108_864,
+        max_processes: 64,
+      },
+      isolation: "cpu-emulation",
+    }),
+    create: async (options) => {
+      const instance = makeInstance(options);
+      instances.push(instance);
+      return instance;
+    },
+  };
+}
 import { parseArgs } from "../src/args.js";
 import { CLI_HELP, runOperatorCommand, waitForJob, waitForSandboxReady } from "../src/commands.js";
 
@@ -188,9 +299,8 @@ describe("sandbox repo command mapping", () => {
     const { createBocalServices, createServiceBackend, LocalControlServer } = await import(
       "@bocal/mcp"
     );
-    const { MockRuntimeAdapter } = await import("@bocal/runtime-mock");
     const services = createBocalServices({
-      adapter: new MockRuntimeAdapter(),
+      adapter: stubRepoAdapter(),
       ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
       repoSources: [{ name: "demo", path: hostRepo }],
       allowRepoApply: true,
