@@ -14,6 +14,7 @@ export type LogEvent =
   | "file.written"
   | "file.listed"
   | "policy.denied"
+  | "audit.write_failed"
   | "host.isolation"
   | "worker.resource_limit";
 
@@ -38,6 +39,7 @@ const allowedFields: Record<LogEvent, readonly string[]> = {
   "file.written": ["bytes"],
   "file.listed": ["count"],
   "policy.denied": ["sandbox_id", "error_code"],
+  "audit.write_failed": ["reason"],
   "host.isolation": ["mode", "status"],
   "worker.resource_limit": ["reason", "scope"],
 };
