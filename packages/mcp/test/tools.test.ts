@@ -46,6 +46,9 @@ async function connectTools(
     auditDataDirectory?: string;
     repoSources?: { name: string; path: string }[];
     allowRepoApply?: boolean;
+    warmSandboxes?: number;
+    maxSandboxes?: number;
+    warmCreateInput?: { memory_mib: number };
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -91,7 +94,7 @@ async function connectTools(
               ...(options.allowTunnel ? (["network.tunnel"] as const) : []),
               ...(options.allowRepoApply ? (["repo.apply"] as const) : []),
             ],
-            maxSandboxes: 2,
+            maxSandboxes: options.maxSandboxes ?? 2,
             maxMemoryMiB: 256,
             maxTtlMs: 3_600_000,
           },
@@ -107,6 +110,12 @@ async function connectTools(
     ...(options.allowTunnel ? { allowTunnel: true } : {}),
     ...(options.repoSources ? { repoSources: options.repoSources } : {}),
     ...(options.allowRepoApply ? { allowRepoApply: true } : {}),
+    ...(options.warmSandboxes !== undefined
+      ? {
+          warmSandboxes: options.warmSandboxes,
+          ...(options.warmCreateInput ? { warmCreateInput: options.warmCreateInput } : {}),
+        }
+      : {}),
     ...(options.audit && options.auditDataDirectory
       ? {
           audit: {
@@ -646,7 +655,7 @@ describe("Bocal MCP tools", () => {
     });
   });
 
-  it("registers all 27 shared schemas and maps their calls to the core services", async () => {
+  it("registers all 28 shared schemas and maps their calls to the core services", async () => {
     const { runtime, services, client } = await connectTools();
     const listed = await client.listTools();
     const tools = new Map(listed.tools.map((tool) => [tool.name, tool]));
@@ -663,6 +672,7 @@ describe("Bocal MCP tools", () => {
       "sandbox_file_read",
       "sandbox_file_rename",
       "sandbox_file_write",
+      "sandbox_fork",
       "sandbox_job_cancel",
       "sandbox_job_status",
       "sandbox_list",
@@ -1067,4 +1077,27 @@ describe("repo wiring", () => {
     ).rejects.toMatchObject({ code: "CONFLICT" });
     void snapshot;
   });
+});
+
+describe("warm handout wiring", () => {
+  it("hands out a ready sandbox without request_id and boots with one", async () => {
+    const { client, services } = await connectTools({
+      warmSandboxes: 1,
+      maxSandboxes: 4,
+      warmCreateInput: { memory_mib: 64 },
+    });
+    const warmed = structured<{ sandbox: { state: string; sandbox_id: string } }>(
+      await client.callTool({ name: "sandbox_create", arguments: {} }),
+    ).sandbox;
+    expect(warmed.state).toBe("ready");
+    const fresh = structured<{ sandbox: { state: string } }>(
+      await client.callTool({
+        name: "sandbox_create",
+        arguments: { request_id: "4ce96a0f-d5bc-4d8d-81d4-077b2b93ef6b", memory_mib: 64 },
+      }),
+    ).sandbox;
+    expect(fresh.state).toBe("creating");
+    await client.close();
+    await services.shutdown();
+  }, 15_000);
 });

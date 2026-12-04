@@ -357,9 +357,18 @@ export function createServiceToolBackend(
 ): ToolCallBackend {
   const handlers: ToolHandlers = {
     sandbox_capabilities: async () => services.capabilities(),
-    sandbox_create: async (input) => ({
-      sandbox: await services.sandboxes.create(services.ownerId, input),
-    }),
+    sandbox_create: async (input) => {
+      // A warm handout never serves a retried create: the same request_id
+      // must not consume a second pre-booted sandbox.
+      if (input.request_id === undefined && services.warm) {
+        const warm = await services.warm.take();
+        if (warm) return { sandbox: warm };
+      }
+      void services.warm?.fill().catch(() => undefined);
+      return {
+        sandbox: await services.sandboxes.create(services.ownerId, input),
+      };
+    },
     sandbox_list: async (input) => services.sandboxList.list(services.ownerId, input),
     sandbox_status: async (input) => services.sandboxes.status(services.ownerId, input.sandbox_id),
     sandbox_destroy: async (input) => {

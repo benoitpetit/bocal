@@ -143,6 +143,7 @@ export async function createOperatorServices(options: {
     repoMaxBytes: options.config.repo_max_bytes,
     repoDiffMaxBytes: options.config.repo_diff_max_bytes,
     repoApplyMaxBytes: options.config.repo_apply_max_bytes,
+    warmSandboxes: options.config.warm_sandboxes,
     networkAllowlist: options.config.network_allowlist,
     tunnelAllowlist: options.config.tunnel_allowlist,
     tunnelMaxRequests: options.config.tunnel_max_requests,

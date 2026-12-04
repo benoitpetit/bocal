@@ -1,0 +1,63 @@
+import { SystemClock } from "@bocal/core";
+import { MockRuntimeAdapter } from "@bocal/runtime-mock";
+import { describe, expect, it } from "vitest";
+import {
+  IdempotencyStore,
+  PolicyEngine,
+  SandboxManager,
+  StructuredLogger,
+} from "@bocal/core";
+import { createWarmPool } from "../src/warm-pool.js";
+
+const OWNER = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
+
+function sandboxes(clock: SystemClock, maxSandboxes = 8) {
+  return new SandboxManager({
+    adapter: new MockRuntimeAdapter(),
+    policy: new PolicyEngine({
+      defaultRuntime: "mock",
+      defaultImage: "bocal-unkernel-aarch64-v1",
+      allowedRuntimes: ["mock"],
+      allowedImages: ["bocal-unkernel-aarch64-v1"],
+      allowedCapabilities: ["fs.read", "fs.write", "fs.list"],
+      maxSandboxes,
+      maxMemoryMiB: 256,
+      maxTtlMs: 3_600_000,
+    }),
+    clock,
+    idempotencyStore: new IdempotencyStore({ clock, maxEntries: 64 }),
+    logger: new StructuredLogger({ clock, sink: () => undefined }),
+  });
+}
+
+describe("warm pool", () => {
+  it("hands out a ready sandbox with a re-armed ttl and refills", async () => {
+    const clock = new SystemClock();
+    const manager = sandboxes(clock);
+    const pool = createWarmPool({ sandboxes: manager, ownerId: OWNER, clock, size: 1 });
+    await pool.fill();
+    const taken = await pool.take();
+    if (!taken) throw new Error("a warm sandbox must be handed out");
+    expect(taken.state).toBe("ready");
+    const expectedExpiry = Date.now() + taken.limits.ttl_ms;
+    expect(Math.abs(new Date(taken.expires_at).getTime() - expectedExpiry)).toBeLessThan(2_000);
+    expect(await pool.take()).toBeUndefined();
+    // background refill lands eventually
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline) {
+      if ((await pool.take()) !== undefined) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error("the pool did not refill after the handout");
+  });
+
+  it("swallows capacity exhaustion and hands out nothing", async () => {
+    const clock = new SystemClock();
+    const manager = sandboxes(clock, 2);
+    await manager.create(OWNER, {});
+    await manager.create(OWNER, {});
+    const pool = createWarmPool({ sandboxes: manager, ownerId: OWNER, clock, size: 2 });
+    await pool.fill();
+    expect(await pool.take()).toBeUndefined();
+  });
+});

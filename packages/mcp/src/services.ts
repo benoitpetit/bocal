@@ -33,6 +33,7 @@ import {
 import { AUDIT_FILE_NAME, AuditService } from "./audit.js";
 import { createForkService, type ForkService } from "./fork-service.js";
 import { createRepoService, type RepoService } from "./repo-service.js";
+import { createWarmPool, type WarmPool } from "./warm-pool.js";
 import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
 import { SandboxListService } from "./list-cursors.js";
 import { createNetworkService, type NetworkService } from "./network-service.js";
@@ -75,6 +76,8 @@ export interface BocalServicesOptions {
   repoMaxBytes?: number;
   repoDiffMaxBytes?: number;
   repoApplyMaxBytes?: number;
+  warmSandboxes?: number;
+  warmCreateInput?: Partial<import("@bocal/protocol").ToolInput<"sandbox_create">>;
 }
 
 export interface BocalServices {
@@ -84,6 +87,7 @@ export interface BocalServices {
   readonly audit: AuditService | null;
   readonly repo: RepoService;
   readonly fork: ForkService;
+  readonly warm?: WarmPool;
   readonly sandboxes: SandboxManager;
   readonly jobs: JobManager;
   readonly files: FileService;
@@ -339,6 +343,18 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     clock,
     logger,
   });
+  const warm =
+    options.warmSandboxes !== undefined && options.warmSandboxes > 0
+      ? createWarmPool({
+          sandboxes,
+          ownerId,
+          clock,
+          logger,
+          size: options.warmSandboxes,
+          ...(options.warmCreateInput ? { createInput: options.warmCreateInput } : {}),
+        })
+      : undefined;
+  void warm?.fill().catch(() => undefined);
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
       spec_version: SPEC_VERSION,
@@ -405,6 +421,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     audit,
     repo,
     fork,
+    ...(warm ? { warm } : {}),
     sandboxes,
     jobs,
     files,
