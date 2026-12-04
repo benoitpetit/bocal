@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
+import { ThirdPartyImageManifestSchema, verifySignedImageManifest } from "@bocal/protocol";
 import {
   BOCAL_IMAGE_ID,
   IMAGE_MANIFEST_SHA256,
@@ -29,7 +30,13 @@ export const TRUSTED_IMAGE_MANIFEST_PATH = resolve(
 );
 
 export interface VerifiedImage {
-  manifest: ReturnType<typeof UnkernelImageManifestSchema.parse>;
+  manifest: {
+    id: string;
+    arch?: string;
+    runtime?: string;
+    image_digest: string;
+    rootfs: { file: string; size_bytes: number; sha256: string };
+  };
   rootfsBytes: Buffer;
 }
 
@@ -139,4 +146,68 @@ export async function loadImageForTestsOnly(
   const digest = createHash("sha256").update(rootfsBytes).digest("hex");
   if (digest !== manifest.rootfs.sha256) throw unavailable();
   return { manifest, rootfsBytes };
+}
+
+/**
+ * M5 loader for signed third-party images. The manifest digest must match the
+ * operator-pinned expected value, the signature must verify against the
+ * operator trust keys, and the runtime_version/guest_protocol pins are the
+ * guest-agent ABI check. The official pinned loader is untouched.
+ */
+export async function loadThirdPartyImage(
+  imageDirectory: string,
+  expectedManifestSha256: string,
+  trustedManifestPath: string,
+  trustKeysJson: string,
+  expectedImageId?: string,
+): Promise<VerifiedImage> {
+  const manifestBytes = await readRegularFile(trustedManifestPath, MAX_MANIFEST_BYTES).catch(
+    () => undefined,
+  );
+  if (manifestBytes === undefined) throw unavailable();
+  if (createHash("sha256").update(manifestBytes).digest("hex") !== expectedManifestSha256) {
+    throw unavailable();
+  }
+  let parsedManifest: unknown;
+  try {
+    parsedManifest = JSON.parse(manifestBytes.toString("utf8"));
+  } catch {
+    throw unavailable();
+  }
+  let trustKeys: Array<{ name: string; public_key: string }>;
+  try {
+    const parsedKeys: unknown = JSON.parse(trustKeysJson);
+    if (!Array.isArray(parsedKeys)) throw new Error("not an array");
+    trustKeys = parsedKeys as Array<{ name: string; public_key: string }>;
+  } catch {
+    throw unavailable();
+  }
+  const verdict = verifySignedImageManifest(
+    manifestBytes,
+    trustKeys.map((entry) => ({
+      name: entry.name,
+      publicKeyDer: Buffer.from(entry.public_key, "base64"),
+    })),
+  );
+  if (!verdict.ok) throw unavailable();
+  const parsed = ThirdPartyImageManifestSchema.safeParse(parsedManifest);
+  if (!parsed.success) throw unavailable();
+  if (expectedImageId !== undefined && parsed.data.id !== expectedImageId) throw unavailable();
+  const rootfsBytes = await readRegularFile(
+    join(imageDirectory, parsed.data.rootfs.file),
+    MAX_ROOTFS_BYTES,
+    parsed.data.rootfs.size_bytes,
+  ).catch(() => undefined);
+  if (rootfsBytes === undefined) throw unavailable();
+  if (createHash("sha256").update(rootfsBytes).digest("hex") !== parsed.data.rootfs.sha256) {
+    throw unavailable();
+  }
+  return {
+    manifest: {
+      id: parsed.data.id,
+      image_digest: parsed.data.image_digest,
+      rootfs: parsed.data.rootfs,
+    },
+    rootfsBytes,
+  };
 }

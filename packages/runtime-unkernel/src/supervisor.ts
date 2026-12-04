@@ -170,6 +170,8 @@ export interface WorkerSupervisorOptions {
   workerTempDirectory?: string;
   expectedManifestSha256?: string;
   trustedManifestPath?: string;
+  /** M5: JSON array of operator trust keys for a signed third-party image. */
+  imageTrustKeysJson?: string;
   /** Linux per-worker cgroup limits; auto uses them only when systemd confirms support. */
   hostResourceLimits?: "auto" | "required" | "disabled";
   /** Requires the hardened systemd worker scope when set to required. */
@@ -246,6 +248,7 @@ export class WorkerSupervisor {
   private readonly imageDirectory: string | undefined;
   private readonly workerTempDirectory: string | undefined;
   private readonly expectedManifestSha256: string | undefined;
+  private readonly imageTrustKeysJson: string | undefined;
   private readonly trustedManifestPath: string | undefined;
   private readonly hostResourceLimits: "auto" | "required" | "disabled";
   private readonly hostIsolation: HostIsolationMode;
@@ -340,6 +343,7 @@ export class WorkerSupervisor {
     this.imageDirectory = options.imageDirectory;
     this.expectedManifestSha256 = options.expectedManifestSha256;
     this.trustedManifestPath = options.trustedManifestPath;
+    this.imageTrustKeysJson = options.imageTrustKeysJson;
     this.hostResourceLimits = options.hostResourceLimits ?? "auto";
   }
 
@@ -642,6 +646,9 @@ export class WorkerSupervisor {
         : {}),
       ...(this.trustedManifestPath
         ? { BOCAL_TRUSTED_MANIFEST_PATH: resolve(this.trustedManifestPath) }
+        : {}),
+      ...(this.imageTrustKeysJson
+        ? { BOCAL_IMAGE_TRUST_KEYS: this.imageTrustKeysJson }
         : {}),
       ...(this.workerEnvironmentForTests ?? {}),
     };

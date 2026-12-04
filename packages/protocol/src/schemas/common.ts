@@ -209,6 +209,7 @@ export const ThirdPartyImageManifestSchema = z.strictObject({
   runtime: z.literal("unkernel"),
   runtime_version: z.literal(UNKERNEL_RUNTIME_VERSION),
   guest_protocol: z.literal(GSP_V02_VERSION),
+  image_digest: Sha256Schema,
   rootfs: ImageAssetSchema,
   limits_hints: LimitsSchema.partial().optional(),
   signer: z.string().regex(/^[a-z0-9-]{1,64}$/),

@@ -59,6 +59,15 @@ export interface UnkernelRuntimeAdapterOptions {
   hostIsolation?: HostIsolationMode;
   /** Host-side allowlisted proxy for guest-initiated requests. */
   netRequest?: WorkerSupervisorOptions["netRequest"];
+  /** M5 signed third-party images; the official profile stays pinned above. */
+  imageProfiles?: ReadonlyArray<{
+    id: string;
+    directory: string;
+    expectedManifestSha256: string;
+    trustedManifestPath: string;
+    /** JSON of the operator trust keys, forwarded to the worker verbatim. */
+    trustKeysJson: string;
+  }>;
 }
 
 export class UnkernelRuntimeAdapter implements RuntimeAdapter {
@@ -86,7 +95,7 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
     return {
       ...descriptor,
       architectures: [...descriptor.architectures],
-      images: [...descriptor.images],
+      images: [...descriptor.images, ...(this.options.imageProfiles ?? []).map((profile) => profile.id)],
       capabilities: [...descriptor.capabilities],
       limits: { ...descriptor.limits },
     };
@@ -105,7 +114,8 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
         "Runtime is not supported by the Unkernel adapter.",
       );
     }
-    if (!descriptor.images.includes(options.image)) {
+    const profile = (this.options.imageProfiles ?? []).find((entry) => entry.id === options.image);
+    if (!descriptor.images.includes(options.image) && profile === undefined) {
       throw new CoreError("UNSUPPORTED_CAPABILITY", "Guest image is not allowlisted by Unkernel.");
     }
     if (!UuidSchema.safeParse(options.sandbox_id).success) {

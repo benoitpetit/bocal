@@ -18,7 +18,7 @@ import {
   type VsockConnection,
   type VsockListener,
 } from "unkernel/node";
-import { DEFAULT_IMAGE_DIRECTORY, loadVerifiedImage } from "./assets.js";
+import { DEFAULT_IMAGE_DIRECTORY, loadThirdPartyImage, loadVerifiedImage } from "./assets.js";
 import { GspClient } from "./gsp/client.js";
 import { encodeGspFrame, GspFrameDecoder } from "./gsp/frame.js";
 import {
@@ -399,11 +399,20 @@ async function handleBoot(request: Extract<IpcRequest, { op: "boot" }>): Promise
   try {
     const imageDirectory = process.env.BOCAL_IMAGE_DIRECTORY ?? DEFAULT_IMAGE_DIRECTORY;
     const expectedDigest = process.env.BOCAL_EXPECTED_IMAGE_MANIFEST_SHA256;
-    const image = await loadVerifiedImage(
-      imageDirectory,
-      expectedDigest,
-      process.env.BOCAL_TRUSTED_MANIFEST_PATH,
-    );
+    const trustKeysJson = process.env.BOCAL_IMAGE_TRUST_KEYS;
+    const image =
+      trustKeysJson !== undefined && expectedDigest !== undefined
+        ? await loadThirdPartyImage(
+            imageDirectory,
+            expectedDigest,
+            process.env.BOCAL_TRUSTED_MANIFEST_PATH ?? join(imageDirectory, "manifest.json"),
+            trustKeysJson,
+          )
+        : await loadVerifiedImage(
+            imageDirectory,
+            expectedDigest,
+            process.env.BOCAL_TRUSTED_MANIFEST_PATH,
+          );
     if (!process.connected) throw new Error("Worker boot was cancelled.");
     const imagePath = await materializeVerifiedImage(image.rootfsBytes);
     const vm = await withDeadline(

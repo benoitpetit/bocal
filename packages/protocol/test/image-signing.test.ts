@@ -58,6 +58,7 @@ describe("signed third-party image manifests", () => {
       runtime: "unkernel" as const,
       runtime_version: UNKERNEL_RUNTIME_VERSION,
       guest_protocol: "GSP/0.2",
+      image_digest: "e".repeat(64),
       rootfs: {
         file: "bocal.erofs",
         size_bytes: 12,
@@ -84,6 +85,7 @@ describe("signed third-party image manifests", () => {
       runtime: "unkernel" as const,
       runtime_version: UNKERNEL_RUNTIME_VERSION,
       guest_protocol: "GSP/0.2",
+      image_digest: "e".repeat(64),
       rootfs: {
         file: "bocal.erofs",
         size_bytes: 1,
@@ -109,6 +111,7 @@ describe("signed third-party image manifests", () => {
       runtime: "unkernel" as const,
       runtime_version: UNKERNEL_RUNTIME_VERSION,
       guest_protocol: "GSP/0.2",
+      image_digest: "e".repeat(64),
       rootfs: {
         file: "bocal.erofs",
         size_bytes: 1,
@@ -148,6 +151,7 @@ describe("signed third-party image manifests", () => {
       arch: "aarch64",
       runtime: "unkernel",
       guest_protocol: "GSP/0.2",
+      image_digest: "e".repeat(64),
       rootfs: {
         file: "bocal.erofs",
         size_bytes: 1,

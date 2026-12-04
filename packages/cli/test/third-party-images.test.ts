@@ -46,6 +46,7 @@ async function sourceImage(key: ReturnType<typeof keyMaterial>, signer = "demo-k
     runtime: "unkernel",
     runtime_version: UNKERNEL_RUNTIME_VERSION,
     guest_protocol: "GSP/0.2",
+    image_digest: "e".repeat(64),
     rootfs: {
       file: "bocal.erofs",
       size_bytes: rootfs.length,
@@ -159,6 +160,7 @@ describe("third-party image fetch and verify", () => {
       runtime: "unkernel",
       runtime_version: UNKERNEL_RUNTIME_VERSION,
       guest_protocol: "GSP/0.2",
+      image_digest: "e".repeat(64),
       rootfs: {
         file: "bocal.erofs",
         size_bytes: rootfs.length,

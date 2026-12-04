@@ -196,8 +196,8 @@ async function verifyImageDirectory(
   return {
     verified: true,
     id: verified.manifest.id,
-    arch: verified.manifest.arch,
-    runtime: verified.manifest.runtime,
+    arch: verified.manifest.arch ?? "aarch64",
+    runtime: verified.manifest.runtime ?? "unkernel",
     imageDigest: verified.manifest.image_digest,
     manifestSha256: PINNED_IMAGE_MANIFEST_SHA256,
     directory,
