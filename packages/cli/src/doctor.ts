@@ -104,6 +104,12 @@ function runtimeChecks(config: OperatorConfig) {
       "Guest root execution is enabled; a single command may run as guest UID 0. Host root remains refused.",
     ),
     privilegedModeCheck(
+      "repo_apply",
+      config.allow_repo_apply,
+      "Repository apply-back is disabled; guest changes never reach the host.",
+      "Repository apply-back is enabled; a workspace diff can write back to the operator-named repositories.",
+    ),
+    privilegedModeCheck(
       "network_tunnel",
       config.allow_tunnel,
       "The network tunnel is disabled; the guest has no network stack.",

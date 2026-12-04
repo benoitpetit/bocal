@@ -85,6 +85,20 @@ const OperatorConfigSchema = z
       .max(32)
       .default([]),
     allow_guest_root: z.boolean().default(false),
+    allow_repo_apply: z.boolean().default(false),
+    repo_sources: z
+      .array(
+        z.strictObject({
+          name: z.string().regex(/^[a-z0-9-]{1,64}$/),
+          path: z.string().refine((value) => isAbsolute(value) && Buffer.byteLength(value, "utf8") <= 1024),
+        }),
+      )
+      .max(8)
+      .default([]),
+    repo_max_files: z.number().int().min(1).max(8192).default(4000),
+    repo_max_bytes: z.number().int().min(1_048_576).max(67_108_864).default(33_554_432),
+    repo_diff_max_bytes: z.number().int().min(1024).max(1_048_576).default(262_144),
+    repo_apply_max_bytes: z.number().int().min(1_048_576).max(33_554_432).default(8_388_608),
     audit: z
       .strictObject({
         enabled: z.boolean().default(true),
@@ -171,6 +185,7 @@ const OperatorConfigSchema = z
       "package.install": "allow_packages",
       "shell.root": "allow_guest_root",
       "network.tunnel": "allow_tunnel",
+      "repo.apply": "allow_repo_apply",
     };
     for (const capability of config.allowed_capabilities) {
       const flag = privilegedFlagByCapability[capability];

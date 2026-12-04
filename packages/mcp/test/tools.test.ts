@@ -44,6 +44,8 @@ async function connectTools(
     execInputs?: Array<Record<string, unknown>>;
     audit?: { enabled: boolean; recordCommands?: boolean };
     auditDataDirectory?: string;
+    repoSources?: { name: string; path: string }[];
+    allowRepoApply?: boolean;
   } = {},
 ) {
   const executedCommands: string[] = [];
@@ -87,6 +89,7 @@ async function connectTools(
               ...(options.allowPackages ? (["package.install"] as const) : []),
               ...(options.allowGuestRoot ? (["shell.root"] as const) : []),
               ...(options.allowTunnel ? (["network.tunnel"] as const) : []),
+              ...(options.allowRepoApply ? (["repo.apply"] as const) : []),
             ],
             maxSandboxes: 2,
             maxMemoryMiB: 256,
@@ -102,6 +105,8 @@ async function connectTools(
     ...(options.allowPackages ? { allowPackages: true } : {}),
     ...(options.allowGuestRoot ? { allowGuestRoot: true } : {}),
     ...(options.allowTunnel ? { allowTunnel: true } : {}),
+    ...(options.repoSources ? { repoSources: options.repoSources } : {}),
+    ...(options.allowRepoApply ? { allowRepoApply: true } : {}),
     ...(options.audit && options.auditDataDirectory
       ? {
           audit: {
@@ -951,5 +956,115 @@ describe("audit created-id coverage", () => {
     const snapshotRecord = records.find((record) => record.tool === "sandbox_snapshot_create");
     expect(terminalRecord?.terminal_id).toBe(terminal.terminal_id);
     expect(snapshotRecord?.snapshot_id).toBe(snapshot.snapshot_id);
+  });
+});
+
+describe("repo wiring", () => {
+  async function readySandbox(backend: { callTool(name: string, input: unknown): Promise<unknown> }) {
+    const created = (await backend.callTool("sandbox_create", {})) as {
+      sandbox: { sandbox_id: string };
+    };
+    const sandboxId = created.sandbox.sandbox_id;
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline) {
+      const status = (await backend.callTool("sandbox_status", { sandbox_id: sandboxId })) as {
+        sandbox: { state: string };
+      };
+      if (status.sandbox.state === "ready") return sandboxId;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    throw new Error("sandbox never became ready");
+  }
+
+  it("opens a configured source and audits it without host paths", async () => {
+    const hostRepo = await mkdtemp(join(tmpdir(), "bocal-repo-src-"));
+    scratchDirectoriesMcp.push(hostRepo);
+    await (await import("node:fs/promises")).writeFile(join(hostRepo, "readme.md"), "demo\n");
+    const directory = await mkdtemp(join(tmpdir(), "bocal-repo-audit-"));
+    scratchDirectoriesMcp.push(directory);
+    const { services } = await connectTools({
+      audit: { enabled: true },
+      auditDataDirectory: directory,
+      repoSources: [{ name: "demo", path: hostRepo }],
+    });
+    const backend = createServiceToolBackend(services);
+    const sandboxId = await readySandbox(backend);
+    const output = (await backend.callTool("sandbox_repo_open", {
+      sandbox_id: sandboxId,
+      source: "demo",
+    })) as { files: number; repo_digest: string };
+    expect(output.files).toBe(1);
+    expect(output.repo_digest).toMatch(/^[0-9a-f]{64}$/);
+
+    const audit = services.audit;
+    if (!audit) throw new Error("audit must be enabled");
+    const records = await audit.readAll();
+    const openRecord = records.find((record) => record.tool === "sandbox_repo_open");
+    expect(openRecord?.ok).toBe(true);
+    expect(JSON.stringify(records)).not.toContain(hostRepo);
+  });
+
+  it("refuses an unconfigured source and a gated apply", async () => {
+    const { services } = await connectTools();
+    const backend = createServiceToolBackend(services);
+    const sandboxId = await readySandbox(backend);
+    await expect(
+      backend.callTool("sandbox_repo_open", { sandbox_id: sandboxId, source: "nope" }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(
+      backend.callTool("sandbox_repo_apply", { sandbox_id: sandboxId }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_CAPABILITY" });
+    await expect(
+      backend.callTool("sandbox_repo_diff", { sandbox_id: sandboxId }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("forgets the index on snapshot restore", async () => {
+    const { services } = await connectTools({
+      allowSnapshots: true,
+      repoSources: [{ name: "demo", path: "/tmp/bocal-no-such-repo" }],
+    });
+    const backend = createServiceToolBackend(services);
+    const sandboxId = await readySandbox(backend);
+    const snapshot = (await backend.callTool("sandbox_snapshot_create", {
+      sandbox_id: sandboxId,
+    })) as { snapshot_id: string };
+    // open requires the workspace to be empty AND the source to exist; use a
+    // real temp repo so the index exists, then restore the empty snapshot.
+    const hostRepo = await mkdtemp(join(tmpdir(), "bocal-repo-restore-"));
+    scratchDirectoriesMcp.push(hostRepo);
+    await (await import("node:fs/promises")).writeFile(join(hostRepo, "x.txt"), "x\n");
+    const { services: withSources } = await connectTools({
+      allowSnapshots: true,
+      repoSources: [{ name: "demo", path: hostRepo }],
+    });
+    void withSources;
+    const backend2 = createServiceToolBackend(services);
+    void backend2;
+    // Rebuild with both snapshot + repo on one services instance instead.
+    const { services: combined } = await connectTools({
+      allowSnapshots: true,
+      repoSources: [{ name: "demo", path: hostRepo }],
+    });
+    const combinedBackend = createServiceToolBackend(combined);
+    const sandboxId2 = await readySandbox(combinedBackend);
+    await combinedBackend.callTool("sandbox_repo_open", { sandbox_id: sandboxId2, source: "demo" });
+    const snapshot2 = (await combinedBackend.callTool("sandbox_snapshot_create", {
+      sandbox_id: sandboxId2,
+    })) as { snapshot_id: string };
+    await combinedBackend.callTool("sandbox_file_write", {
+      sandbox_id: sandboxId2,
+      path: "/workspace/x.txt",
+      data_b64: Buffer.from("mutated\n").toString("base64"),
+      overwrite: true,
+    });
+    await combinedBackend.callTool("sandbox_snapshot_restore", {
+      snapshot_id: snapshot2.snapshot_id,
+      sandbox_id: sandboxId2,
+    });
+    await expect(
+      combinedBackend.callTool("sandbox_repo_diff", { sandbox_id: sandboxId2 }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    void snapshot;
   });
 });

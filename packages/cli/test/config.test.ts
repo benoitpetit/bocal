@@ -336,3 +336,40 @@ describe("audit configuration", () => {
     expect(() => parseOperatorConfig({ audit: { sneaky: 1 } })).toThrow();
   });
 });
+
+describe("repository configuration", () => {
+  it("defaults to a closed, sourceless repository surface", () => {
+    const config = parseOperatorConfig({});
+    expect(config.allow_repo_apply).toBe(false);
+    expect(config.repo_sources).toEqual([]);
+    expect(config.repo_max_files).toBe(4000);
+    expect(config.repo_max_bytes).toBe(33_554_432);
+    expect(config.repo_diff_max_bytes).toBe(262_144);
+    expect(config.repo_apply_max_bytes).toBe(8_388_608);
+  });
+
+  it("parses explicit repository bounds and sources", () => {
+    const config = parseOperatorConfig({
+      allow_repo_apply: true,
+      allowed_capabilities: ["repo.apply"],
+      repo_sources: [{ name: "demo", path: "/home/operator/demo" }],
+      repo_max_files: 8000,
+      repo_max_bytes: 67_108_864,
+      repo_diff_max_bytes: 1_048_576,
+      repo_apply_max_bytes: 33_554_432,
+    });
+    expect(config.repo_sources).toEqual([{ name: "demo", path: "/home/operator/demo" }]);
+  });
+
+  it("rejects out-of-bounds or malformed repository config", () => {
+    expect(() => parseOperatorConfig({ repo_max_files: 9999 })).toThrow();
+    expect(() => parseOperatorConfig({ repo_max_bytes: 1 })).toThrow();
+    expect(() =>
+      parseOperatorConfig({ repo_sources: [{ name: "Demo", path: "/tmp/x" }] }),
+    ).toThrow();
+    expect(() =>
+      parseOperatorConfig({ repo_sources: [{ name: "demo", path: "relative/path" }] }),
+    ).toThrow();
+    expect(() => parseOperatorConfig({ allowed_capabilities: ["repo.apply"] })).toThrow();
+  });
+});

@@ -126,3 +126,26 @@ describe("doctor audit_writable", () => {
     expect(check).toMatchObject({ status: "failed" });
   });
 });
+
+describe("doctor repo_apply", () => {
+  it("warns when repository apply-back is enabled", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-repo-"));
+    scratchDirectories.push(directory);
+    const report = await inspectDoctor({
+      dataDirectory: directory,
+      config: parseOperatorConfig({ allow_repo_apply: true }),
+    });
+    expect(report.checks.find((check) => check.name === "repo_apply")).toMatchObject({
+      status: "warning",
+    });
+  });
+
+  it("reports ok when repository apply-back is disabled", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-repo-off-"));
+    scratchDirectories.push(directory);
+    const report = await inspectDoctor({ dataDirectory: directory });
+    expect(report.checks.find((check) => check.name === "repo_apply")).toMatchObject({
+      status: "ok",
+    });
+  });
+});
