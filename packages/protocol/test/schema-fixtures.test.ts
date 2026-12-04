@@ -33,6 +33,7 @@ const expectedTools = [
   "sandbox_package_install",
   "sandbox_repo_open",
   "sandbox_repo_diff",
+  "sandbox_fork",
   "sandbox_repo_apply",
 ];
 

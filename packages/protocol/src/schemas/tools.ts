@@ -317,6 +317,16 @@ export const ToolSchemas = {
       diff_bytes: z.number().int().min(0),
     }),
   },
+  sandbox_fork: {
+    input: z.strictObject({
+      sandbox_id: UuidSchema,
+      request_id: UuidSchema.optional(),
+    }),
+    output: z.strictObject({
+      sandbox: SandboxSchema,
+      snapshot_id: UuidSchema,
+    }),
+  },
   sandbox_repo_apply: {
     input: z.strictObject({
       sandbox_id: UuidSchema,
@@ -344,6 +354,7 @@ export const TOOL_CAPABILITIES: Partial<Record<ToolName, Capability>> = {
   sandbox_terminal_close: "terminal",
   sandbox_snapshot_create: "snapshot",
   sandbox_snapshot_restore: "snapshot",
+  sandbox_fork: "snapshot",
   sandbox_package_install: "package.install",
   sandbox_repo_apply: "repo.apply",
 };
