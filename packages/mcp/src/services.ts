@@ -195,6 +195,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     allowBrowserWorkers: options.allowBrowserWorkers,
     allowPackages: options.allowPackages,
     allowGuestRoot: options.allowGuestRoot,
+    allowRepoApply: options.allowRepoApply,
     allowTunnel: options.allowTunnel,
   };
   const networkAllowlist = options.networkAllowlist ?? [];
@@ -239,6 +240,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     "package.install",
     "shell.root",
     "network.tunnel",
+    "repo.apply",
   ];
   const effectiveCapabilities = resolveCapabilities({
     adapterCapabilities: advertisedCapabilities,

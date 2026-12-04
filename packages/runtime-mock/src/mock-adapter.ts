@@ -163,12 +163,15 @@ export class MockRuntimeInstance implements RuntimeInstance {
    * way the real guest agent would.
    */
   private interpretRm(command: string): void {
-    if (!command.startsWith("rm")) return;
+    if (!/^rm\s/.test(command)) return;
+    const recursive = /-[A-Za-z]*r/.test(command);
+    const tokens = command
+      .split(/\s+/)
+      .slice(1)
+      .filter((token) => token.length > 0 && !token.startsWith("-"))
+      .map((token) => token.replace(/^'+|'+$/g, ""));
     let changed = false;
-    for (const match of command.matchAll(/'([^']*)'/g)) {
-      const path = match[1];
-      if (path === undefined) continue;
-      const recursive = /-[A-Za-z]*r/.test(command);
+    for (const path of tokens) {
       for (const key of [...this.files.keys()]) {
         if (key === path || (recursive && key.startsWith(path + "/"))) {
           this.files.delete(key);
