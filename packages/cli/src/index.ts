@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
 import { serveBocalHttp } from "@bocal/mcp";
 import { type CliArguments, parseArgs } from "./args.js";
+import { isSupportedHost } from "./platform.js";
 import { runOperatorCommand } from "./commands.js";
 import {
   configFingerprint,
@@ -75,6 +76,16 @@ function attemptedCommandLabel(argv: readonly string[]): string {
 }
 
 export async function runCli(argv: readonly string[]): Promise<number> {
+  if (!isSupportedHost(process.platform)) {
+    writeCliDiagnostic((line) => process.stderr.write(`${line}\n`), argv.includes("--json"), {
+      event: "cli.error",
+      command: "platform",
+      code: "PERMISSION_DENIED",
+      detail:
+        "Bocal supports macOS (arm64) and Linux (x86_64); this platform is not supported.",
+    });
+    return 1;
+  }
   let jsonOutput = argv.includes("--json");
   let commandName = attemptedCommandLabel(argv);
   if (isRootHostUser(process.geteuid?.())) {

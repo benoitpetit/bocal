@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { lstat, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -238,5 +238,29 @@ describe("private local control socket", () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(release).toHaveBeenCalled();
     expect(close).toHaveBeenCalled();
+  });
+});
+
+describe("socket path limits", () => {
+  it("refuses a socket path beyond the 104-byte darwin-safe limit", async () => {
+    const directory = await dataDirectory();
+    // build a nested path so that <dir>/bocal.sock exceeds 104 bytes
+    // The socket file is <dataDirectory>/bocal.sock (11 bytes): aim the
+    // directory at 94-97 bytes so the socket path lands in [105, 108] —
+    // inside the old Linux-style guard, outside the darwin limit.
+    let long = directory;
+    const pad = "n";
+    while ((long + "/bocal.sock").length < 105) {
+      if ((long + "/n/bocal.sock").length > 108) long += pad.repeat(Math.min(4, 105 - (long + "/bocal.sock").length));
+      else long = join(long, "n");
+    }
+    const oversized = long;
+    await mkdir(oversized, { recursive: true, mode: 0o700 });
+    const socketPath = join(oversized, "bocal.sock");
+    expect(Buffer.byteLength(socketPath)).toBeGreaterThanOrEqual(105);
+    expect(Buffer.byteLength(socketPath)).toBeLessThanOrEqual(108);
+    const server = new LocalControlServer({ dataDirectory: oversized, backend: backend() });
+    servers.push(server);
+    await expect(server.start()).rejects.toThrow(/104|socket path/i);
   });
 });
