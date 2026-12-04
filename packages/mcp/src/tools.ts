@@ -290,6 +290,13 @@ function auditPayload(
   for (const key of ["sandbox_id", "job_id", "terminal_id", "snapshot_id"] as const) {
     if (typeof args[key] === "string") payload[key] = args[key];
   }
+  // sandbox_create has no sandbox_id in its input; the created id comes back
+  // in the result, and the audit record must name the sandbox it created.
+  if (payload.sandbox_id === undefined) {
+    const nested = (result as { sandbox?: { sandbox_id?: unknown } } | undefined)?.sandbox
+      ?.sandbox_id;
+    if (typeof nested === "string") payload.sandbox_id = nested;
+  }
   if (typeof args.command === "string") payload.command = args.command;
   const paths = [args.path, args.new_path].filter((value): value is string => typeof value === "string");
   if (paths.length > 0) payload.paths = paths;
