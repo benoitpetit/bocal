@@ -11,6 +11,10 @@ export PATH
 # Add the upstream guest's cgroup2 mounts, device nodes and basic system setup.
 /usr/lib/kw/rc
 
+# Loopback is required for the bounded host-mediated port relay (M4).
+# PID 1 still has CAP_NET_ADMIN here; guest jobs run unprivileged and cannot change this.
+busybox ip link set lo up
+
 # Unkernel's pinned terminal server exposes the guest PTY API on vsock:1022.
 # Keep it separate from Bocal's GSP listener on vsock:5000.
 /usr/bin/kwbox tty serve >/dev/null 2>&1 &
