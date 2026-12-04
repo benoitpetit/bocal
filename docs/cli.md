@@ -286,6 +286,70 @@ BOCAL_HTTP_TOKEN='a-secret-of-at-least-16-characters' bocal serve --http --port 
 Never put this token in a URL or a log, and never expose this server on the
 public Internet.
 
+### `bocal audit list [--tool <tool>]`
+
+Reads the hash-chained audit log without a running daemon. Metadata only
+unless the operator set `audit.record_commands`. `--tool` filters by tool
+name; the 1000 newest records print, older ones are counted as truncated.
+
+```sh
+bocal audit list
+bocal audit list --tool sandbox_exec
+bocal audit list --json
+```
+
+### `bocal audit verify`
+
+Walks the chain over `audit.jsonl` and `audit.jsonl.1` and reports the first
+gap. Exit `0` when the chain is intact, `1` with the gap details otherwise.
+
+```sh
+bocal audit verify
+```
+
+### `bocal audit export <path>`
+
+Copies every record as JSONL to an absolute target path. Refuses to overwrite
+(`FILE_EXISTS`). The target is never opened through a symlink.
+
+```sh
+bocal audit export /tmp/audit-export.jsonl
+```
+
+### `bocal sandbox repo open <id> <source>`
+
+Streams the operator-configured repository named `source` (see
+`repo_sources`) into the **empty** workspace of the sandbox `id` and records
+the open-time index. The ignore subset always drops `.git`, `node_modules`,
+`target`, `.venv`, `.cache` and `.bocal-control`; files larger than the
+per-file limit are skipped and reported. Non-empty workspace or re-open:
+`CONFLICT`.
+
+```sh
+bocal sandbox repo open 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb demo
+```
+
+### `bocal sandbox repo diff <id>`
+
+Compares the current workspace against the open-time index and prints
+modified, added and deleted paths (with bounded unified diffs for text
+files). Read-only.
+
+```sh
+bocal sandbox repo diff 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb
+```
+
+### `bocal sandbox repo apply <id>`
+
+Writes the workspace diff back to the host repository. Requires the
+`allow_repo_apply` flag and the `repo.apply` capability; refuses with
+`CONFLICT` when a host file changed since open and never touches
+ignore-matched paths.
+
+```sh
+bocal sandbox repo apply 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb
+```
+
 ## Error codes
 
 Tool errors are returned with `isError: true` on the MCP side. Stable codes are

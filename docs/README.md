@@ -200,6 +200,22 @@ There is no MCP `set_policy` tool: policy is defined by the human operator,
 never by the agent. A request that exceeds a limit is refused with
 `QUOTA_EXCEEDED`, never silently downgraded.
 
+## Repository workspaces
+
+Open an operator-named repository into a fresh sandbox, let the agent work,
+diff, and apply the reviewed result back:
+
+```sh
+bocal sandbox create
+bocal sandbox repo open <sandbox-id> demo     # 'demo' comes from repo_sources
+bocal sandbox exec <sandbox-id> 'make test' --wait
+bocal sandbox repo diff <sandbox-id>
+bocal sandbox repo apply <sandbox-id>         # needs allow_repo_apply + repo.apply
+```
+
+The agent never sees a host path; the apply is refused when the host moved
+since open. See `docs/capabilities.md` for the bounds and the ignore subset.
+
 ## Audit trail
 
 Every mutating call an agent makes — create, exec, cancel, file mutations,

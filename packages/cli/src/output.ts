@@ -24,6 +24,9 @@ export type CliOutput =
   | { kind: "sandbox-file-list"; data: ToolOutput<"sandbox_file_list"> }
   | { kind: "sandbox-package-install"; data: ToolOutput<"sandbox_package_install"> }
   | { kind: "sandbox-network-request"; data: ToolOutput<"sandbox_network_request"> }
+  | { kind: "sandbox-repo-open"; data: ToolOutput<"sandbox_repo_open"> }
+  | { kind: "sandbox-repo-diff"; data: ToolOutput<"sandbox_repo_diff"> }
+  | { kind: "sandbox-repo-apply"; data: ToolOutput<"sandbox_repo_apply"> }
   | { kind: "audit-list"; data: { records: AuditRecord[]; truncated: number } }
   | { kind: "audit-verify"; data: AuditVerifyReport }
   | { kind: "audit-export"; data: { path: string; records: number } };
@@ -193,6 +196,30 @@ function humanOutput(output: CliOutput): string {
         `Installed ${output.data.name} ${output.data.version} into /workspace/.pkgs/${output.data.name}`,
         ...(output.data.bin ? [`Executable: ${output.data.bin}`] : []),
         `Files: ${output.data.files.length}`,
+      ].join("\n");
+    case "sandbox-repo-open":
+      return [
+        `Repository ${output.data.source} opened into the sandbox.`,
+        `Files: ${output.data.files} (${output.data.bytes} bytes)`,
+        `Digest: ${output.data.repo_digest}`,
+        ...(output.data.skipped.length > 0
+          ? [`Skipped: ${output.data.skipped.map((entry) => `${entry.path} (${entry.reason})`).join(", ")}`]
+          : []),
+      ].join("\n");
+    case "sandbox-repo-diff": {
+      const lines = output.data.changes.map((change) =>
+        `${change.kind.padEnd(8)} ${change.path}`,
+      );
+      return [
+        `Workspace vs ${output.data.repo_digest.slice(0, 12)}`,
+        ...(lines.length === 0 ? ["(no changes)"] : lines),
+        ...(output.data.truncated ? ["(truncated)"] : []),
+      ].join("\n");
+    }
+    case "sandbox-repo-apply":
+      return [
+        `Applied ${output.data.written} change(s) and ${output.data.deleted} deletion(s) to the host repository.`,
+        `Paths: ${output.data.relative_paths.join(", ") || "(none)"}`,
       ].join("\n");
     case "audit-list": {
       const rows = output.data.records.map((record) => [

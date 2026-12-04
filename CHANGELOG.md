@@ -11,6 +11,7 @@ Changelog conventions. **A public release is available**; see
 - A hash-chained, single-writer audit log: every mutating MCP tool call appends one JSONL record (tool, identifiers, effective isolation mode, outcome, error code, duration, byte counts) to `audit.jsonl` under the data directory, rotated once to `audit.jsonl.1`. `audit.record_commands: true` additionally records command strings and guest paths; URLs are never recorded.
 - `bocal audit list [--tool <tool>]`, `bocal audit verify` and `bocal audit export <path>`, available without a running daemon; `verify` reports the first gap of an edited chain and exits 1.
 - The `audit` operator config block (`enabled`, `record_commands`, `max_bytes`) and the `audit_writable` doctor check; audit write failures never change a tool outcome and surface as `audit.write_failed` log events.
+- Repository workspaces: `sandbox_repo_open`, `sandbox_repo_diff` and `sandbox_repo_apply` stream an operator-named repository into an empty workspace (ignore-subset filtered, bounded by `repo_max_files`/`repo_max_bytes`), diff the workspace against the open-time index and write the reviewed diff back to the host. Apply-back is the fourth privileged mode (`allow_repo_apply` + `repo.apply`), refuses on host changes since open (`CONFLICT`), and no tool input or output ever carries a host path.
 
 ## [0.2.2] — 2026-12-02
 

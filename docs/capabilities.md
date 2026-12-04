@@ -195,6 +195,32 @@ Read `bocal audit list` (optionally `--tool <tool>`), verify the chain and
 export JSONL with `bocal audit export <path>`; none of these require a
 running daemon.
 
+## Repository workspaces
+
+Three tools implement the coding-agent loop with no host path ever exposed to
+the agent: `sandbox_repo_open` streams an **operator-configured** repository
+(config key `repo_sources: [{ name, path }]`, resolved by label only) into an
+empty sandbox workspace; `sandbox_repo_diff` compares the workspace against
+the open-time index; `sandbox_repo_apply` writes the diff back to the host
+and requires **both** the operator flag `allow_repo_apply` and the
+`repo.apply` capability — the fourth privileged mode.
+
+| Config key | Default | Role |
+| --- | --- | --- |
+| `repo_sources` | `[]` | up to 8 named host repositories the agent may open |
+| `repo_max_files` | `4000` (cap 8192) | streamed file budget |
+| `repo_max_bytes` | `33554432` (cap 67108864) | streamed byte budget |
+| `repo_diff_max_bytes` | `262144` (cap 1048576) | diff text budget |
+| `repo_apply_max_bytes` | `8388608` (cap 33554432) | apply-back byte budget |
+
+Ignore rules are a gitignore subset (no negation) and always drop `.git`,
+`node_modules`, `target`, `.venv`, `.cache` and `.bocal-control`;
+ignore-matched paths never reach the host on apply. Open refuses a non-empty
+workspace and a re-open (`CONFLICT`). Apply recomputes the diff, refuses
+when any modified or deleted host file changed since open (`CONFLICT`),
+refuses symlink targets and honors `request_id` idempotence. A workspace
+mutation is audited; `sandbox_repo_diff` is read-only and not audited.
+
 ## Security and isolation
 
 Bocal is experimental and single-user. It is not designed as a boundary for

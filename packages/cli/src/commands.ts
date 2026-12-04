@@ -38,6 +38,9 @@ export const CLI_HELP = [
   "  sandbox shell <id> [--shell bash|sh|ash]",
   "  sandbox job <id> status|cancel <job-id>",
   "  sandbox file <id> read|write|list <path> [text]",
+  "  sandbox repo open <id> <source> Stream a configured repository into an empty sandbox",
+  "  sandbox repo diff <id>          Diff the workspace against the open-time index",
+  "  sandbox repo apply <id>         Apply the diff back to the host repository (repo.apply)",
   "  sandbox package install <id> <name> [version]",
   "  sandbox network request <id> <url> [--tunnel] [--method GET|HEAD]",
   "  serve --stdio                  Serve MCP over stdio through the daemon",
@@ -368,6 +371,40 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
         return 0;
       }
       throw new CoreError("INVALID_ARGUMENT", "Use file <id> read|write|list <path>.");
+    }
+    if (action === "repo") {
+      const verb = second;
+      if (verb === "open") {
+        const id = requiredId(first);
+        const source = third;
+        if (source === undefined) {
+          throw new CoreError("INVALID_ARGUMENT", "A repository source label is required.");
+        }
+        emit(context, {
+          kind: "sandbox-repo-open",
+          data: (await client.callTool("sandbox_repo_open", {
+            sandbox_id: id,
+            source,
+          })) as ToolOutput<"sandbox_repo_open">,
+        });
+        return 0;
+      }
+      const id = requiredId(first);
+      if (verb === "diff") {
+        emit(context, {
+          kind: "sandbox-repo-diff",
+          data: (await client.callTool("sandbox_repo_diff", { sandbox_id: id })) as never,
+        });
+        return 0;
+      }
+      if (verb === "apply") {
+        emit(context, {
+          kind: "sandbox-repo-apply",
+          data: (await client.callTool("sandbox_repo_apply", { sandbox_id: id })) as never,
+        });
+        return 0;
+      }
+      throw new CoreError("INVALID_ARGUMENT", "Use repo open <id> <source> | diff <id> | apply <id>.");
     }
     throw new CoreError("INVALID_ARGUMENT", "Unknown sandbox action.");
   } finally {

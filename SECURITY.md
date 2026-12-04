@@ -122,6 +122,17 @@ byte counts.
   logged, and surfaced by `bocal audit verify` and the `audit_writable`
   doctor check.
 
+## Repository workspaces
+
+Repository open/diff/apply keeps host paths out of every tool input and
+output: the agent names a repository by its operator-configured label, and
+apply-back is a fourth privileged mode (operator flag plus capability,
+audited). The apply conflict check refuses when a host file changed since the
+open, and ignore-matched paths never reach the host. Residual risks an
+operator accepts by enabling `repo.apply`: the guest content of the
+workspace is written into the named repository (review the diff first), and
+the host walk reads the repository directory (no symlink follows).
+
 ## Supported versions
 
 Bocal is publicly released and installable with `npm install --global bocal`.
