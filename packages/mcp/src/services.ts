@@ -31,6 +31,7 @@ import {
   validateOutput,
 } from "@bocal/protocol";
 import { AUDIT_FILE_NAME, AuditService } from "./audit.js";
+import { createForkService, type ForkService } from "./fork-service.js";
 import { createRepoService, type RepoService } from "./repo-service.js";
 import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
 import { SandboxListService } from "./list-cursors.js";
@@ -82,6 +83,7 @@ export interface BocalServices {
   readonly isolationMode: string | undefined;
   readonly audit: AuditService | null;
   readonly repo: RepoService;
+  readonly fork: ForkService;
   readonly sandboxes: SandboxManager;
   readonly jobs: JobManager;
   readonly files: FileService;
@@ -329,6 +331,14 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     diffMaxBytes: options.repoDiffMaxBytes ?? 262_144,
     applyMaxBytes: options.repoApplyMaxBytes ?? 8_388_608,
   });
+  const fork = createForkService({
+    snapshots,
+    sandboxes,
+    repo,
+    idempotencyStore,
+    clock,
+    logger,
+  });
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
       spec_version: SPEC_VERSION,
@@ -394,6 +404,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     isolationMode: options.hostIsolation?.mode,
     audit,
     repo,
+    fork,
     sandboxes,
     jobs,
     files,

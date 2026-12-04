@@ -51,6 +51,8 @@ export interface RepoService {
     input: ToolInput<"sandbox_repo_apply">,
   ): Promise<ToolOutput<"sandbox_repo_apply">>;
   forget(sandboxId: string): void;
+  /** Copies an open repository index onto a forked sandbox (M3). */
+  forkIndex(fromSandboxId: string, toSandboxId: string): void;
 }
 
 type SkipReason = "ignored" | "too-large";
@@ -479,6 +481,10 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
     },
     forget(sandboxId) {
       indexes.delete(sandboxId);
+    },
+    forkIndex(fromSandboxId, toSandboxId) {
+      const index = indexes.get(fromSandboxId);
+      if (index !== undefined) indexes.set(toSandboxId, index);
     },
   };
 }

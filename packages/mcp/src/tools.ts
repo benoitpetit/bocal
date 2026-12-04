@@ -44,6 +44,8 @@ const descriptions: Record<ToolName, string> = {
     "Perform an operator-allowlisted HTTPS request from the host proxy. tunnel: true needs network.tunnel and uses the tunnel allowlist and request budget.",
   sandbox_package_install:
     "Download a pinned APK from an operator source and extract verified files into /workspace/.pkgs. Requires package.install; does not grant guest root or guest network.",
+  sandbox_fork:
+    "Fork one sandbox into a ready child with an identical workspace, carrying forked_from and inheriting any open repository index. Requires the snapshot capability.",
   sandbox_repo_open:
     "Stream an operator-configured repository (by source label) into an empty guest workspace and record the open-time index. Host paths are never exposed; the ignore subset drops .git, node_modules, target, .venv, .cache and .bocal-control.",
   sandbox_repo_diff:
@@ -214,6 +216,13 @@ const annotations: Record<
     readOnlyHint: false,
     destructiveHint: true,
     idempotentHint: false,
+    openWorldHint: false,
+  },
+  sandbox_fork: {
+    title: "Fork a sandbox",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
     openWorldHint: false,
   },
   sandbox_repo_open: {
@@ -415,6 +424,7 @@ export function createServiceToolBackend(
         input.version,
         input.request_id,
       ),
+    sandbox_fork: async (input) => services.fork.fork(services.ownerId, input),
     sandbox_repo_open: async (input) => services.repo.open(services.ownerId, input),
     sandbox_repo_diff: async (input) => services.repo.diff(services.ownerId, input),
     sandbox_repo_apply: async (input) => services.repo.apply(services.ownerId, input),
