@@ -307,7 +307,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
   const mutations = createFileMutationService(jobs, sandboxes);
-  const snapshots = createSnapshotService(files, mutations, options.allowSnapshots === true);
+  const snapshots = createSnapshotService(files, mutations, options.allowSnapshots === true, sandboxes);
   const network = createNetworkService(networkAllowlist);
   const tunnel =
     options.tunnelService ??

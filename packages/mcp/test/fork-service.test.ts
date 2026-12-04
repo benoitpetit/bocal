@@ -260,3 +260,39 @@ describe("fork service", () => {
     expect(second.sandbox.sandbox_id).toBe(first.sandbox.sandbox_id);
   });
 });
+
+describe("fork hardening", () => {
+  it("survives more forks than the snapshot capacity", async () => {
+    const h = await harness();
+    const parentId = await seed(h, { "/workspace/notes.md": "old\n" });
+    for (let index = 0; index < 33; index += 1) {
+      const output = await h.fork.fork(OWNER, { sandbox_id: parentId });
+      expect(output.sandbox.forked_from).toBe(parentId);
+      await h.sandboxes.destroy(OWNER, output.sandbox.sandbox_id);
+    }
+  });
+
+  it("evicts snapshots of destroyed sandboxes", async () => {
+    const h = await harness();
+    // Each iteration: create a small sandbox, snapshot it, destroy it. The
+    // prune at create time must evict the dead sandbox's snapshot so the
+    // 32-snapshot capacity never exhausts.
+    for (let index = 0; index < 33; index += 1) {
+      const created = await h.sandboxes.create(OWNER, { memory_mib: 8 });
+      const sandboxId = created.sandbox_id;
+      const deadline = Date.now() + 2_000;
+      while (Date.now() < deadline) {
+        const status = await h.sandboxes.status(OWNER, sandboxId);
+        if (status.sandbox.state === "ready") break;
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      await h.files.write(OWNER, {
+        sandbox_id: sandboxId,
+        path: "/workspace/a.txt",
+        data_b64: Buffer.from(`a${index}\n`, "utf8").toString("base64"),
+      });
+      await h.snapshots.create(OWNER, sandboxId);
+      await h.sandboxes.destroy(OWNER, sandboxId);
+    }
+  });
+});

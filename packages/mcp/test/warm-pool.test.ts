@@ -61,3 +61,31 @@ describe("warm pool", () => {
     expect(await pool.take()).toBeUndefined();
   });
 });
+
+describe("warm pool hardening", () => {
+  it("replaces a pooled sandbox destroyed before handout", async () => {
+    const clock = new SystemClock();
+    const manager = sandboxes(clock);
+    const pool = createWarmPool({ sandboxes: manager, ownerId: OWNER, clock, size: 1 });
+    await pool.fill();
+    const listed = await manager.list(OWNER);
+    for (const entry of listed) {
+      if (entry.state !== "destroyed") await manager.destroy(OWNER, entry.sandbox_id);
+    }
+    expect(await pool.take()).toBeUndefined();
+    await pool.fill();
+    expect(pool.pendingCount()).toBe(1);
+    expect(await pool.take()).not.toBeUndefined();
+  });
+
+  it("never hands the same sandbox to two concurrent takes", async () => {
+    const clock = new SystemClock();
+    const manager = sandboxes(clock);
+    const pool = createWarmPool({ sandboxes: manager, ownerId: OWNER, clock, size: 2 });
+    await pool.fill();
+    const [a, b, c] = await Promise.all([pool.take(), pool.take(), pool.take()]);
+    const handed = [a, b, c].filter((entry) => entry !== undefined);
+    expect(new Set(handed.map((entry) => entry.sandbox_id)).size).toBe(handed.length);
+    expect(handed.length).toBe(2);
+  });
+});

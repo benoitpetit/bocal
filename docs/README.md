@@ -171,7 +171,8 @@ MCP. The most useful settings:
 | `network_allowlist` | `[]` | HTTPS origins allowed, required when `network` is `allowlist` |
 | `host_isolation` | `"best-effort"` | `"required"` fails the start if hardening is unavailable |
 | `audit` | `{ enabled: true, record_commands: false, max_bytes: 8388608 }` | hash-chained audit log of every mutating call; `record_commands` adds command strings and guest paths (never URLs) |
-| `max_sandboxes` | `1` | maximum number of sandboxes (cap 2) |
+| `max_sandboxes` | `2` | maximum number of sandboxes (cap 8) |
+| `warm_sandboxes` | `0` | pre-booted sandboxes handed out ready (cap 2) |
 | `max_concurrent_jobs` | `1` | maximum number of concurrent jobs (cap 2) |
 | `memory_mib_max` | `256` | maximum guest memory |
 | `ttl_ms_max` | `900000` | maximum sandbox lifetime (15 min) |

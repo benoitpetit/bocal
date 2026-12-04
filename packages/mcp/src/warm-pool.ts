@@ -24,10 +24,21 @@ export function createWarmPool(options: WarmPoolOptions): WarmPool {
   const tracked = new Set<string>();
   let filling = false;
 
+  /** Drops tracked ids that failed, were swept or were destroyed out-of-band. */
+  async function prune(): Promise<void> {
+    for (const sandboxId of [...tracked]) {
+      const status = await options.sandboxes.status(options.ownerId, sandboxId).catch(() => undefined);
+      if (status === undefined || status.sandbox.state === "destroyed" || status.sandbox.state === "failed" || status.sandbox.state === "stopping") {
+        tracked.delete(sandboxId);
+      }
+    }
+  }
+
   async function fill(): Promise<void> {
     if (filling) return;
     filling = true;
     try {
+      await prune();
       while (tracked.size < options.size) {
         const created = await options.sandboxes
           .create(options.ownerId, options.createInput ?? {})
@@ -46,13 +57,21 @@ export function createWarmPool(options: WarmPoolOptions): WarmPool {
 
   return {
     async take() {
-      for (const sandboxId of tracked) {
+      await prune();
+      for (const sandboxId of [...tracked]) {
+        // Claim synchronously: two overlapping creates must never receive the
+        // same warm sandbox. A claimed id that turns out not ready is dropped;
+        // the refill replaces it.
+        tracked.delete(sandboxId);
         const status = await options.sandboxes.status(options.ownerId, sandboxId).catch(() => undefined);
         if (status === undefined || status.sandbox.state !== "ready") continue;
-        tracked.delete(sandboxId);
-        const rearmed = options.sandboxes.rearmTtl(options.ownerId, sandboxId);
-        void fill().catch(() => undefined);
-        return rearmed;
+        try {
+          const rearmed = options.sandboxes.rearmTtl(options.ownerId, sandboxId);
+          void fill().catch(() => undefined);
+          return rearmed;
+        } catch {
+          continue;
+        }
       }
       return undefined;
     },

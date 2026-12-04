@@ -358,9 +358,12 @@ export function createServiceToolBackend(
   const handlers: ToolHandlers = {
     sandbox_capabilities: async () => services.capabilities(),
     sandbox_create: async (input) => {
-      // A warm handout never serves a retried create: the same request_id
-      // must not consume a second pre-booted sandbox.
-      if (input.request_id === undefined && services.warm) {
+      // A warm handout never serves a retried create (the same request_id
+      // must not consume a second pre-booted sandbox) and never serves a
+      // create with explicit options: the caller would silently receive the
+      // pool's create profile instead of its own.
+      const hasExplicitOptions = Object.keys(input).some((key) => key !== "request_id");
+      if (input.request_id === undefined && !hasExplicitOptions && services.warm) {
         const warm = await services.warm.take();
         if (warm) return { sandbox: warm };
       }

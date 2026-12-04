@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { CoreError, type FileService } from "@bocal/core";
+import { CoreError, type FileService, type SandboxManager } from "@bocal/core";
 import type { FileMutationService } from "./file-mutations.js";
 
 interface SnapshotFile {
@@ -48,17 +48,42 @@ export function createSnapshotService(
   files: FileService,
   mutations: FileMutationService,
   enabled = false,
+  sandboxes?: SandboxManager,
 ): SnapshotService {
   const snapshots = new Map<string, Snapshot>();
+
+  // Snapshots pin guest file bytes; without eviction, 32 forks (or creates)
+  // exhaust the capacity for the daemon's remaining lifetime. Oldest entries
+  // whose sandbox no longer exists go first, then plain oldest-first LRU.
+  function evict(ownerId: string): void {
+    while (snapshots.size >= MAX_SNAPSHOTS) {
+      const oldest = snapshots.keys().next().value;
+      if (oldest === undefined) return;
+      snapshots.delete(oldest);
+      void ownerId;
+    }
+  }
 
   return {
     async create(ownerId, sandboxId) {
       if (!enabled) {
         throw new CoreError("UNSUPPORTED_CAPABILITY", "Workspace snapshots are not enabled.");
       }
-      if (snapshots.size >= MAX_SNAPSHOTS) {
-        throw new CoreError("QUOTA_EXCEEDED", "Snapshot capacity is exhausted.");
+      if (sandboxes !== undefined) {
+        for (const [snapshotId, snapshot] of [...snapshots.entries()]) {
+          const status = await sandboxes.status(snapshot.ownerId, snapshot.sandboxId).catch(
+            () => undefined,
+          );
+          if (
+            status === undefined ||
+            status.sandbox.state === "destroyed" ||
+            status.sandbox.state === "failed"
+          ) {
+            snapshots.delete(snapshotId);
+          }
+        }
       }
+      evict(ownerId);
       const collected = new Map<string, SnapshotFile>();
       const pending = ["/workspace"];
       let totalBytes = 0;

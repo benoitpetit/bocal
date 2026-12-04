@@ -1101,3 +1101,22 @@ describe("warm handout wiring", () => {
     await services.shutdown();
   }, 15_000);
 });
+
+describe("warm handout option match", () => {
+  it("never hands out when the caller passes create options", async () => {
+    const { client, services } = await connectTools({
+      warmSandboxes: 1,
+      maxSandboxes: 4,
+      warmCreateInput: { memory_mib: 64 },
+    });
+    const explicit = structured<{ sandbox: { state: string } }>(
+      await client.callTool({
+        name: "sandbox_create",
+        arguments: { memory_mib: 128 },
+      }),
+    ).sandbox;
+    expect(explicit.state).toBe("creating");
+    await client.close();
+    await services.shutdown();
+  }, 15_000);
+});
