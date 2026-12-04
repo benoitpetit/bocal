@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 import {
   CapabilitySchema,
+  ChunkSchema,
+  SequenceSchema,
   ErrorInfoSchema,
   FrameIdSchema,
   GSP_V02_VERSION,
@@ -266,6 +268,18 @@ export const IpcEventSchema = z.discriminatedUnion("event", [
     generation: generationSchema,
     event: z.literal("gsp.message"),
     payload: z.strictObject({ message: GspV02MessageSchema }),
+  }),
+  z.strictObject({
+    v: z.literal(1),
+    type: z.literal("event"),
+    request_id: z.uuid(),
+    generation: generationSchema,
+    event: z.literal("port.data"),
+    payload: z.strictObject({
+      relay_id: FrameIdSchema,
+      seq: SequenceSchema,
+      data_b64: ChunkSchema,
+    }),
   }),
   z.strictObject({
     v: z.literal(1),

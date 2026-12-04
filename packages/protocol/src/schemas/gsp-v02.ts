@@ -13,11 +13,14 @@ import {
   ExecCancelRequestSchema,
   ExecChunkEventSchema,
   ExecResponsePayloadSchema,
+  ChunkSchema,
   ExecStartRequestSchema,
   FrameIdSchema,
   FsListChunkEventSchema,
   PortDataEventSchema,
   FsListRequestSchema,
+  PortPublishRequestSchema,
+  SequenceSchema,
   PortWriteRequestSchema,
   FsReadChunkEventSchema,
   FsReadRequestSchema,
@@ -74,6 +77,7 @@ export const GspV02RequestSchema = z.union([
   useV02Envelope(FsWriteCommitRequestSchema),
   useV02Envelope(FsWriteAbortRequestSchema),
   useV02Envelope(FsListRequestSchema),
+  useV02Envelope(PortPublishRequestSchema),
   useV02Envelope(PortWriteRequestSchema),
   GspV02ShutdownRequestSchema,
 ]);
@@ -141,3 +145,5 @@ export type GspV02Request = z.infer<typeof GspV02RequestSchema>;
 export type GspV02Event = z.infer<typeof GspV02EventSchema>;
 export type GspV02Response = z.infer<typeof GspV02ResponseSchema>;
 export type GspV02Message = z.infer<typeof GspV02MessageSchema>;
+
+export { ChunkSchema, SequenceSchema } from "./gsp.js";

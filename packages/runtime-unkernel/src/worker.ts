@@ -325,6 +325,21 @@ async function forwardGuestMessage(
     });
     return;
   }
+  if (message.type === "event" && message.op === "port.data" && generation !== undefined) {
+    await sendIpc({
+      v: 1,
+      type: "event",
+      request_id: randomUUID(),
+      generation,
+      event: "port.data",
+      payload: {
+        relay_id: message.payload.relay_id,
+        seq: message.payload.seq,
+        data_b64: message.payload.data_b64,
+      },
+    });
+    return;
+  }
   const pending = pendingGspRequests.get(message.id);
   if (!pending || generation === undefined) {
     throw new Error("Guest sent a GSP frame without a pending IPC request.");

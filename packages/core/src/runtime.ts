@@ -96,6 +96,10 @@ export interface RuntimeInstance {
   destroy(): Promise<StopEvidence>;
   snapshot?(signal: AbortSignal): Promise<SnapshotArtifact>;
   restore?(artifact: SnapshotArtifact, signal: AbortSignal): Promise<void>;
+  /** Host-mediated loopback port relay (M4). */
+  publishPort?(guestPort: number, onData: (seq: number, data_b64: string) => void): Promise<{ relay_id: string }>;
+  writePort?(relayId: string, data: Uint8Array): Promise<void>;
+  closePort?(relayId: string): void;
 }
 
 export interface RuntimeAdapter {

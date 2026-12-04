@@ -94,6 +94,13 @@ export const FsWriteChunkRequestSchema = z.strictObject({
     data_b64: ChunkSchema,
   }),
 });
+export const PortPublishRequestSchema = z.strictObject({
+  v: z.literal(1),
+  type: z.literal("request"),
+  id: FrameIdSchema,
+  op: z.literal("port.publish"),
+  payload: z.strictObject({ guest_port: z.number().int().min(1024).max(65_535) }),
+});
 export const PortWriteRequestSchema = z.strictObject({
   v: z.literal(1),
   type: z.literal("request"),
@@ -141,6 +148,7 @@ export const GspRequestSchema = z.union([
   FsWriteCommitRequestSchema,
   FsWriteAbortRequestSchema,
   FsListRequestSchema,
+  PortPublishRequestSchema,
   PortWriteRequestSchema,
 ]);
 

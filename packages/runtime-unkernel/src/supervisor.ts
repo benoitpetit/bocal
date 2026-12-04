@@ -267,6 +267,7 @@ export class WorkerSupervisor {
   private readonly abandonedRequestIds = new Set<string>();
   private readonly gspByIpcRequest = new Map<string, string>();
   private readonly ipcByGspId = new Map<string, string>();
+  private readonly portDataListeners = new Set<(payload: { relay_id: string; seq: number; data_b64: string }) => void>();
   private readonly gspListeners = new Set<(message: GspV02Message) => void>();
   private workerResourceControl: WorkerHostResourceControl = "none";
   private workerHostIsolation: HostIsolationStatus = "disabled";
@@ -576,6 +577,11 @@ export class WorkerSupervisor {
   onGspMessage(listener: (message: GspV02Message) => void): () => void {
     this.gspListeners.add(listener);
     return () => this.gspListeners.delete(listener);
+  }
+
+  onPortData(listener: (payload: { relay_id: string; seq: number; data_b64: string }) => void): () => void {
+    this.portDataListeners.add(listener);
+    return () => this.portDataListeners.delete(listener);
   }
 
   /** A guest poweroff after runtime.shutdown is an expected child exit. */
@@ -943,6 +949,12 @@ export class WorkerSupervisor {
   private acceptEvent(event: Extract<IpcMessage, { type: "event" }>): void {
     if (event.event === "net.request") {
       void this.handleNetRequest(event);
+      return;
+    }
+    if (event.event === "port.data") {
+      for (const listener of this.portDataListeners) {
+        listener(event.payload as { relay_id: string; seq: number; data_b64: string });
+      }
       return;
     }
     const expectedGspId = this.gspByIpcRequest.get(event.request_id);

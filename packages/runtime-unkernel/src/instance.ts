@@ -271,6 +271,8 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
   private readyPromise: Promise<GuestInfo> | undefined;
   private destroyPromise: Promise<StopEvidence> | undefined;
   private guestInfo: GuestInfo | undefined;
+  private readonly portRelays = new Map<string, (seq: number, data_b64: string) => void>();
+  private readonly unsubscribePortData: () => void;
 
   constructor(
     private readonly supervisor: WorkerSupervisor,
@@ -286,6 +288,9 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
       }
     });
     this.unsubscribeGsp = this.supervisor.onGspMessage((message) => this.client.accept(message));
+    this.unsubscribePortData = this.supervisor.onPortData((payload) => {
+      this.portRelays.get(payload.relay_id)?.(payload.seq, payload.data_b64);
+    });
   }
 
   /** Host-process diagnostics for local gate tests; not part of the core runtime contract. */
@@ -720,6 +725,38 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     }
   }
 
+  async publishPort(
+    guestPort: number,
+    onData: (seq: number, data_b64: string) => void,
+  ): Promise<{ relay_id: string }> {
+    this.assertReady();
+    const response = await this.requireSuccess(
+      await this.requestGsp("port.publish", { guest_port: guestPort }),
+    );
+    const relayId = (response.payload as { relay_id?: string } | undefined)?.relay_id;
+    if (typeof relayId !== "string") {
+      throw new CoreError("RUNTIME_LOST", "Guest port relay response missed the relay id.");
+    }
+    this.portRelays.set(relayId, onData);
+    return { relay_id: relayId };
+  }
+
+  async writePort(relayId: string, data: Uint8Array): Promise<void> {
+    this.assertReady();
+    if (!this.portRelays.has(relayId)) {
+      throw new CoreError("NOT_FOUND", "The port relay is not open in this sandbox.");
+    }
+    await this.requestGsp("port.write", {
+      relay_id: relayId,
+      seq: 0,
+      data_b64: Buffer.from(data).toString("base64"),
+    });
+  }
+
+  closePort(relayId: string): void {
+    this.portRelays.delete(relayId);
+  }
+
   destroy(): Promise<StopEvidence> {
     if (this.phase === "stopped") return Promise.resolve("runtime_stopped");
     if (this.destroyPromise) return this.destroyPromise;
@@ -741,6 +778,8 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
       }
       this.client.close("Runtime instance is stopping.");
       this.unsubscribeGsp();
+      this.unsubscribePortData();
+      this.portRelays.clear();
       const result = await this.supervisor.destroy().catch((): WorkerStopResult => "unconfirmed");
       this.phase = result === "runtime_stopped" ? "stopped" : "lost";
       if (result === "unconfirmed") this.destroyPromise = undefined;
