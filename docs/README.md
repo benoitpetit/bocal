@@ -25,6 +25,14 @@ required.
 - [Lifetime and data](#lifetime-and-data)
 - [Further reading](#further-reading)
 
+## Try it in the browser
+
+[bocal.devbyben.fr/try](https://bocal.devbyben.fr/try) boots the pinned
+Alpine image in a browser tab and runs real commands over GSP/0.2 — no
+daemon, no MCP and no network in the guest. It needs Chromium 137+ with JSPI
+and loads an 11 MB image on demand; other browsers keep the site's scripted
+demo.
+
 ## Platforms
 
 Bocal runs on **Linux x86_64** (verified reference: namespaces, cgroups,
