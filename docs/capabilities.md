@@ -195,6 +195,19 @@ Read `bocal audit list` (optionally `--tool <tool>`), verify the chain and
 export JSONL with `bocal audit export <path>`; none of these require a
 running daemon.
 
+## Signed third-party images
+
+Operators can install guest images signed with Ed25519 by a configured trust
+key (`image_trust_keys`): `bocal image fetch <name> --from <path-or-https-directory>`
+verifies the manifest signature, the rootfs digest and the size caps, then
+caches the image with a provenance record. `allowed_images` accepts third-party
+names, optionally pinned as `name@sha256`. The manifest's `runtime_version`
+is pinned to the compiled unkernel runtime — that pin is the guest-agent ABI
+check — and limits hints in a manifest are advisory metadata only: they are
+recorded in the provenance and never applied. The official image keeps its
+compiled-in trust root; trust keys never leave the operator config, and no
+MCP tool can add one.
+
 ## Fork and warm sandboxes
 
 `sandbox_fork` copies a sandbox in one atomic call: the child carries

@@ -83,6 +83,18 @@ caching. Only the image `bocal-unkernel-aarch64-v1` is allowed.
 bocal image fetch bocal-unkernel-aarch64-v1
 ```
 
+### `bocal image fetch <name> --from <path-or-https-directory>`
+
+Fetches a **signed third-party** image. The manifest must carry an Ed25519
+signature by a key listed in `image_trust_keys`; the rootfs digest and the
+size caps are enforced; a provenance record (signer, manifest digest, source)
+is cached alongside. Untrusted or unsigned sources are refused
+`PERMISSION_DENIED`.
+
+```sh
+bocal image fetch demo --from /path/to/image-directory
+```
+
 ### `bocal image verify <id>`
 
 Re-verifies the integrity of an image already in the cache against the pinned

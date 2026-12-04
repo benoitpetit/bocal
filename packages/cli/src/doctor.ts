@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { HostIsolation } from "@bocal/protocol";
 import { UnkernelRuntimeAdapter } from "@bocal/runtime-unkernel";
 import { AUDIT_FILE_NAME } from "@bocal/mcp";
+import { decodeTrustKeys, parseImageIdEntry } from "./third-party-images.js";
 import type { OperatorConfig } from "./config.js";
 import { listImages } from "./images.js";
 import { readSecurityContext, type SecurityContext } from "./security-profile.js";
@@ -267,16 +268,68 @@ export async function inspectDoctor(options: {
     mandatoryAccessControlCheck(mandatoryAccessControl),
     await auditWritableCheck(config, options.dataDirectory),
   ];
-  const [image] = await listImages({ dataDirectory: options.dataDirectory });
+  const trustKeys = decodeTrustKeys(options.config?.image_trust_keys ?? []);
+  const digestPins = new Map<string, string>();
+  for (const entry of options.config?.allowed_images ?? []) {
+    const parsed = parseImageIdEntry(entry);
+    if (parsed.digestPin !== undefined) digestPins.set(parsed.name, parsed.digestPin);
+  }
+  const images = await listImages({
+    dataDirectory: options.dataDirectory,
+    thirdParty: { trustKeys, digestPins },
+  });
+  const officialImage = images.find((entry) => entry.id === "bocal-unkernel-aarch64-v1");
+  const thirdPartyVerified = images.filter(
+    (entry) => entry.id !== "bocal-unkernel-aarch64-v1" && entry.status === "verified",
+  );
+  const thirdPartyInvalid = images.filter(
+    (entry) => entry.id !== "bocal-unkernel-aarch64-v1" && entry.status === "invalid",
+  );
+  const signerByName = new Map<string, string>();
+  for (const entry of thirdPartyVerified) {
+    try {
+      const provenanceBytes = await (
+        await import("node:fs/promises")
+      ).readFile(
+        join(options.dataDirectory, "images", entry.id, "provenance.json"),
+        "utf8",
+      );
+      signerByName.set(entry.id, (JSON.parse(provenanceBytes) as { signer?: string }).signer ?? "unknown");
+    } catch {
+      signerByName.set(entry.id, "unknown");
+    }
+  }
+  const thirdPartyDetail = [
+    ...thirdPartyVerified.map(
+      (entry) => `Signed third-party image ${entry.id} (signer ${signerByName.get(entry.id)}) passed integrity checks.`,
+    ),
+    ...thirdPartyInvalid.map(
+      (entry) => `Signed third-party image ${entry.id} failed its signature or integrity checks.`,
+    ),
+  ];
+  const image = officialImage;
+  const defaultName = parseImageIdEntry(options.config?.allowed_images[0] ?? "bocal-unkernel-aarch64-v1").name;
+  const defaultStatus = images.find((entry) => entry.id === defaultName)?.status ?? "missing";
+  const imageStatus: DoctorStatus =
+    thirdPartyInvalid.length > 0 || images.some((entry) => entry.status === "invalid")
+      ? "invalid"
+      : defaultStatus === "verified"
+        ? "ok"
+        : defaultStatus;
+  const officialDetail =
+    image?.status === "verified"
+      ? `The pinned ${image.id} image (${image.arch}, ${image.runtime}) and local asset passed integrity checks.`
+      : image?.status === "invalid"
+        ? `The cached ${image?.id} image failed its pinned integrity checks.`
+        : `The pinned ${image?.id} (${image?.arch}) image is not installed. Run 'bocal image fetch ${image?.id}' when the official release is available, or build it locally; doctor never downloads or builds implicitly.`;
   const imageCheck: DoctorCheck = {
     name: "image",
-    status: image?.status === "verified" ? "ok" : (image?.status ?? "missing"),
-    detail:
-      image?.status === "verified"
-        ? `The pinned ${image.id} image (${image.arch}, ${image.runtime}) and local asset passed integrity checks.`
-        : image?.status === "invalid"
-          ? `The cached ${image?.id} image failed its pinned integrity checks.`
-          : `The pinned ${image?.id} (${image?.arch}) image is not installed. Run 'bocal image fetch ${image?.id}' when the official release is available, or build it locally; doctor never downloads or builds implicitly.`,
+    status: imageStatus,
+    detail: [
+      officialDetail,
+      ...thirdPartyDetail,
+      ...(thirdPartyVerified.length > 0 || thirdPartyInvalid.length > 0 ? [] : []),
+    ].join(" "),
   };
   const guestBoot =
     image?.status === "verified"

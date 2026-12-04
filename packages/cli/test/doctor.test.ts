@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseOperatorConfig } from "../src/config.js";
+import { UNKERNEL_RUNTIME_VERSION } from "@bocal/protocol";
 import { auditWritableCheck, inspectDoctor } from "../src/doctor.js";
 
 const scratchDirectories: string[] = [];
@@ -147,5 +148,90 @@ describe("doctor repo_apply", () => {
     expect(report.checks.find((check) => check.name === "repo_apply")).toMatchObject({
       status: "ok",
     });
+  });
+});
+
+describe("doctor third-party images", () => {
+  it("reports a fetched third-party image ok and names its signer", async () => {
+    const { generateKeyPairSync, createHash, createPrivateKey, sign } = await import("node:crypto");
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-tp-"));
+    scratchDirectories.push(directory);
+    const keys = generateKeyPairSync("ed25519");
+    const publicDer = keys.publicKey.export({ format: "der", type: "spki" }) as Buffer;
+    const rootfs = Buffer.from("third party rootfs");
+    const manifest = {
+      id: "demo",
+      arch: "aarch64",
+      runtime: "unkernel",
+      runtime_version: UNKERNEL_RUNTIME_VERSION,
+      guest_protocol: "GSP/0.2",
+      image_digest: "e".repeat(64),
+      rootfs: {
+        file: "bocal.erofs",
+        size_bytes: rootfs.length,
+        sha256: createHash("sha256").update(rootfs).digest("hex"),
+        source: "fixture",
+        version: "1.0.0",
+        license: "MIT",
+      },
+      signer: "demo-key",
+      signature: "",
+    };
+    delete (manifest as Record<string, unknown>).signature;
+    const canonical = Buffer.from(
+      (await import("@bocal/protocol")).canonicalJson(manifest),
+      "utf8",
+    );
+    const signature = sign(
+      null,
+      canonical,
+      createPrivateKey({ key: keys.privateKey.export({ format: "der", type: "pkcs8" }) as Buffer, format: "der", type: "pkcs8" }),
+    );
+    const imagesDirectory = join(directory, "images", "demo");
+    const fs = await import("node:fs/promises");
+    await fs.mkdir(imagesDirectory, { recursive: true, mode: 0o700 });
+    const manifestBytes = Buffer.from(
+      JSON.stringify({ ...manifest, signature: signature.toString("base64") }),
+      "utf8",
+    );
+    await fs.writeFile(join(imagesDirectory, "manifest.json"), manifestBytes, { mode: 0o600 });
+    await fs.writeFile(join(imagesDirectory, "bocal.erofs"), rootfs, { mode: 0o600 });
+    await fs.writeFile(
+      join(imagesDirectory, "provenance.json"),
+      JSON.stringify({
+        image_id: "demo",
+        manifest_sha256: createHash("sha256").update(manifestBytes).digest("hex"),
+        signer: "demo-key",
+        source: "fixture",
+        fetched_at: new Date().toISOString(),
+      }),
+      { mode: 0o600 },
+    );
+
+    const report = await inspectDoctor({
+      dataDirectory: directory,
+      config: parseOperatorConfig({
+        allowed_images: ["demo", "bocal-unkernel-aarch64-v1"],
+        image_trust_keys: [{ name: "demo-key", public_key: publicDer.toString("base64") }],
+      }),
+    });
+    const imageCheck = report.checks.find((check) => check.name === "image");
+    expect(imageCheck).toMatchObject({ status: "ok" });
+    expect(imageCheck?.detail).toContain("demo-key");
+  });
+
+  it("reports a tampered third-party image invalid", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-tampered-"));
+    scratchDirectories.push(directory);
+    const fs = await import("node:fs/promises");
+    const imagesDirectory = join(directory, "images", "demo");
+    await fs.mkdir(imagesDirectory, { recursive: true, mode: 0o700 });
+    await fs.writeFile(join(imagesDirectory, "manifest.json"), Buffer.from('{"id":"demo"}'), { mode: 0o600 });
+    await fs.writeFile(join(imagesDirectory, "bocal.erofs"), Buffer.from("x"), { mode: 0o600 });
+    await fs.writeFile(join(imagesDirectory, "provenance.json"), Buffer.from("{}"), { mode: 0o600 });
+
+    const report = await inspectDoctor({ dataDirectory: directory });
+    const imageCheck = report.checks.find((check) => check.name === "image");
+    expect(imageCheck).toMatchObject({ status: "invalid" });
   });
 });

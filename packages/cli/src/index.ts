@@ -144,7 +144,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     if (args.command === "image-list") {
       writeCliOutput((line) => process.stdout.write(`${line}\n`), args.json, {
         kind: "image-list",
-        data: await listImages({ dataDirectory }),
+        data: await listImages({ dataDirectory, thirdParty: buildThirdPartyContext(config) }),
       });
       return 0;
     }
