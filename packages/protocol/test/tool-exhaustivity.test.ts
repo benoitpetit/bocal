@@ -14,6 +14,7 @@ describe("contract exhaustiveness", () => {
 
   it("detects generated schema files that are no longer produced", async () => {
     const buildDirectory = fileURLToPath(new URL("../../../.build/", import.meta.url));
+    mkdirSync(buildDirectory, { recursive: true });
     const directory = mkdtempSync(join(buildDirectory, "bocal-schemas-"));
     for (const [relativePath, schema] of Object.entries(protocol.SCHEMA_DOCUMENTS)) {
       const path = join(directory, relativePath);
