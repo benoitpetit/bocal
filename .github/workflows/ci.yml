@@ -133,7 +133,7 @@ jobs:
         run: pnpm test:ci-policy
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 240
     permissions:
       contents: read

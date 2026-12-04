@@ -140,7 +140,7 @@ export function checkCiWorkflow(source) {
       [
         "macos",
         {
-          runsOn: "macos-14",
+          runsOn: "macos-latest",
           allowedCommands: new Set([
             "pnpm install --frozen-lockfile",
             "pnpm typecheck",
