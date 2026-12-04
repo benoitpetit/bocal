@@ -44,6 +44,8 @@ export interface AuditServiceOptions {
   clock: Clock;
   maxBytes?: number;
   recordCommands?: boolean;
+  /** Read-only consumers (CLI list/verify/export) must not create the file. */
+  create?: boolean;
   onFailure?: (reason: string) => void;
 }
 
@@ -89,6 +91,7 @@ export class AuditService {
   private readonly maxBytes: number;
   private readonly recordCommands: boolean;
   private readonly onFailure?: (reason: string) => void;
+  private readonly create: boolean;
   private readonly auditPath: string;
   private readonly clock: Clock;
   private failures = 0;
@@ -102,6 +105,7 @@ export class AuditService {
     this.clock = options.clock;
     this.maxBytes = options.maxBytes ?? 8_388_608;
     this.recordCommands = options.recordCommands ?? false;
+    this.create = options.create ?? true;
     if (options.onFailure !== undefined) this.onFailure = options.onFailure;
   }
 
@@ -151,23 +155,26 @@ export class AuditService {
       if (code === "ENOENT" || code === "EISDIR") return;
       throw error;
     }
-    const complete = raw.endsWith("\n") ? raw.slice(0, -1) : raw.slice(0, raw.lastIndexOf("\n") + 1);
-    const lines = complete.length === 0 ? [] : complete.slice(0, -1).split("\n");
+    let kept = raw;
+    if (!raw.endsWith("\n")) {
+      // A tail without its newline is a crash-torn partial line: keep only
+      // the complete lines before it and truncate the partial bytes away.
+      kept = raw.slice(0, raw.lastIndexOf("\n") + 1);
+      const handle = await open(this.auditPath, constants.O_WRONLY | constants.O_NOFOLLOW);
+      try {
+        await handle.truncate(kept.length);
+      } finally {
+        await handle.close();
+      }
+    }
+    const lines = kept.length === 0 ? [] : kept.slice(0, -1).split("\n");
     for (const line of lines) {
       const record = parseRecord(line);
       if (record === undefined) break;
       this.lastSeq = record.seq;
       this.lastDigest = record.sha256;
     }
-    this.currentSize = Buffer.byteLength(complete, "utf8");
-    if (complete.length !== raw.length) {
-      const handle = await open(this.auditPath, constants.O_WRONLY | constants.O_NOFOLLOW);
-      try {
-        await handle.truncate(complete.length);
-      } finally {
-        await handle.close();
-      }
-    }
+    this.currentSize = Buffer.byteLength(kept, "utf8");
   }
 
   private async ensureHandle(): Promise<void> {
@@ -175,7 +182,10 @@ export class AuditService {
     try {
       this.handle = await open(
         this.auditPath,
-        constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW,
+        constants.O_WRONLY |
+          constants.O_APPEND |
+          constants.O_NOFOLLOW |
+          (this.create ? constants.O_CREAT : 0),
         0o600,
       );
       const info = await this.handle.stat();

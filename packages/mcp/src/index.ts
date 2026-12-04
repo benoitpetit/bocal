@@ -1,3 +1,4 @@
+export * from "./audit.js";
 export * from "./file-mutations.js";
 export * from "./http.js";
 export * from "./list-cursors.js";

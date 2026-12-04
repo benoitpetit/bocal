@@ -15,7 +15,8 @@ export type CliCommand =
   | { command: "serve-stdio" }
   | { command: "serve-http"; port: number }
   | { command: "daemon"; action: "start" | "status" | "stop" }
-  | { command: "sandbox"; action: string };
+  | { command: "sandbox"; action: string }
+  | { command: "audit"; action: "list" | "verify" | "export" };
 
 export interface CliArguments {
   command: CliCommand["command"];
@@ -34,6 +35,7 @@ export interface CliArguments {
   timeoutMs: number;
   port: number;
   action?: string;
+  tool?: string;
   rest: string[];
 }
 
@@ -58,6 +60,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let tunnel = false;
   let method: NetworkMethod = "GET";
   let timeoutMs = 10_000;
+  let tool: string | undefined;
   let port = 3_000;
   const positionals: string[] = [];
 
@@ -111,6 +114,9 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       }
       method = value;
       index += 1;
+    } else if (argument === "--tool") {
+      tool = optionValue(argv, index, argument);
+      index += 1;
     } else if (argument === "--timeout") {
       const value = optionValue(argv, index, argument);
       timeoutMs = Number(value);
@@ -146,6 +152,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     timeoutMs,
     port,
     rest: [] as string[],
+    ...(tool !== undefined ? { tool } : {}),
   };
   const [first, second, third, ...extra] = positionals;
   if (first === undefined || first === "help") return { command: "help", ...base };
@@ -173,6 +180,21 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     return { command: "serve-stdio", ...base };
   if (first === "serve" && second === "--http" && third === undefined && extra.length === 0)
     return { command: "serve-http", ...base };
+  if (
+    first === "audit" &&
+    ["list", "verify", "export"].includes(second ?? "") &&
+    (second === "export" ? third !== undefined && extra.length === 0 : extra.length === 0)
+  ) {
+    if (second === "export" && third !== undefined && !isAbsolute(third)) {
+      throw new Error("audit export requires an absolute target path.");
+    }
+    return {
+      command: "audit",
+      action: second as "list" | "verify" | "export",
+      ...base,
+      rest: [third].filter((item) => item !== undefined),
+    };
+  }
   if (first === "serve") throw new Error("serve requires an explicit --stdio or --http mode.");
   if (
     first === "daemon" &&
@@ -220,6 +242,6 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     throw new Error("Unexpected argument.");
   }
   throw new Error(
-    "Usage: bocal [--json] help | version | update [--check] [--yes] | doctor | image list | image fetch <id> | image verify <id> | daemon start|status|stop | sandbox <action> ... | serve --stdio | serve --http [--port <port>]",
+    "Usage: bocal [--json] help | version | update [--check] [--yes] | doctor | image list | image fetch <id> | image verify <id> | daemon start|status|stop | sandbox <action> ... | audit list|verify|export | serve --stdio | serve --http [--port <port>]",
   );
 }

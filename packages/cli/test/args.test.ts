@@ -169,3 +169,24 @@ describe("CLI arguments", () => {
     );
   });
 });
+
+describe("audit arguments", () => {
+  it("parses audit list with a tool filter", () => {
+    const parsed = parseArgs(["audit", "list", "--tool", "sandbox_exec"]);
+    expect(parsed.command).toBe("audit");
+    expect(parsed.action).toBe("list");
+    expect(parsed.tool).toBe("sandbox_exec");
+  });
+
+  it("parses audit verify and export with a target path", () => {
+    expect(parseArgs(["audit", "verify"]).action).toBe("verify");
+    const exportCommand = parseArgs(["audit", "export", "/tmp/opencode/out.jsonl"]);
+    expect(exportCommand.action).toBe("export");
+    expect(exportCommand.rest).toEqual(["/tmp/opencode/out.jsonl"]);
+  });
+
+  it("rejects a bare audit command and unknown actions", () => {
+    expect(() => parseArgs(["audit"])).toThrow();
+    expect(() => parseArgs(["audit", "frobnicate"])).toThrow();
+  });
+});

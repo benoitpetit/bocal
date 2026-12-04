@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import type { DaemonStatus } from "@bocal/mcp";
+import type { AuditRecord, AuditVerifyReport, DaemonStatus } from "@bocal/mcp";
 import type { Sandbox, ToolOutput } from "@bocal/protocol";
 import type { DoctorReport } from "./doctor.js";
 import type { ImageSummary, VerifiedImageRecord } from "./images.js";
@@ -23,7 +23,10 @@ export type CliOutput =
   | { kind: "sandbox-file-write"; data: ToolOutput<"sandbox_file_write"> }
   | { kind: "sandbox-file-list"; data: ToolOutput<"sandbox_file_list"> }
   | { kind: "sandbox-package-install"; data: ToolOutput<"sandbox_package_install"> }
-  | { kind: "sandbox-network-request"; data: ToolOutput<"sandbox_network_request"> };
+  | { kind: "sandbox-network-request"; data: ToolOutput<"sandbox_network_request"> }
+  | { kind: "audit-list"; data: { records: AuditRecord[]; truncated: number } }
+  | { kind: "audit-verify"; data: AuditVerifyReport }
+  | { kind: "audit-export"; data: { path: string; records: number } };
 
 export type CliDiagnostic =
   | { event: "cli.debug_logging_enabled"; warning: string }
@@ -191,6 +194,31 @@ function humanOutput(output: CliOutput): string {
         ...(output.data.bin ? [`Executable: ${output.data.bin}`] : []),
         `Files: ${output.data.files.length}`,
       ].join("\n");
+    case "audit-list": {
+      const rows = output.data.records.map((record) => [
+        String(record.seq),
+        record.ts,
+        record.tool,
+        record.ok ? "ok" : `error ${record.error_code ?? ""}`.trim(),
+        String(record.duration_ms),
+      ]);
+      const tablePart = rows.length === 0 ? "(no audit records)" : table(["seq", "time", "tool", "outcome", "duration_ms"], rows);
+      return [
+        ...(output.data.truncated > 0 ? [`${output.data.truncated} older records truncated`] : []),
+        tablePart,
+      ].join("\n");
+    }
+    case "audit-verify":
+      return [
+        `Audit chain: ${output.data.ok ? "ok" : "COMPROMISED"}`,
+        `Records: ${output.data.records}`,
+        `Files: ${output.data.files.join(", ") || "(none)"}`,
+        ...(output.data.first_gap
+          ? [`First gap: seq ${output.data.first_gap.seq} (${output.data.first_gap.reason})`]
+          : []),
+      ].join("\n");
+    case "audit-export":
+      return `Exported ${output.data.records} records to ${output.data.path}`;
   }
 }
 

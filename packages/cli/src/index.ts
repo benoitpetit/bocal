@@ -40,6 +40,8 @@ function cliCommandLabel(args: CliArguments) {
       return `image verify ${args.imageId ?? ""}`.trim();
     case "daemon":
       return `daemon ${args.action ?? ""}`.trim();
+    case "audit":
+      return `audit ${args.action ?? ""}`.trim();
     case "sandbox": {
       const indexed = args.action === "file" || args.action === "job";
       const subcommand = indexed
@@ -113,7 +115,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       args.command === "version" ||
       args.command === "update" ||
       args.command === "daemon" ||
-      args.command === "sandbox"
+      args.command === "sandbox" ||
+      args.command === "audit"
     ) {
       return await runOperatorCommand({
         args,

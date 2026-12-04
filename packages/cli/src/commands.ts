@@ -1,7 +1,10 @@
 import { Buffer } from "node:buffer";
+import { constants } from "node:fs";
+import { open as openFile } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { CoreError } from "@bocal/core";
-import { LocalControlClient } from "@bocal/mcp";
+import { CoreError, SystemClock } from "@bocal/core";
+import { AUDIT_FILE_NAME, AuditService, type AuditRecord, LocalControlClient } from "@bocal/mcp";
 import { PRODUCT_VERSION, type ToolOutput, UuidSchema } from "@bocal/protocol";
 import type { CliArguments } from "./args.js";
 import { type CliOutput, writeCliDiagnostic, writeCliOutput } from "./output.js";
@@ -22,6 +25,9 @@ export const CLI_HELP = [
   "  image fetch <id>               Fetch a pinned image",
   "  image verify <id>              Verify a cached image",
   "  daemon start|status|stop       Manage the local sandbox daemon",
+  "  audit list [--tool <tool>]     Read the audit log without the daemon",
+  "  audit verify                   Check the audit chain integrity",
+  "  audit export <path>            Export audit records as JSONL",
   "  sandbox create                 Create a sandbox",
   "  sandbox list                   List sandboxes",
   "  sandbox status <id>            Inspect one sandbox",
@@ -369,6 +375,73 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
   }
 }
 
+async function runAuditCommand(context: CommandContext): Promise<number> {
+  const action = context.args.action;
+  const auditPath = join(context.dataDirectory, AUDIT_FILE_NAME);
+  const clock = new SystemClock();
+  if (action === "list") {
+    const audit = await AuditService.open({ auditPath, clock, create: false });
+    try {
+      const all = await audit.readAll();
+      const filtered = context.args.tool
+        ? all.filter((record) => record.tool === context.args.tool)
+        : all;
+      const kept = filtered.slice(-1000);
+      emit(context, {
+        kind: "audit-list",
+        data: { records: kept, truncated: filtered.length - kept.length },
+      });
+    } finally {
+      await audit.close();
+    }
+    return 0;
+  }
+  if (action === "verify") {
+    const audit = await AuditService.open({ auditPath, clock, create: false });
+    try {
+      const report = await audit.verify();
+      emit(context, { kind: "audit-verify", data: report });
+      return report.ok ? 0 : 1;
+    } finally {
+      await audit.close();
+    }
+  }
+  if (action === "export") {
+    const target = context.args.rest[0];
+    if (target === undefined || !target.startsWith("/")) {
+      throw new CoreError("INVALID_ARGUMENT", "audit export requires an absolute target path.");
+    }
+    const audit = await AuditService.open({ auditPath, clock, create: false });
+    let records: AuditRecord[];
+    try {
+      records = await audit.readAll();
+    } finally {
+      await audit.close();
+    }
+    const payload = records.map((record) => JSON.stringify(record)).join("\n");
+    const bytes = Buffer.from(payload.length === 0 ? "" : payload + "\n", "utf8");
+    let handle: Awaited<ReturnType<typeof openFile>> | undefined;
+    try {
+      handle = await openFile(
+        target,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+        0o600,
+      );
+      await handle.writeFile(bytes);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new CoreError("FILE_EXISTS", "The export target already exists.");
+      }
+      throw error;
+    } finally {
+      await handle?.close();
+    }
+    emit(context, { kind: "audit-export", data: { path: target, records: records.length } });
+    return 0;
+  }
+  throw new CoreError("INVALID_ARGUMENT", "Unknown audit action.");
+}
+
 export async function runOperatorCommand(context: CommandContext): Promise<number> {
   if (context.args.command === "help") {
     context.write(CLI_HELP);
@@ -388,5 +461,6 @@ export async function runOperatorCommand(context: CommandContext): Promise<numbe
   }
   if (context.args.command === "daemon") return runDaemonCommand(context);
   if (context.args.command === "sandbox") return runSandboxCommand(context);
+  if (context.args.command === "audit") return runAuditCommand(context);
   throw new CoreError("INVALID_ARGUMENT", "This command is handled by the CLI entry point.");
 }
