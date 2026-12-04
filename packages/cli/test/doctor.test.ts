@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseOperatorConfig } from "../src/config.js";
-import { inspectDoctor } from "../src/doctor.js";
+import { auditWritableCheck, inspectDoctor } from "../src/doctor.js";
 
 const scratchDirectories: string[] = [];
 
@@ -90,5 +90,39 @@ describe("doctor", () => {
     );
     expect(report.checks.find((check) => check.name === "guest_boot")?.status).toBe("not_run");
     expect(await readdir(directory)).toEqual(["tmp"]);
+  });
+});
+
+describe("doctor audit_writable", () => {
+  it("reports ok on a fresh data directory with default config", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-audit-"));
+    scratchDirectories.push(directory);
+    const report = await inspectDoctor({ dataDirectory: directory });
+    expect(report.checks.find((check) => check.name === "audit_writable")).toMatchObject({
+      status: "ok",
+    });
+  });
+
+  it("warns when the audit is disabled by the operator", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-audit-off-"));
+    scratchDirectories.push(directory);
+    const report = await inspectDoctor({
+      dataDirectory: directory,
+      config: parseOperatorConfig({ audit: { enabled: false } }),
+    });
+    expect(report.checks.find((check) => check.name === "audit_writable")).toMatchObject({
+      status: "warning",
+      detail: expect.stringContaining("Audit disabled by operator"),
+    });
+  });
+
+  it("fails when the data directory cannot host the audit file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-audit-ro-"));
+    scratchDirectories.push(directory);
+    const readOnly = join(directory, "ro");
+    const fs = await import("node:fs/promises");
+    await fs.mkdir(readOnly, { mode: 0o555 });
+    const check = await auditWritableCheck(parseOperatorConfig({}), readOnly);
+    expect(check).toMatchObject({ status: "failed" });
   });
 });

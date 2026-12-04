@@ -1,8 +1,11 @@
 import { constants } from "node:fs";
+import { access, lstat, open } from "node:fs/promises";
+import { join } from "node:path";
 import { freemem } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import type { HostIsolation } from "@bocal/protocol";
 import { UnkernelRuntimeAdapter } from "@bocal/runtime-unkernel";
+import { AUDIT_FILE_NAME } from "@bocal/mcp";
 import type { OperatorConfig } from "./config.js";
 import { listImages } from "./images.js";
 import { readSecurityContext, type SecurityContext } from "./security-profile.js";
@@ -195,6 +198,52 @@ async function checkGuestBoot(options: {
   return bootStatus;
 }
 
+export async function auditWritableCheck(
+  config: OperatorConfig,
+  dataDirectory: string,
+): Promise<DoctorCheck> {
+  if (config.audit.enabled === false) {
+    return {
+      name: "audit_writable",
+      status: "warning",
+      detail:
+        "Audit disabled by operator; agent actions are not being audited. Enable the audit block to restore the record.",
+    };
+  }
+  const auditPath = join(dataDirectory, AUDIT_FILE_NAME);
+  try {
+    const info = await lstat(auditPath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (info?.isSymbolicLink()) {
+      return {
+        name: "audit_writable",
+        status: "failed",
+        detail: "The audit log path is a symbolic link; Bocal refuses to append through it.",
+      };
+    }
+    if (info !== undefined) {
+      const handle = await open(auditPath, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+      await handle.close();
+    } else {
+      await access(dataDirectory, constants.W_OK);
+    }
+    return {
+      name: "audit_writable",
+      status: "ok",
+      detail:
+        "The audit log accepts appends; chain integrity is checked by 'bocal audit verify'.",
+    };
+  } catch (error) {
+    return {
+      name: "audit_writable",
+      status: "failed",
+      detail: `The audit log could not be written: ${error instanceof Error ? error.message : "unknown error"}.`,
+    };
+  }
+}
+
 export async function inspectDoctor(options: {
   config?: OperatorConfig;
   dataDirectory: string;
@@ -210,6 +259,7 @@ export async function inspectDoctor(options: {
     ...runtimeChecks(config),
     hostIsolationCheck(hostIsolation),
     mandatoryAccessControlCheck(mandatoryAccessControl),
+    await auditWritableCheck(config, options.dataDirectory),
   ];
   const [image] = await listImages({ dataDirectory: options.dataDirectory });
   const imageCheck: DoctorCheck = {
