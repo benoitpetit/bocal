@@ -21,6 +21,7 @@ export type CliCommand =
 export interface CliArguments {
   command: CliCommand["command"];
   imageId?: string;
+  from?: string;
   configPath?: string;
   dataDirectory?: string;
   logLevel: LogLevel;
@@ -61,6 +62,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let method: NetworkMethod = "GET";
   let timeoutMs = 10_000;
   let tool: string | undefined;
+  let from: string | undefined;
   let port = 3_000;
   const positionals: string[] = [];
 
@@ -114,6 +116,9 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       }
       method = value;
       index += 1;
+    } else if (argument === "--from") {
+      from = optionValue(argv, index, argument);
+      index += 1;
     } else if (argument === "--tool") {
       tool = optionValue(argv, index, argument);
       index += 1;
@@ -153,6 +158,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     port,
     rest: [] as string[],
     ...(tool !== undefined ? { tool } : {}),
+    ...(from !== undefined ? { from } : {}),
   };
   const [first, second, third, ...extra] = positionals;
   if (first === undefined || first === "help") return { command: "help", ...base };
@@ -165,7 +171,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     first === "image" &&
     (second === "fetch" || second === "verify") &&
     third !== undefined &&
-    extra.length === 0
+    (extra.length === 0 || (second === "fetch" && extra.length === 0))
   ) {
     return {
       command: second === "fetch" ? "image-fetch" : "image-verify",

@@ -11,11 +11,17 @@ import {
   loadOperatorConfig,
   platformDefaultDataDirectory,
   resolveDataDirectory,
+  type OperatorConfig,
 } from "./config.js";
 import { inspectDoctor } from "./doctor.js";
 import { isRootHostUser } from "./host-user.js";
 import { fetchImage, listImages, verifyImage } from "./images.js";
 import { writeCliDiagnostic, writeCliOutput } from "./output.js";
+import {
+  decodeTrustKeys,
+  fetchThirdPartyImage,
+  parseImageIdEntry,
+} from "./third-party-images.js";
 import {
   createRecoveredOperatorServices,
   runOperatorServer,
@@ -143,10 +149,31 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       return 0;
     }
     if (args.command === "image-fetch") {
+      const imageId = args.imageId ?? "";
+      if (imageId !== "bocal-unkernel-aarch64-v1") {
+        // M5: third-party images are fetched from an operator --from source
+        // and verified against the configured trust keys.
+        if (args.from === undefined) {
+          throw new CoreError(
+            "INVALID_ARGUMENT",
+            "A third-party image fetch requires --from <path-or-https-directory>.",
+          );
+        }
+        writeCliOutput((line) => process.stdout.write(`${line}\n`), args.json, {
+          kind: "image-fetched",
+          data: await fetchThirdPartyImage({
+            imageId,
+            from: args.from,
+            dataDirectory,
+            trustKeys: decodeTrustKeys(config.image_trust_keys),
+          }),
+        });
+        return 0;
+      }
       writeCliOutput((line) => process.stdout.write(`${line}\n`), args.json, {
         kind: "image-fetched",
         data: await fetchImage({
-          imageId: args.imageId ?? "",
+          imageId,
           dataDirectory,
           imageSources: config.image_sources,
           allowedOrigins: config.allowed_origins,
@@ -155,9 +182,11 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       return 0;
     }
     if (args.command === "image-verify") {
+      const imageId = args.imageId ?? "";
+      const thirdPartyContext = buildThirdPartyContext(config);
       writeCliOutput((line) => process.stdout.write(`${line}\n`), args.json, {
         kind: "image-verified",
-        data: await verifyImage({ imageId: args.imageId ?? "", dataDirectory }),
+        data: await verifyImage({ imageId, dataDirectory, thirdParty: thirdPartyContext }),
       });
       return 0;
     }
@@ -212,4 +241,14 @@ if (isMainModule()) {
   const cliExitCode = await runCli(process.argv.slice(2));
   // Never erase a failure already recorded by the stdio/HTTP server.
   if (process.exitCode === undefined) process.exitCode = cliExitCode;
+}
+
+function buildThirdPartyContext(config: OperatorConfig) {
+  const trustKeys = decodeTrustKeys(config.image_trust_keys);
+  const digestPins = new Map<string, string>();
+  for (const entry of config.allowed_images) {
+    const parsed = parseImageIdEntry(entry);
+    if (parsed.digestPin !== undefined) digestPins.set(parsed.name, parsed.digestPin);
+  }
+  return { trustKeys, digestPins };
 }

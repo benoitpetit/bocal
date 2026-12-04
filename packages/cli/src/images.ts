@@ -41,6 +41,11 @@ export interface VerifiedImageRecord {
 interface ImageCommandOptions {
   imageId: string;
   dataDirectory: string;
+  /** M5 third-party verification context; required for non-official ids. */
+  thirdParty?: {
+    trustKeys: ReadonlyArray<import("./third-party-images.js").ImageTrustKeyInput>;
+    digestPins: ReadonlyMap<string, string>;
+  };
 }
 
 export function validateAssetFilename(file: string) {
@@ -205,13 +210,27 @@ async function verifyImageDirectory(
 }
 
 export async function verifyImage(options: ImageCommandOptions): Promise<VerifiedImageRecord> {
+  if (options.imageId !== IMAGE_ID) {
+    // Third-party images verify through the signed-image path (M5); the
+    // caller supplies the trust keys and the digest pin when configured.
+    return verifyThirdPartyImageExternal(options);
+  }
   return verifyImageDirectory(
     options.imageId,
     imageDirectoryFor(options.dataDirectory, options.imageId),
   );
 }
 
-export async function listImages(options: { dataDirectory: string }): Promise<ImageSummary[]> {
+export async function listImages(options: {
+  dataDirectory: string;
+  thirdParty?: ImageCommandOptions["thirdParty"];
+}): Promise<ImageSummary[]> {
+  const official = await listOfficialImage(options);
+  const extras = await listThirdPartySummaries(options.dataDirectory, options.thirdParty);
+  return [...official, ...extras];
+}
+
+async function listOfficialImage(options: { dataDirectory: string }): Promise<ImageSummary[]> {
   const directory = imageDirectoryFor(options.dataDirectory, IMAGE_ID);
   try {
     await verifyImageDirectory(IMAGE_ID, directory);
@@ -522,3 +541,50 @@ export async function fetchImage(options: {
 
 export const imageCachePath = imageDirectoryFor;
 export { isTrustedGithubAssetRedirect };
+
+import { readdirSync } from "node:fs";
+import { verifyThirdPartyImage } from "./third-party-images.js";
+
+async function verifyThirdPartyImageExternal(options: ImageCommandOptions): Promise<VerifiedImageRecord> {
+  if (options.thirdParty === undefined) {
+    throw new Error("The requested image is not allowlisted.");
+  }
+  const digestPin = options.thirdParty.digestPins.get(options.imageId);
+  return verifyThirdPartyImage({
+    imageId: options.imageId,
+    dataDirectory: options.dataDirectory,
+    trustKeys: options.thirdParty.trustKeys,
+    ...(digestPin !== undefined ? { digestPin } : {}),
+  });
+}
+
+async function listThirdPartySummaries(
+  dataDirectory: string,
+  thirdParty: ImageCommandOptions["thirdParty"],
+): Promise<ImageSummary[]> {
+  const imagesRoot = join(resolve(dataDirectory), "images");
+  let entries: string[];
+  try {
+    entries = readdirSync(imagesRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== IMAGE_ID)
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+  const summaries: ImageSummary[] = [];
+  for (const name of entries) {
+    try {
+      const digestPin = thirdParty?.digestPins.get(name);
+      await verifyThirdPartyImage({
+        imageId: name,
+        dataDirectory,
+        trustKeys: thirdParty?.trustKeys ?? [],
+        ...(digestPin !== undefined ? { digestPin } : {}),
+      });
+      summaries.push({ id: name, arch: "aarch64", runtime: "unkernel", status: "verified" });
+    } catch {
+      summaries.push({ id: name, arch: "aarch64", runtime: "unkernel", status: "invalid" });
+    }
+  }
+  return summaries;
+}

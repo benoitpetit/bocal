@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { decodeTrustKeys, parseImageIdEntry } from "./third-party-images.js";
 import { fileURLToPath } from "node:url";
 import { CoreError, type SandboxStateSink } from "@bocal/core";
 import {
@@ -216,10 +217,28 @@ export async function runOperatorServer(options: {
   dataDirectory: string;
   logLevel?: BocalLogLevel;
 }) {
-  await verifyImage({
-    imageId: options.config.allowed_images[0] ?? "",
-    dataDirectory: options.dataDirectory,
-  });
+  // Every allowlisted image must verify before the server starts (official
+  // first, then signed third-party entries with their digest pins).
+  for (const entry of options.config.allowed_images) {
+    const parsed = parseImageIdEntry(entry);
+    const thirdParty =
+      parsed.name === "bocal-unkernel-aarch64-v1"
+        ? undefined
+        : {
+            trustKeys: decodeTrustKeys(options.config.image_trust_keys),
+            digestPins: new Map(
+              options.config.allowed_images
+                .map((candidate) => parseImageIdEntry(candidate))
+                .filter((candidate) => candidate.digestPin !== undefined)
+                .map((candidate) => [candidate.name, candidate.digestPin as string]),
+            ),
+          };
+    await verifyImage({
+      imageId: parsed.name,
+      dataDirectory: options.dataDirectory,
+      ...(thirdParty !== undefined ? { thirdParty } : {}),
+    });
+  }
   const services = await createRecoveredOperatorServices(options);
   try {
     await serveBocalStdio({ services });
