@@ -12,10 +12,45 @@ export interface BrowserVsockListener {
   close(): void;
 }
 
+export type BrowserTerminalEnd =
+  | { type: "exit"; code: number }
+  | { type: "signal"; signal: number; coreDumped: boolean }
+  | { type: "closed" }
+  | { type: "lost" };
+
+export interface BrowserKernelPty {
+  readonly output: ReadableStream<Uint8Array>;
+  readonly ended: Promise<BrowserTerminalEnd>;
+  write(data: Uint8Array): Promise<void>;
+  resize(cols: number, rows: number): void;
+  close(): Promise<void>;
+}
+
+export interface BrowserTerminalSession {
+  readonly output: ReadableStream<Uint8Array>;
+  readonly ended: Promise<BrowserTerminalEnd>;
+  write(data: Uint8Array): Promise<void>;
+  resize(cols: number, rows: number): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface BrowserPtySpawnOptions {
+  cwd: string;
+  user: string;
+  env: Record<string, string>;
+  cols: number;
+  rows: number;
+}
+
 export interface BrowserKernelHandle {
   vsock?: {
     listen(port: number): BrowserVsockListener;
   };
+  spawn(
+    file: string,
+    args: readonly string[],
+    options: BrowserPtySpawnOptions,
+  ): Promise<BrowserKernelPty>;
   stop(options?: { code?: number; reason?: string }): Promise<unknown>;
 }
 
@@ -62,8 +97,16 @@ export interface BrowserWorkerInstance {
     timeoutMs?: number,
     signal?: AbortSignal,
   ): Promise<{ exit_code: number | null; stdout_b64: string; stderr_b64: string }>;
+  openTerminal(options?: {
+    shell?: "ash";
+    cols?: number;
+    rows?: number;
+  }): Promise<BrowserTerminalSession>;
   destroy(): Promise<void>;
 }
+
+const MAX_TERMINAL_INPUT_BYTES = 4_096;
+const MAX_TERMINAL_DIMENSION = 1_000;
 
 export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorkerInstance {
   const imageId = options.imageId;
@@ -77,6 +120,11 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
   let pending = new Uint8Array(0);
   let ready: BrowserGuestInfo | undefined;
   let readyPromise: Promise<BrowserGuestInfo> | undefined;
+  let activeTerminal: BrowserTerminalSession | undefined;
+  let terminalOpening = false;
+  let terminalOpenPromise: Promise<BrowserTerminalSession> | undefined;
+  let destroyPromise: Promise<void> | undefined;
+  let destroyed = false;
 
   function append(bytes: Uint8Array): WireMessage[] {
     const merged = new Uint8Array(pending.byteLength + bytes.byteLength);
@@ -248,17 +296,117 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
         stderr_b64: uint8ToBase64(concat(stderr)),
       };
     },
-    async destroy() {
-      if (writer) {
-        await send({
-          v: 2,
-          type: "request",
-          id: idFactory(),
-          op: "runtime.shutdown",
-          payload: {},
-        }).catch(() => undefined);
+    openTerminal(terminalOptions = {}) {
+      if (destroyed) return Promise.reject(new Error("Browser worker has been destroyed."));
+      if (terminalOpening || activeTerminal) {
+        return Promise.reject(new Error("A browser guest terminal is already open."));
       }
-      await kernel?.stop({ code: 0, reason: "browser worker shutdown" });
+      if (terminalOptions.shell !== undefined && terminalOptions.shell !== "ash") {
+        return Promise.reject(new Error("The browser guest terminal only supports the ash shell."));
+      }
+      const cols = terminalOptions.cols ?? 80;
+      const rows = terminalOptions.rows ?? 24;
+      if (
+        !Number.isInteger(cols) ||
+        !Number.isInteger(rows) ||
+        cols < 1 ||
+        rows < 1 ||
+        cols > MAX_TERMINAL_DIMENSION ||
+        rows > MAX_TERMINAL_DIMENSION
+      ) {
+        return Promise.reject(
+          new RangeError("Browser guest terminal dimensions must be integers from 1 to 1000."),
+        );
+      }
+
+      terminalOpening = true;
+      terminalOpenPromise = (async () => {
+        try {
+          await this.ready();
+          if (destroyed) throw new Error("Browser worker has been destroyed.");
+          if (!kernel) throw new Error("Browser guest kernel is not running.");
+          const pty = await kernel.spawn("/bin/ash", ["-i"], {
+            cwd: "/workspace",
+            user: "bocal",
+            env: { TERM: "xterm-256color" },
+            cols,
+            rows,
+          });
+          let closed = false;
+          let closePromise: Promise<void> | undefined;
+          let session: BrowserTerminalSession;
+          session = {
+            output: pty.output,
+            ended: pty.ended,
+            async write(data) {
+              if (closed) throw new Error("The browser guest terminal is closed.");
+              if (data.byteLength > MAX_TERMINAL_INPUT_BYTES) {
+                throw new RangeError(
+                  `Browser guest terminal input exceeds ${MAX_TERMINAL_INPUT_BYTES} bytes.`,
+                );
+              }
+              await pty.write(data);
+            },
+            async resize(nextCols, nextRows) {
+              if (closed) throw new Error("The browser guest terminal is closed.");
+              if (
+                !Number.isInteger(nextCols) ||
+                !Number.isInteger(nextRows) ||
+                nextCols < 1 ||
+                nextRows < 1 ||
+                nextCols > MAX_TERMINAL_DIMENSION ||
+                nextRows > MAX_TERMINAL_DIMENSION
+              ) {
+                throw new RangeError(
+                  "Browser guest terminal dimensions must be integers from 1 to 1000.",
+                );
+              }
+              pty.resize(nextCols, nextRows);
+            },
+            close() {
+              if (closePromise) return closePromise;
+              closed = true;
+              closePromise = pty.close().finally(() => {
+                if (activeTerminal === session) activeTerminal = undefined;
+              });
+              return closePromise;
+            },
+          };
+          activeTerminal = session;
+          const clearEndedSession = () => {
+            if (activeTerminal === session) activeTerminal = undefined;
+          };
+          void pty.ended.then(clearEndedSession, clearEndedSession);
+          if (destroyed) {
+            await session.close();
+            throw new Error("Browser worker has been destroyed.");
+          }
+          return session;
+        } finally {
+          terminalOpening = false;
+          terminalOpenPromise = undefined;
+        }
+      })();
+      return terminalOpenPromise;
+    },
+    destroy() {
+      if (destroyPromise) return destroyPromise;
+      destroyed = true;
+      destroyPromise = (async () => {
+        await terminalOpenPromise?.catch(() => undefined);
+        await activeTerminal?.close().catch(() => undefined);
+        if (writer) {
+          await send({
+            v: 2,
+            type: "request",
+            id: idFactory(),
+            op: "runtime.shutdown",
+            payload: {},
+          }).catch(() => undefined);
+        }
+        await kernel?.stop({ code: 0, reason: "browser worker shutdown" });
+      })();
+      return destroyPromise;
     },
   };
 }
