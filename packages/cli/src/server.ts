@@ -131,7 +131,11 @@ export async function createOperatorServices(options: {
     packagePins: options.config.package_pins,
     allowGuestRoot: options.config.allow_guest_root,
     allowTunnel: options.config.allow_tunnel,
-    audit: options.config.audit,
+    audit: {
+      enabled: options.config.audit.enabled,
+      recordCommands: options.config.audit.record_commands,
+      maxBytes: options.config.audit.max_bytes,
+    },
     auditDataDirectory: options.dataDirectory,
     networkAllowlist: options.config.network_allowlist,
     tunnelAllowlist: options.config.tunnel_allowlist,

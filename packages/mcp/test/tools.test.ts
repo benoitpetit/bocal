@@ -881,6 +881,12 @@ describe("audit wiring", () => {
     expect(execRecord.duration_ms).toBeGreaterThanOrEqual(0);
     expect(execRecord.command).toBeUndefined();
     expect(execRecord.isolation).toBeUndefined();
+    const execOutput = (await backend.callTool("sandbox_exec", {
+      sandbox_id: sandboxId,
+      command: "echo again",
+    })) as { job_id: string };
+    const secondExec = (await audit.readAll()).at(-1);
+    expect(secondExec?.job_id).toBe(execOutput.job_id);
   });
 
   it("records commands when record_commands is on", async () => {
@@ -903,5 +909,44 @@ describe("audit wiring", () => {
     const records = await audit.readAll();
     const writeRecord = records[1];
     expect(writeRecord.paths).toEqual(["/workspace/hello.txt"]);
+  });
+});
+
+describe("audit created-id coverage", () => {
+  it("records created terminal and snapshot ids from results", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-audit-ids-"));
+    scratchDirectoriesMcp.push(directory);
+    const { services } = await connectTools({
+      allowSnapshots: true,
+      allowAgentTerminal: true,
+      audit: { enabled: true },
+      auditDataDirectory: directory,
+    });
+    const audit = services.audit;
+    if (!audit) throw new Error("audit must be enabled for this test");
+    const backend = createServiceToolBackend(services);
+    const created = (await backend.callTool("sandbox_create", {})) as {
+      sandbox: { sandbox_id: string };
+    };
+    const sandboxId = created.sandbox.sandbox_id;
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline) {
+      const status = (await backend.callTool("sandbox_status", { sandbox_id: sandboxId })) as {
+        sandbox: { state: string };
+      };
+      if (status.sandbox.state === "ready") break;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    const terminal = (await backend.callTool("sandbox_terminal_open", {
+      sandbox_id: sandboxId,
+    })) as { terminal_id: string };
+    const snapshot = (await backend.callTool("sandbox_snapshot_create", {
+      sandbox_id: sandboxId,
+    })) as { snapshot_id: string };
+    const records = await audit.readAll();
+    const terminalRecord = records.find((record) => record.tool === "sandbox_terminal_open");
+    const snapshotRecord = records.find((record) => record.tool === "sandbox_snapshot_create");
+    expect(terminalRecord?.terminal_id).toBe(terminal.terminal_id);
+    expect(snapshotRecord?.snapshot_id).toBe(snapshot.snapshot_id);
   });
 });

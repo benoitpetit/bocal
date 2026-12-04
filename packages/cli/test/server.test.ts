@@ -82,3 +82,29 @@ describe("operator services", () => {
     }
   });
 });
+
+describe("operator services audit mapping", () => {
+  it("maps snake_case audit config to the camelCase writer", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-audit-map-"));
+    scratchDirectories.push(directory);
+    const { parseOperatorConfig } = await import("../src/config.js");
+    const config = parseOperatorConfig({ audit: { record_commands: true } });
+    const services = await createOperatorServices({ config, dataDirectory: directory });
+    try {
+      if (!services.audit) throw new Error("audit must be enabled by default");
+      await services.audit.record({
+        tool: "sandbox_exec",
+        ok: true,
+        duration_ms: 1,
+        command: "topsecret-command",
+      });
+      const raw = await (await import("node:fs/promises")).readFile(
+        join(directory, "audit.jsonl"),
+        "utf8",
+      );
+      expect(raw).toContain("topsecret-command");
+    } finally {
+      await services.shutdown();
+    }
+  });
+});

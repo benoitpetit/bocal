@@ -96,6 +96,7 @@ export class AuditService {
   private readonly clock: Clock;
   private failures = 0;
   private readyPromise: Promise<void> = Promise.resolve();
+  private tail: Promise<void> = Promise.resolve();
   private lastSeq = 0;
   private lastDigest = AUDIT_CHAIN_ORIGIN;
   private currentSize = 0;
@@ -199,6 +200,17 @@ export class AuditService {
 
   async record(payload: AuditPayload): Promise<void> {
     await this.readyPromise;
+    // Callers arrive concurrently (parallel tool calls); the chain state is
+    // read-modify-write, so records are serialized through one tail promise.
+    const outcome = this.tail.then(() => this.append(payload));
+    this.tail = outcome.then(
+      () => undefined,
+      () => undefined,
+    );
+    await outcome;
+  }
+
+  private async append(payload: AuditPayload): Promise<void> {
     const kept: AuditPayload = this.recordCommands
       ? payload
       : omitSensitive(payload);
@@ -215,19 +227,39 @@ export class AuditService {
     await this.ensureHandle();
     if (this.handle !== null && this.currentSize > 0 && this.currentSize + lineBytes > this.maxBytes) {
       await this.rotate();
+      // The triggering record belongs in the fresh file, not to the next call.
+      await this.ensureHandle();
     }
     if (this.handle === null) {
       this.failures += 1;
       this.onFailure?.("write");
       return;
     }
+    const preWriteSize = this.currentSize;
     try {
       await this.handle.writeFile(line);
       this.currentSize += lineBytes;
       this.lastSeq = candidate.seq;
       this.lastDigest = candidate.sha256;
     } catch {
+      // A partial write leaves torn bytes mid-file; restore the pre-write size
+      // so the next record repairs rather than poisons the chain.
+      const handle = this.handle;
       this.handle = null;
+      try {
+        const truncateHandle = await open(
+          this.auditPath,
+          constants.O_WRONLY | constants.O_NOFOLLOW,
+        );
+        try {
+          await truncateHandle.truncate(preWriteSize);
+        } finally {
+          await truncateHandle.close();
+        }
+      } catch {
+        this.onFailure?.("write");
+      }
+      await handle?.close().catch(() => undefined);
       this.failures += 1;
       this.onFailure?.("write");
     }

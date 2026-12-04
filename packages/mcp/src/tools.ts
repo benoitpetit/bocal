@@ -290,12 +290,22 @@ function auditPayload(
   for (const key of ["sandbox_id", "job_id", "terminal_id", "snapshot_id"] as const) {
     if (typeof args[key] === "string") payload[key] = args[key];
   }
-  // sandbox_create has no sandbox_id in its input; the created id comes back
-  // in the result, and the audit record must name the sandbox it created.
-  if (payload.sandbox_id === undefined) {
-    const nested = (result as { sandbox?: { sandbox_id?: unknown } } | undefined)?.sandbox
-      ?.sandbox_id;
-    if (typeof nested === "string") payload.sandbox_id = nested;
+  // Created identifiers come back in the result, not the input (the create,
+  // exec, terminal and snapshot tools); the audit record must name them so an
+  // operator can correlate the line with the resource it produced.
+  const resultRecord = (result ?? {}) as Record<string, unknown>;
+  const nested = (resultRecord.sandbox as { sandbox_id?: unknown } | undefined)?.sandbox_id;
+  if (payload.sandbox_id === undefined && typeof nested === "string") {
+    payload.sandbox_id = nested;
+  }
+  if (payload.job_id === undefined && typeof resultRecord.job_id === "string") {
+    payload.job_id = resultRecord.job_id;
+  }
+  if (payload.terminal_id === undefined && typeof resultRecord.terminal_id === "string") {
+    payload.terminal_id = resultRecord.terminal_id;
+  }
+  if (payload.snapshot_id === undefined && typeof resultRecord.snapshot_id === "string") {
+    payload.snapshot_id = resultRecord.snapshot_id;
   }
   if (typeof args.command === "string") payload.command = args.command;
   const paths = [args.path, args.new_path].filter((value): value is string => typeof value === "string");

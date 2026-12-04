@@ -176,3 +176,63 @@ describe("audit service", () => {
   });
 });
 
+
+describe("audit service hardening", () => {
+  it("serializes concurrent records into one intact chain", async () => {
+    const auditPath = join(await directory(), AUDIT_FILE_NAME);
+    const service = await AuditService.open({ auditPath, clock: manualClock() });
+    await Promise.all(
+      Array.from({ length: 5 }, (_, index) =>
+        service.record({ tool: "sandbox_exec", ok: true, duration_ms: index }),
+      ),
+    );
+    await service.close();
+    const report = await AuditService.open({ auditPath, clock: manualClock(), create: false }).then(
+      (s) => s.verify(),
+    );
+    expect(report).toMatchObject({ ok: true, records: 5 });
+  });
+
+  it("keeps the record that triggers rotation", async () => {
+    const auditPath = join(await directory(), AUDIT_FILE_NAME);
+    const service = await AuditService.open({ auditPath, clock: manualClock(), maxBytes: 1_500 });
+    for (let index = 0; index < 12; index += 1) {
+      await service.record({ tool: "sandbox_exec", ok: true, duration_ms: index });
+    }
+    await service.close();
+    const reopened = await AuditService.open({ auditPath, clock: manualClock(), create: false });
+    const records = await reopened.readAll();
+    expect(records).toHaveLength(12);
+    expect(await reopened.verify()).toMatchObject({ ok: true, records: 12 });
+    await reopened.close();
+  });
+
+  it("truncates a partial write away so the chain stays repairable", async () => {
+    const auditPath = join(await directory(), AUDIT_FILE_NAME);
+    const service = await AuditService.open({ auditPath, clock: manualClock() });
+    await service.record({ tool: "sandbox_exec", ok: true, duration_ms: 1 });
+
+    const internals = service as unknown as { handle: import("node:fs/promises").FileHandle | null };
+    const real = internals.handle;
+    if (real === null) throw new Error("handle must be open");
+    internals.handle = {
+      writeFile: async () => {
+        await real.writeFile('{"seq":2,"torn');
+        throw new Error("synthetic EIO");
+      },
+      stat: real.stat.bind(real),
+      close: real.close.bind(real),
+    } as unknown as import("node:fs/promises").FileHandle;
+
+    await service.record({ tool: "sandbox_exec", ok: true, duration_ms: 2 });
+    await service.record({ tool: "sandbox_exec", ok: true, duration_ms: 3 });
+    await service.close();
+
+    const reopened = await AuditService.open({ auditPath, clock: manualClock(), create: false });
+    const report = await reopened.verify();
+    expect(report).toMatchObject({ ok: true, records: 2 });
+    const raw = await readFile(auditPath, "utf8");
+    expect(raw).not.toContain("torn");
+    await reopened.close();
+  });
+});
