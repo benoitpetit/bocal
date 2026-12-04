@@ -25,6 +25,13 @@ required.
 - [Lifetime and data](#lifetime-and-data)
 - [Further reading](#further-reading)
 
+## Loopback ports
+
+A server started in the guest can be exposed on the host with
+`bocal sandbox port publish <id> <guest-port>` (operator flag
+`allow_ports` + capability `port.publish`). Loopback only, bounded, and
+removed when the sandbox dies.
+
 ## Try it in the browser
 
 [bocal.devbyben.fr/try](https://bocal.devbyben.fr/try) boots the pinned

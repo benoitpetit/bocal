@@ -150,6 +150,7 @@ Requires a bearer token of at least 16 characters, a loopback `Host` header, JSO
 - Do not assume compatibility with every MCP client; only programmatic SDK tests are documented.
 - Destroy sandboxes you created when finished.
 - The audit log is on by default and records metadata only (tool, ids, outcome, duration); it contains commands and guest paths only if the operator sets `record_commands: true`.
+- Loopback port publishing (`sandbox_port_publish`) needs the operator flag `allow_ports` and the `port.publish` capability; guest ports below 1024 are refused and the mapping dies with the sandbox.
 - Third-party images: fetched with `bocal image fetch <name> --from <path>`, verified against the operator's `image_trust_keys`; the manifest signature is the trust anchor and the runtime version pin is the ABI check.
 - Forking (`sandbox_fork`, snapshot capability) produces a ready identical child carrying `forked_from`; the optional warm pool (`warm_sandboxes`) hands out pre-booted sandboxes from `sandbox_create`.
 - Repository workspaces: the agent names a repository by its configured label (`sandbox_repo_open`); applying changes back to the host needs the operator flag `allow_repo_apply` and the `repo.apply` capability, and is refused when host files moved since open.

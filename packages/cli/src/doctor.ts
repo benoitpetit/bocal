@@ -111,6 +111,12 @@ function runtimeChecks(config: OperatorConfig) {
       "Repository apply-back is enabled; a workspace diff can write back to the operator-named repositories.",
     ),
     privilegedModeCheck(
+      "port_publish",
+      config.allow_ports,
+      "Loopback port publishing is disabled; guest servers are not reachable from the host.",
+      `Loopback port publishing is enabled with a budget of ${config.port_byte_budget} bytes per relay and at most ${config.max_published_ports} port(s) per sandbox.`,
+    ),
+    privilegedModeCheck(
       "network_tunnel",
       config.allow_tunnel,
       "The network tunnel is disabled; the guest has no network stack.",

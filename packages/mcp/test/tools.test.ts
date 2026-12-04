@@ -655,7 +655,7 @@ describe("Bocal MCP tools", () => {
     });
   });
 
-  it("registers all 28 shared schemas and maps their calls to the core services", async () => {
+  it("registers all 31 shared schemas and maps their calls to the core services", async () => {
     const { runtime, services, client } = await connectTools();
     const listed = await client.listTools();
     const tools = new Map(listed.tools.map((tool) => [tool.name, tool]));
@@ -678,6 +678,9 @@ describe("Bocal MCP tools", () => {
       "sandbox_list",
       "sandbox_network_request",
       "sandbox_package_install",
+      "sandbox_port_close",
+      "sandbox_port_list",
+      "sandbox_port_publish",
       "sandbox_repo_apply",
       "sandbox_repo_diff",
       "sandbox_repo_open",

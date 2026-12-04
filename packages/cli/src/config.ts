@@ -100,6 +100,10 @@ const OperatorConfigSchema = z
     allow_guest_root: z.boolean().default(false),
     warm_sandboxes: z.number().int().min(0).max(2).default(0),
     allow_repo_apply: z.boolean().default(false),
+    allow_ports: z.boolean().default(false),
+    max_published_ports: z.number().int().min(1).max(4).default(1),
+    port_byte_budget: z.number().int().min(1024).max(8_388_608).default(1_048_576),
+    port_idle_ms: z.number().int().min(1_000).max(300_000).default(30_000),
     repo_sources: z
       .array(
         z.strictObject({
@@ -200,6 +204,7 @@ const OperatorConfigSchema = z
       "shell.root": "allow_guest_root",
       "network.tunnel": "allow_tunnel",
       "repo.apply": "allow_repo_apply",
+      "port.publish": "allow_ports",
     };
     for (const capability of config.allowed_capabilities) {
       const flag = privilegedFlagByCapability[capability];

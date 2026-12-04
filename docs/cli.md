@@ -330,6 +330,17 @@ Copies every record as JSONL to an absolute target path. Refuses to overwrite
 bocal audit export /tmp/audit-export.jsonl
 ```
 
+### `bocal sandbox port publish <id> <guest-port>`
+
+Publishes a guest loopback listener on a host `127.0.0.1` port. Needs
+`allow_ports` + `port.publish`; guest ports below 1024 are refused.
+`sandbox port list <id>` and `sandbox port close <id> <relay-id>` manage
+the mappings.
+
+```sh
+bocal sandbox port publish 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb 3000
+```
+
 ### `bocal sandbox fork <id>`
 
 Forks the sandbox into a ready child with an identical workspace. The child

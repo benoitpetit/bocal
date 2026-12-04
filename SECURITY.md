@@ -164,6 +164,18 @@ degraded (warning), and `host_isolation: "required"` fails closed by design.
 Treat macOS as a developer convenience for trusted work, not as a hardening
 boundary.
 
+## Loopback port publishing
+
+A fifth privileged mode, `allow_ports` plus the `port.publish` capability,
+lets an agent publish a guest loopback listener at a host `127.0.0.1` port.
+The guest still has no network stack: bytes are relayed through the GSP
+control stream, and no guest port below 1024 is accepted. The host bind is
+loopback only, at most `max_published_ports` per sandbox (default 1, cap 4),
+with a per-relay byte budget and idle timeout; the mapping dies with the
+sandbox. Residual risk an operator accepts: any local process on the host can
+reach the published port — that is the operator's choice, made visible in
+`bocal doctor` output.
+
 ## Supported versions
 
 Bocal is publicly released and installable with `npm install --global bocal`.

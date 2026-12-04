@@ -28,6 +28,9 @@ export type CliOutput =
   | { kind: "sandbox-repo-diff"; data: ToolOutput<"sandbox_repo_diff"> }
   | { kind: "sandbox-repo-apply"; data: ToolOutput<"sandbox_repo_apply"> }
   | { kind: "sandbox-fork"; data: ToolOutput<"sandbox_fork"> }
+  | { kind: "sandbox-port-publish"; data: ToolOutput<"sandbox_port_publish"> }
+  | { kind: "sandbox-port-list"; data: ToolOutput<"sandbox_port_list"> }
+  | { kind: "sandbox-port-close"; data: ToolOutput<"sandbox_port_close"> }
   | { kind: "audit-list"; data: { records: AuditRecord[]; truncated: number } }
   | { kind: "audit-verify"; data: AuditVerifyReport }
   | { kind: "audit-export"; data: { path: string; records: number } };
@@ -198,6 +201,16 @@ function humanOutput(output: CliOutput): string {
         ...(output.data.bin ? [`Executable: ${output.data.bin}`] : []),
         `Files: ${output.data.files.length}`,
       ].join("\n");
+    case "sandbox-port-publish":
+      return `Published guest port ${output.data.guest_port} at 127.0.0.1:${output.data.host_port} (relay ${output.data.relay_id}).`;
+    case "sandbox-port-list":
+      return output.data.ports.length === 0
+        ? "(no published ports)"
+        : output.data.ports
+            .map((p) => `${p.guest_port} -> ${p.host_port} (${p.bytes} bytes)`)
+            .join("\n");
+    case "sandbox-port-close":
+      return `Closed port relay ${output.data.relay_id}.`;
     case "sandbox-fork":
       return [
         `Forked into ${output.data.sandbox.sandbox_id} (state ${output.data.sandbox.state}).`,

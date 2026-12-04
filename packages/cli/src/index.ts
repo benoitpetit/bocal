@@ -50,7 +50,8 @@ function cliCommandLabel(args: CliArguments) {
     case "audit":
       return `audit ${args.action ?? ""}`.trim();
     case "sandbox": {
-      const indexed = args.action === "file" || args.action === "job" || args.action === "repo";
+      const indexed =
+        args.action === "file" || args.action === "job" || args.action === "repo" || args.action === "port";
       const subcommand = indexed
         ? args.rest[1]
         : ["package", "network"].includes(args.action ?? "")

@@ -387,3 +387,15 @@ describe("sandbox ceiling configuration", () => {
     expect(() => parseOperatorConfig({ warm_sandboxes: 3 })).toThrow();
   });
 });
+
+describe("port publishing configuration", () => {
+  it("defaults closed and bounds the relay", () => {
+    const config = parseOperatorConfig({});
+    expect(config.allow_ports).toBe(false);
+    expect(config.max_published_ports).toBe(1);
+    expect(() => parseOperatorConfig({ allowed_capabilities: ["port.publish"] })).toThrow();
+    const enabled = parseOperatorConfig({ allow_ports: true, allowed_capabilities: ["port.publish"], max_published_ports: 4 });
+    expect(enabled.max_published_ports).toBe(4);
+    expect(() => parseOperatorConfig({ max_published_ports: 5 })).toThrow();
+  });
+});

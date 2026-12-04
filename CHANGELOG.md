@@ -11,6 +11,7 @@ Changelog conventions. **A public release is available**; see
 - A hash-chained, single-writer audit log: every mutating MCP tool call appends one JSONL record (tool, identifiers, effective isolation mode, outcome, error code, duration, byte counts) to `audit.jsonl` under the data directory, rotated once to `audit.jsonl.1`. `audit.record_commands: true` additionally records command strings and guest paths; URLs are never recorded.
 - `bocal audit list [--tool <tool>]`, `bocal audit verify` and `bocal audit export <path>`, available without a running daemon; `verify` reports the first gap of an edited chain and exits 1.
 - The `audit` operator config block (`enabled`, `record_commands`, `max_bytes`) and the `audit_writable` doctor check; audit write failures never change a tool outcome and surface as `audit.write_failed` log events.
+- Loopback port publishing: `sandbox_port_publish/list/close`, a fifth privileged mode (`allow_ports` + `port.publish`), a bounded GSP byte relay, loopback-only host sockets and a doctor report entry.
 - Browser try-it at bocal.devbyben.fr/try: the pinned image boots in the tab over GSP/0.2 with no daemon or MCP, vendored at site-build time and digest-checked; JSPI detection keeps the scripted landing demo as a fallback.
 - macOS arm64 host support, verified by a CI job running the portable unit
   suite: platform gate (Windows refused before any side effect), the

@@ -46,6 +46,12 @@ const descriptions: Record<ToolName, string> = {
     "Download a pinned APK from an operator source and extract verified files into /workspace/.pkgs. Requires package.install; does not grant guest root or guest network.",
   sandbox_fork:
     "Fork one sandbox into a ready child with an identical workspace, carrying forked_from and inheriting any open repository index. Requires the snapshot capability.",
+  sandbox_port_publish:
+    "Publish a guest loopback port at a bounded host 127.0.0.1 port. Requires allow_ports and port.publish.",
+  sandbox_port_list:
+    "List the loopback ports published in a sandbox.",
+  sandbox_port_close:
+    "Close one published port. Requires port.publish.",
   sandbox_repo_open:
     "Stream an operator-configured repository (by source label) into an empty guest workspace and record the open-time index. Host paths are never exposed; the ignore subset drops .git, node_modules, target, .venv, .cache and .bocal-control.",
   sandbox_repo_diff:
@@ -218,6 +224,27 @@ const annotations: Record<
     idempotentHint: false,
     openWorldHint: false,
   },
+  sandbox_port_publish: {
+    title: "Publish a guest loopback port",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true,
+  },
+  sandbox_port_list: {
+    title: "List published ports",
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  sandbox_port_close: {
+    title: "Close a published port",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
   sandbox_fork: {
     title: "Fork a sandbox",
     readOnlyHint: false,
@@ -381,6 +408,7 @@ export function createServiceToolBackend(
         input.request_id,
       );
       services.repo.forget(input.sandbox_id);
+      services.ports.forget(input.sandbox_id);
       return output;
     },
     sandbox_exec: async (input) => services.jobs.start(services.ownerId, input),
@@ -437,6 +465,19 @@ export function createServiceToolBackend(
         input.request_id,
       ),
     sandbox_fork: async (input) => services.fork.fork(services.ownerId, input),
+    sandbox_port_publish: async (input) => ({
+      sandbox_id: input.sandbox_id,
+      ...(await services.ports.publish(services.ownerId, input.sandbox_id, input.guest_port)),
+    }),
+    sandbox_port_list: async (input) => ({
+      sandbox_id: input.sandbox_id,
+      ...services.ports.list(services.ownerId, input.sandbox_id),
+    }),
+    sandbox_port_close: async (input) => ({
+      sandbox_id: input.sandbox_id,
+      relay_id: input.relay_id,
+      ...services.ports.close(services.ownerId, input.sandbox_id, input.relay_id),
+    }),
     sandbox_repo_open: async (input) => services.repo.open(services.ownerId, input),
     sandbox_repo_diff: async (input) => services.repo.diff(services.ownerId, input),
     sandbox_repo_apply: async (input) => services.repo.apply(services.ownerId, input),

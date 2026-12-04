@@ -279,3 +279,15 @@ describe("doctor darwin degraded isolation", () => {
     expect(report.ready).toBe(false);
   });
 });
+
+describe("doctor port_publish", () => {
+  it("warns when the privileged mode is enabled", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-port-"));
+    scratchDirectories.push(directory);
+    const report = await inspectDoctor({
+      dataDirectory: directory,
+      config: parseOperatorConfig({ allow_ports: true }),
+    });
+    expect(report.checks.find((check) => check.name === "port_publish")).toMatchObject({ status: "warning" });
+  });
+});

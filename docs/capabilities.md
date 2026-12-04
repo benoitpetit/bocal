@@ -195,6 +195,14 @@ Read `bocal audit list` (optionally `--tool <tool>`), verify the chain and
 export JSONL with `bocal audit export <path>`; none of these require a
 running daemon.
 
+## Loopback port publishing
+
+`sandbox_port_publish` makes a guest process listening on
+`127.0.0.1:<guestPort>` reachable at a host loopback port through the GSP
+relay. It is a fifth privileged mode: operator flag `allow_ports` **and**
+capability `port.publish`. Bounds: guest port ≥ 1024, `max_published_ports`
+default 1 (cap 4), `port_byte_budget` default 1 MiB, `port_idle_ms` default
+30 s. The mapping dies with the sandbox and is audited.
 ## Signed third-party images
 
 Operators can install guest images from a local directory, signed with Ed25519 by a configured trust

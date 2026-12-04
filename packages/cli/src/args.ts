@@ -223,6 +223,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
         "network",
         "repo",
         "fork",
+        "port",
       ].includes(second)
     ) {
       throw new Error(`Unknown sandbox action: ${second}.`);
@@ -238,6 +239,14 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     }
     if (second === "file" && extra[0] && !["read", "write", "list"].includes(extra[0])) {
       throw new Error(`Unknown sandbox file action: ${extra[0]}. Use read, write, or list.`);
+    }
+    if (second === "port") {
+      if (!["publish", "list", "close"].includes(third ?? "")) {
+        throw new Error(`Unknown sandbox port action: ${third}. Use publish, list, or close.`);
+      }
+      if (third === "publish" && extra.length < 1) {
+        throw new Error("sandbox port publish requires a sandbox id and a guest port.");
+      }
     }
     if (second === "fork" && third === undefined) {
       throw new Error("sandbox fork requires a sandbox id.");

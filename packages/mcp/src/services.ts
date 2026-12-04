@@ -32,6 +32,7 @@ import {
 } from "@bocal/protocol";
 import { AUDIT_FILE_NAME, AuditService } from "./audit.js";
 import { createForkService, type ForkService } from "./fork-service.js";
+import { createPortService, type PortService } from "./port-service.js";
 import { createRepoService, type RepoService } from "./repo-service.js";
 import { createWarmPool, type WarmPool } from "./warm-pool.js";
 import { createFileMutationService, type FileMutationService } from "./file-mutations.js";
@@ -76,6 +77,10 @@ export interface BocalServicesOptions {
   repoMaxBytes?: number;
   repoDiffMaxBytes?: number;
   repoApplyMaxBytes?: number;
+  allowPorts?: boolean;
+  maxPublishedPorts?: number;
+  portByteBudget?: number;
+  portIdleMs?: number;
   warmSandboxes?: number;
   warmCreateInput?: Partial<import("@bocal/protocol").ToolInput<"sandbox_create">>;
 }
@@ -86,6 +91,7 @@ export interface BocalServices {
   readonly isolationMode: string | undefined;
   readonly audit: AuditService | null;
   readonly repo: RepoService;
+  readonly ports: PortService;
   readonly fork: ForkService;
   readonly warm?: WarmPool;
   readonly sandboxes: SandboxManager;
@@ -202,6 +208,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     allowPackages: options.allowPackages,
     allowGuestRoot: options.allowGuestRoot,
     allowRepoApply: options.allowRepoApply,
+    allowPorts: options.allowPorts,
     allowTunnel: options.allowTunnel,
   };
   const networkAllowlist = options.networkAllowlist ?? [];
@@ -247,6 +254,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     "shell.root",
     "network.tunnel",
     "repo.apply",
+    "port.publish",
   ];
   const effectiveCapabilities = resolveCapabilities({
     adapterCapabilities: advertisedCapabilities,
@@ -355,6 +363,12 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
         })
       : undefined;
   void warm?.fill().catch(() => undefined);
+  const ports = createPortService({
+    sandboxes,
+    maxPorts: options.maxPublishedPorts ?? 1,
+    byteBudget: options.portByteBudget ?? 1_048_576,
+    idleMs: options.portIdleMs ?? 30_000,
+  });
   const capabilities = () =>
     validateOutput("sandbox_capabilities", {
       spec_version: SPEC_VERSION,
@@ -420,6 +434,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
     isolationMode: options.hostIsolation?.mode,
     audit,
     repo,
+    ports,
     fork,
     ...(warm ? { warm } : {}),
     sandboxes,

@@ -42,6 +42,9 @@ export const CLI_HELP = [
   "  sandbox repo diff <id>          Diff the workspace against the open-time index",
   "  sandbox repo apply <id>         Apply the diff back to the host repository (repo.apply)",
   "  sandbox fork <id>               Fork a sandbox into a ready identical child",
+  "  sandbox port publish <id> <guest-port>",
+  "  sandbox port list <id>           List loopback ports published from the guest",
+  "  sandbox port close <id> <relay-id>",
   "  sandbox package install <id> <name> [version]",
   "  sandbox network request <id> <url> [--tunnel] [--method GET|HEAD]",
   "  serve --stdio                  Serve MCP over stdio through the daemon",
@@ -372,6 +375,41 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
         return 0;
       }
       throw new CoreError("INVALID_ARGUMENT", "Use file <id> read|write|list <path>.");
+    }
+    if (action === "port") {
+      const verb = first;
+      const id = requiredId(second);
+      if (verb === "publish") {
+        const guestPort = Number(third);
+        emit(context, {
+          kind: "sandbox-port-publish",
+          data: (await client.callTool("sandbox_port_publish", {
+            sandbox_id: id,
+            guest_port: guestPort,
+          })) as ToolOutput<"sandbox_port_publish">,
+        });
+        return 0;
+      }
+      if (verb === "list") {
+        emit(context, {
+          kind: "sandbox-port-list",
+          data: (await client.callTool("sandbox_port_list", {
+            sandbox_id: id,
+          })) as ToolOutput<"sandbox_port_list">,
+        });
+        return 0;
+      }
+      if (verb === "close") {
+        emit(context, {
+          kind: "sandbox-port-close",
+          data: (await client.callTool("sandbox_port_close", {
+            sandbox_id: id,
+            relay_id: requiredId(third),
+          })) as ToolOutput<"sandbox_port_close">,
+        });
+        return 0;
+      }
+      throw new CoreError("INVALID_ARGUMENT", "Use port publish|list|close.");
     }
     if (action === "fork") {
       const id = requiredId(first);
