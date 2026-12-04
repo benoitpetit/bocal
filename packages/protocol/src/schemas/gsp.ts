@@ -94,6 +94,13 @@ export const FsWriteChunkRequestSchema = z.strictObject({
     data_b64: ChunkSchema,
   }),
 });
+export const PortCloseRequestSchema = z.strictObject({
+  v: z.literal(1),
+  type: z.literal("request"),
+  id: FrameIdSchema,
+  op: z.literal("port.close"),
+  payload: z.strictObject({ relay_id: FrameIdSchema }),
+});
 export const PortPublishRequestSchema = z.strictObject({
   v: z.literal(1),
   type: z.literal("request"),

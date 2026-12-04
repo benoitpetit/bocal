@@ -313,6 +313,35 @@ describe("effective capability contract", () => {
     expect(TOOL_CAPABILITIES.sandbox_snapshot_create).toBe("snapshot");
   });
 
+  it("gates every port tool on the port.publish capability, including list", async () => {
+    expect(TOOL_CAPABILITIES.sandbox_port_publish).toBe("port.publish");
+    expect(TOOL_CAPABILITIES.sandbox_port_list).toBe("port.publish");
+    expect(TOOL_CAPABILITIES.sandbox_port_close).toBe("port.publish");
+    const services = createBocalServices({
+      adapter: new MockRuntimeAdapter(),
+      ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      allowPorts: true,
+      policy: {
+        defaultRuntime: "mock",
+        defaultImage: "bocal-unkernel-aarch64-v1",
+        allowedRuntimes: ["mock"],
+        allowedImages: ["bocal-unkernel-aarch64-v1"],
+        allowedCapabilities: ["shell.exec", "shell.cancel", "fs.read", "fs.write", "fs.list"],
+        maxSandboxes: 1,
+        maxMemoryMiB: 256,
+        maxTtlMs: 3_600_000,
+      },
+      sweepIntervalMs: 60_000,
+    });
+    servicesForCleanup.push(services);
+    const backend = createServiceToolBackend(services);
+    for (const tool of ["sandbox_port_publish", "sandbox_port_list", "sandbox_port_close"] as const) {
+      await expect(backend.callTool(tool, { sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" })).rejects.toMatchObject({
+        code: "UNSUPPORTED_CAPABILITY",
+      });
+    }
+  });
+
   it("rejects a network request for a sandbox the principal does not own", async () => {
     const { client } = await connectTools();
     const result = await client.callTool({

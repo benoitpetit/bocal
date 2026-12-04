@@ -175,6 +175,7 @@ describe("Unkernel runtime adapter contract", () => {
       exit: new Promise(() => undefined),
       destroy: async () => "runtime_stopped",
       onGspMessage: () => () => undefined,
+      onPortData: () => () => undefined,
       sendGspRequest: async () => ({ ok: true }),
       expectWorkerExit: () => undefined,
     } as unknown as WorkerSupervisor;

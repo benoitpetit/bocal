@@ -13,9 +13,11 @@ interface PublishedPort {
   guestPort: number;
   hostPort: number;
   server: Server;
+  sockets: Set<Socket>;
   bytes: number;
   idle: NodeJS.Timeout;
-  onData: (seq: number, data_b64: string) => void;
+  ports: Map<string, PublishedPort>;
+  closeGuestRelay: () => void;
 }
 
 export interface PortService {
@@ -27,16 +29,32 @@ export interface PortService {
 
 export function createPortService(options: PortServiceOptions): PortService {
   const bySandbox = new Map<string, Map<string, PublishedPort>>();
+  const reserved = new Map<string, number>();
 
   function tearDown(record: PublishedPort): void {
     clearTimeout(record.idle);
+    // server.close() stops accepts but leaves established sockets alive.
+    for (const socket of record.sockets) socket.destroy();
+    record.sockets.clear();
     record.server.close();
+    record.closeGuestRelay();
   }
 
-  function touch(record: PublishedPort, close: () => void): void {
+  function unpublish(record: PublishedPort): void {
+    if (!record.ports.delete(record.relayId)) return; // already unpublished
+    tearDown(record);
+  }
+
+  function touch(record: PublishedPort): void {
     clearTimeout(record.idle);
-    record.idle = setTimeout(close, options.idleMs);
+    record.idle = setTimeout(() => unpublish(record), options.idleMs);
     record.idle.unref?.();
+  }
+
+  function account(record: PublishedPort, size: number): void {
+    record.bytes += size;
+    touch(record);
+    if (record.bytes > options.byteBudget) unpublish(record);
   }
 
   return {
@@ -44,75 +62,79 @@ export function createPortService(options: PortServiceOptions): PortService {
       if (!Number.isInteger(guestPort) || guestPort < 1024 || guestPort > 65_535) {
         throw new CoreError("INVALID_ARGUMENT", "The guest port must be between 1024 and 65535.");
       }
-      const lease = options.sandboxes.acquireFileOperation(ownerId, sandboxId, false);
-      const runtime = lease.runtime;
+      const runtime = options.sandboxes.runtimeFor(ownerId, sandboxId);
       const publishPort = runtime.publishPort?.bind(runtime);
       const writePort = runtime.writePort?.bind(runtime);
       const closePort = runtime.closePort?.bind(runtime);
-      lease.release();
       if (publishPort === undefined || writePort === undefined || closePort === undefined) {
         throw new CoreError("UNSUPPORTED_CAPABILITY", "The runtime does not support port publishing.");
       }
+
+      // Reserve synchronously: concurrent publishes cannot both take the last slot.
+      const count = (bySandbox.get(sandboxId)?.size ?? 0) + (reserved.get(sandboxId) ?? 0);
+      if (count >= options.maxPorts) {
+        throw new CoreError("QUOTA_EXCEEDED", "The sandbox port budget is exhausted.");
+      }
+      reserved.set(sandboxId, (reserved.get(sandboxId) ?? 0) + 1);
+
       let ports = bySandbox.get(sandboxId);
       if (ports === undefined) {
         ports = new Map();
         bySandbox.set(sandboxId, ports);
       }
-      if (ports.size >= options.maxPorts) {
-        throw new CoreError("QUOTA_EXCEEDED", "The sandbox port budget is exhausted.");
-      }
-
-      const relay = await publishPort(guestPort, (_seq, data_b64) => {
-        ports?.get(relayId)?.onData(_seq, data_b64);
-      });
-      const relayId = relay.relay_id;
-      const sockets = new Set<Socket>();
-      let closeRelay = (): void => undefined;
-
-      const server = createServer((socket) => {
-        sockets.add(socket);
-        socket.on("data", (chunk: Buffer) => {
-          const record = ports?.get(relayId);
-          if (record === undefined) {
-            socket.destroy();
-            return;
-          }
-          record.bytes += chunk.byteLength;
-          touch(record, closeRelay);
-          if (record.bytes > options.byteBudget) {
-            closeRelay();
-            socket.destroy();
-            return;
-          }
-          void writePort(relayId, new Uint8Array(chunk)).catch(() => socket.destroy());
-        });
-        socket.on("close", () => sockets.delete(socket));
-      });
-      const record: PublishedPort = {
-        relayId,
-        guestPort,
-        hostPort: 0,
-        server,
-        bytes: 0,
-        idle: setTimeout(() => undefined, options.idleMs),
-        onData: (_seq, data_b64) => {
+      let record: PublishedPort | undefined;
+      try {
+        const relay = await publishPort(guestPort, (_seq, data_b64) => {
+          if (record === undefined || !record.ports.has(record.relayId)) return;
           const payload = Buffer.from(data_b64, "base64");
-          for (const socket of sockets) socket.write(payload);
-        },
-      };
-      closeRelay = () => {
-        tearDown(record);
-        ports?.delete(relayId);
-        closePort(relayId);
-      };
-      ports.set(relayId, record);
-      await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(0, "127.0.0.1", resolve);
-      });
-      record.hostPort = (server.address() as { port: number }).port;
-      touch(record, closeRelay);
-      return { relay_id: relayId, guest_port: guestPort, host_port: record.hostPort };
+          account(record, payload.byteLength);
+          for (const socket of record.sockets) socket.write(payload);
+          void _seq;
+        });
+        const relayId = relay.relay_id;
+
+        const server = createServer((socket) => {
+          if (record === undefined || !record.ports.has(relayId)) {
+            socket.destroy();
+            return;
+          }
+          record.sockets.add(socket);
+          touch(record);
+          socket.on("data", (chunk: Buffer) => {
+            if (record === undefined || !record.ports.has(relayId)) return;
+            account(record, chunk.byteLength);
+            void writePort(relayId, new Uint8Array(chunk)).catch(() => socket.destroy());
+          });
+          socket.on("close", () => record?.sockets.delete(socket));
+        });
+        record = {
+          relayId,
+          guestPort,
+          hostPort: 0,
+          server,
+          sockets: new Set(),
+          bytes: 0,
+          idle: setTimeout(() => undefined, options.idleMs),
+          ports,
+          closeGuestRelay: () => {
+            void closePort(relayId);
+          },
+        };
+        ports.set(relayId, record);
+        await new Promise<void>((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(0, "127.0.0.1", resolve);
+        });
+        server.removeAllListeners("error");
+        record.hostPort = (server.address() as { port: number }).port;
+        touch(record);
+        return { relay_id: relayId, guest_port: guestPort, host_port: record.hostPort };
+      } catch (error) {
+        if (record !== undefined) unpublish(record);
+        throw error;
+      } finally {
+        reserved.set(sandboxId, Math.max(0, (reserved.get(sandboxId) ?? 1) - 1));
+      }
     },
     list(ownerId, sandboxId) {
       options.sandboxes.assertReady(ownerId, sandboxId);
@@ -129,14 +151,14 @@ export function createPortService(options: PortServiceOptions): PortService {
       options.sandboxes.assertReady(ownerId, sandboxId);
       const record = bySandbox.get(sandboxId)?.get(relayId);
       if (record === undefined) throw new CoreError("NOT_FOUND", "The port relay is not open.");
-      tearDown(record);
-      bySandbox.get(sandboxId)?.delete(relayId);
+      unpublish(record);
+      if (bySandbox.get(sandboxId)?.size === 0) bySandbox.delete(sandboxId);
       return { closed: true };
     },
     forget(sandboxId) {
       const ports = bySandbox.get(sandboxId);
       if (ports === undefined) return;
-      for (const record of ports.values()) tearDown(record);
+      for (const record of [...ports.values()]) unpublish(record);
       bySandbox.delete(sandboxId);
     },
   };

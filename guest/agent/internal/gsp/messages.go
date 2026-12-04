@@ -25,6 +25,7 @@ const (
 	OpFSWriteCommit   Operation = "fs.write.commit"
 	OpFSWriteAbort    Operation = "fs.write.abort"
 	OpFSList          Operation = "fs.list"
+	OpPortClose       Operation = "port.close"
 	OpPortPublish     Operation = "port.publish"
 	OpPortData        Operation = "port.data"
 	OpPortWrite       Operation = "port.write"
@@ -85,6 +86,10 @@ type FSWriteChunkPayload struct {
 
 type TransferPayload struct {
 	TransferID string `json:"transfer_id"`
+}
+
+type PortClosePayload struct {
+	RelayID string `json:"relay_id"`
 }
 
 type PortPublishPayload struct {
@@ -344,18 +349,21 @@ func decodeRequestPayload(version int, operation Operation, payload []byte) (any
 		}
 		return value, nil // range is enforced by the server handler, which replies with an error
 
+	case OpPortClose:
+		var value PortClosePayload
+		if err := decodeStrictJSON(payload, &value); err != nil {
+			return nil, err
+		}
+		if !validUUID(value.RelayID) {
+			return nil, fmt.Errorf("invalid port.close relay id")
+		}
+		return value, nil
 	case OpPortWrite:
 		var value PortDataPayload
 		if err := decodeStrictJSON(payload, &value); err != nil {
 			return nil, err
 		}
-		if !validUUID(value.RelayID) || len(value.DataB64) > 21_848 {
-			return nil, fmt.Errorf("invalid port.write payload")
-		}
-		decoded, err := base64.StdEncoding.Strict().DecodeString(value.DataB64)
-		if err != nil || len(decoded) > 16_384 || base64.StdEncoding.EncodeToString(decoded) != value.DataB64 {
-			return nil, fmt.Errorf("invalid port.write base64")
-		}
+		// Bounds are enforced by the relay handler, which replies with a GSP error.
 		return value, nil
 	case OpFSWriteCommit, OpFSWriteAbort:
 		var value TransferPayload
@@ -398,6 +406,8 @@ func requestPayloadFields(operation Operation) ([]string, bool) {
 		return []string{"transfer_id", "seq", "data_b64"}, true
 	case OpPortPublish:
 		return []string{"guest_port"}, true
+	case OpPortClose:
+		return []string{"relay_id"}, true
 	case OpPortWrite:
 		return []string{"relay_id", "seq", "data_b64"}, true
 	case OpFSWriteCommit, OpFSWriteAbort:

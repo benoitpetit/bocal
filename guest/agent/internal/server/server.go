@@ -232,13 +232,19 @@ func (s *Server) dispatch(request gsp.Request) error {
 		}, nil)
 	case gsp.FSReadPayload:
 		return s.readFile(request.ID, payload)
+	case gsp.PortClosePayload:
+		s.portRelays.close(payload.RelayID)
+		return s.sendResponse(request.ID, true, map[string]bool{"closed": true}, nil)
 	case gsp.PortPublishPayload:
 		if err := s.publishPort(request.ID, payload); err != nil {
 			return err
 		}
 		return nil
 	case gsp.PortDataPayload:
-		return s.portRelays.write(payload)
+		if err := s.portRelays.write(payload); err != nil {
+			return s.sendError(request.ID, err)
+		}
+		return nil
 	case gsp.FSListPayload:
 		return s.listDirectory(request.ID, payload)
 	case gsp.FSWriteBeginPayload:
@@ -516,12 +522,15 @@ func (s *Server) publishPort(requestID string, payload gsp.PortPublishPayload) e
 	if err != nil {
 		return s.sendError(requestID, err)
 	}
-	if err := s.portRelays.publish(relayID, payload.GuestPort, s); err != nil {
+	ready := make(chan struct{})
+	if err := s.portRelays.publish(relayID, payload.GuestPort, s, ready); err != nil {
 		return s.sendError(requestID, err)
 	}
-	return s.sendResponse(requestID, true, struct {
+	err = s.sendResponse(requestID, true, struct {
 		RelayID string `json:"relay_id"`
 	}{RelayID: relayID}, nil)
+	close(ready)
+	return err
 }
 
 func (s *Server) sendError(id string, err error) error {

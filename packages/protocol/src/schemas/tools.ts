@@ -396,6 +396,7 @@ export const TOOL_CAPABILITIES: Partial<Record<ToolName, Capability>> = {
   sandbox_repo_apply: "repo.apply",
   sandbox_port_publish: "port.publish",
   sandbox_port_close: "port.publish",
+  sandbox_port_list: "port.publish",
 };
 
 export type ToolName = keyof typeof ToolSchemas;

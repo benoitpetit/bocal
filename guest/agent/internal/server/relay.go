@@ -39,7 +39,7 @@ func newPortRelaySet() *portRelaySet {
 // publish dials guest loopback only and starts pumping TCP bytes into GSP
 // chunk events. The guest still has no network stack: this is a host-mediated
 // relay over the existing control stream.
-func (set *portRelaySet) publish(id string, port uint32, s *Server) error {
+func (set *portRelaySet) publish(id string, port uint32, s *Server, ready <-chan struct{}) error {
 	if port < 1024 || port > 65_535 {
 		return fmt.Errorf("guest port must be between 1024 and 65535")
 	}
@@ -61,6 +61,8 @@ func (set *portRelaySet) publish(id string, port uint32, s *Server) error {
 	set.mu.Unlock()
 
 	go func() {
+		// Do not emit banner bytes before the host has registered its relay id.
+		<-ready
 		defer func() {
 			_ = conn.Close()
 			set.remove(id)
@@ -90,8 +92,11 @@ func (set *portRelaySet) publish(id string, port uint32, s *Server) error {
 }
 
 func (set *portRelaySet) write(payload gsp.PortDataPayload) error {
+	if !validRelayID(payload.RelayID) || len(payload.DataB64) > 21_848 {
+		return fmt.Errorf("invalid port.write payload")
+	}
 	decoded, err := base64.StdEncoding.Strict().DecodeString(payload.DataB64)
-	if err != nil || len(decoded) > portRelayChunkBytes {
+	if err != nil || len(decoded) > portRelayChunkBytes || base64.StdEncoding.EncodeToString(decoded) != payload.DataB64 {
 		return fmt.Errorf("invalid port.write payload")
 	}
 	set.mu.Lock()
@@ -108,6 +113,36 @@ func (set *portRelaySet) remove(id string) {
 	set.mu.Lock()
 	delete(set.relays, id)
 	set.mu.Unlock()
+}
+
+func validRelayID(id string) bool {
+	if len(id) != 36 {
+		return false
+	}
+	for i, c := range id {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+// close removes and disconnects one relay; it is idempotent.
+func (set *portRelaySet) close(id string) {
+	set.mu.Lock()
+	relay := set.relays[id]
+	delete(set.relays, id)
+	set.mu.Unlock()
+	if relay != nil {
+		relay.cancel()
+		_ = relay.conn.Close()
+	}
 }
 
 func (set *portRelaySet) closeAll() {

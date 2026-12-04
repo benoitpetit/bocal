@@ -112,3 +112,85 @@ func TestPortRelayRefusesPrivilegedGuestPort(t *testing.T) {
 		t.Fatalf("privileged port should be refused: %v", response)
 	}
 }
+func TestPortCloseDisconnectsGuestRelayAndKeepsControlStream(t *testing.T) {
+	upstream, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upstream.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := upstream.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+	}()
+
+	root := newServerTestWorkspace(t)
+	client, guest := net.Pipe()
+	cfg := testServerConfig(root, &fakeJobManager{})
+	cfg.NetSocketPath = "/tmp/bocal-relay-3.sock"
+	done := make(chan error, 1)
+	go func() { done <- Serve(guest, cfg) }()
+	time.Sleep(20 * time.Millisecond)
+	select {
+	case err := <-done:
+		t.Fatalf("Serve exited early: %v", err)
+	default:
+	}
+
+	publishID := "55555555-5555-4555-8555-555555555555"
+	sendTestRequest(t, client, gsp.Request{
+		V: 2, Type: "request", ID: publishID, Op: gsp.OpPortPublish,
+		Payload: gsp.PortPublishPayload{GuestPort: uint32(upstream.Addr().(*net.TCPAddr).Port)},
+	})
+	response := readTestMessage(t, client)
+	if response["ok"] != true {
+		t.Fatalf("publish refused: %v", response)
+	}
+	relayID := response["payload"].(map[string]any)["relay_id"].(string)
+	conn := <-accepted
+	defer conn.Close()
+
+	closeID := "66666666-6666-4666-8666-666666666666"
+	sendTestRequest(t, client, gsp.Request{
+		V: 2, Type: "request", ID: closeID, Op: gsp.OpPortClose,
+		Payload: gsp.PortClosePayload{RelayID: relayID},
+	})
+	if response := readTestMessage(t, client); response["ok"] != true {
+		t.Fatalf("port.close refused: %v", response)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	buf := make([]byte, 1)
+	if n, err := conn.Read(buf); n != 0 || err == nil {
+		t.Fatalf("guest TCP connection survived port.close: n=%d err=%v", n, err)
+	}
+
+	// A stale write and a new publish both reply instead of killing the stream.
+	writeID := "77777777-7777-4777-8777-777777777777"
+	sendTestRequest(t, client, gsp.Request{
+		V: 2, Type: "request", ID: writeID, Op: gsp.OpPortWrite,
+		Payload: gsp.PortDataPayload{
+			RelayID: relayID, Seq: 9,
+			DataB64: base64.StdEncoding.EncodeToString([]byte("stale")),
+		},
+	})
+	if response := readTestMessage(t, client); response["ok"] != false {
+		t.Fatalf("stale write should be a GSP error, got %v", response)
+	}
+	secondID := "88888888-8888-4888-8888-888888888888"
+	sendTestRequest(t, client, gsp.Request{
+		V: 2, Type: "request", ID: secondID, Op: gsp.OpPortPublish,
+		Payload: gsp.PortPublishPayload{GuestPort: uint32(upstream.Addr().(*net.TCPAddr).Port)},
+	})
+	if response := readTestMessage(t, client); response["ok"] != true {
+		t.Fatalf("control stream died after port.close: %v", response)
+	}
+
+	_ = client.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not stop")
+	}
+}

@@ -304,6 +304,15 @@ export class SandboxManager {
     };
   }
 
+  /** Non-exclusive runtime accessor for host-mediated relays (M4). */
+  runtimeFor(ownerId: string, sandboxId: string): RuntimeInstance {
+    const record = this.requireReady(ownerId, sandboxId);
+    if (record.instance === undefined) {
+      throw new CoreError("NOT_READY", "The sandbox runtime is not ready.");
+    }
+    return record.instance;
+  }
+
   acquireFileOperation(ownerId: string, sandboxId: string, mutating = true): RuntimeLease {
     const record = this.requireReady(ownerId, sandboxId);
     if (
