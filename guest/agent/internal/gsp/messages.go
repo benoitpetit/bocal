@@ -25,6 +25,9 @@ const (
 	OpFSWriteCommit   Operation = "fs.write.commit"
 	OpFSWriteAbort    Operation = "fs.write.abort"
 	OpFSList          Operation = "fs.list"
+	OpPortPublish     Operation = "port.publish"
+	OpPortData        Operation = "port.data"
+	OpPortWrite       Operation = "port.write"
 	OpNetRequest      Operation = "net.request"
 	OpRuntimeShutdown Operation = "runtime.shutdown"
 )
@@ -82,6 +85,16 @@ type FSWriteChunkPayload struct {
 
 type TransferPayload struct {
 	TransferID string `json:"transfer_id"`
+}
+
+type PortPublishPayload struct {
+	GuestPort uint32 `json:"guest_port"`
+}
+
+type PortDataPayload struct {
+	RelayID string `json:"relay_id"`
+	Seq     uint32 `json:"seq"`
+	DataB64 string `json:"data_b64"`
 }
 
 type FSListPayload struct {
@@ -324,6 +337,26 @@ func decodeRequestPayload(version int, operation Operation, payload []byte) (any
 			return nil, fmt.Errorf("invalid fs.write.chunk base64")
 		}
 		return value, nil
+	case OpPortPublish:
+		var value PortPublishPayload
+		if err := decodeStrictJSON(payload, &value); err != nil {
+			return nil, err
+		}
+		return value, nil // range is enforced by the server handler, which replies with an error
+
+	case OpPortWrite:
+		var value PortDataPayload
+		if err := decodeStrictJSON(payload, &value); err != nil {
+			return nil, err
+		}
+		if !validUUID(value.RelayID) || len(value.DataB64) > 21_848 {
+			return nil, fmt.Errorf("invalid port.write payload")
+		}
+		decoded, err := base64.StdEncoding.Strict().DecodeString(value.DataB64)
+		if err != nil || len(decoded) > 16_384 || base64.StdEncoding.EncodeToString(decoded) != value.DataB64 {
+			return nil, fmt.Errorf("invalid port.write base64")
+		}
+		return value, nil
 	case OpFSWriteCommit, OpFSWriteAbort:
 		var value TransferPayload
 		if err := decodeStrictJSON(payload, &value); err != nil {
@@ -363,6 +396,10 @@ func requestPayloadFields(operation Operation) ([]string, bool) {
 		return []string{"transfer_id", "path", "overwrite", "size_bytes", "sha256"}, true
 	case OpFSWriteChunk:
 		return []string{"transfer_id", "seq", "data_b64"}, true
+	case OpPortPublish:
+		return []string{"guest_port"}, true
+	case OpPortWrite:
+		return []string{"relay_id", "seq", "data_b64"}, true
 	case OpFSWriteCommit, OpFSWriteAbort:
 		return []string{"transfer_id"}, true
 	case OpFSList:

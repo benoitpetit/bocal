@@ -53,6 +53,7 @@ type transferState struct {
 }
 
 type Server struct {
+	portRelays *portRelaySet
 	connection  io.ReadWriteCloser
 	netListener net.Listener
 	config      Config
@@ -135,13 +136,19 @@ func Serve(connection io.ReadWriteCloser, config Config) error {
 	if config.TransferIdleTimeout <= 0 {
 		config.TransferIdleTimeout = defaultTransferIdleTimeout
 	}
-	server := &Server{connection: connection, config: config}
+	server := &Server{
+		portRelays: newPortRelaySet(),
+		connection: connection,
+		config:     config,
+	}
 	defer connection.Close()
 	defer server.abortTransfer()
+	defer server.portRelays.closeAll()
 	bridge, err := server.startNetBridge(config.NetSocketPath)
 	if err != nil {
 		return err
 	}
+
 	defer func() {
 		bridge.close()
 		if server.netListener != nil {
@@ -225,6 +232,13 @@ func (s *Server) dispatch(request gsp.Request) error {
 		}, nil)
 	case gsp.FSReadPayload:
 		return s.readFile(request.ID, payload)
+	case gsp.PortPublishPayload:
+		if err := s.publishPort(request.ID, payload); err != nil {
+			return err
+		}
+		return nil
+	case gsp.PortDataPayload:
+		return s.portRelays.write(payload)
 	case gsp.FSListPayload:
 		return s.listDirectory(request.ID, payload)
 	case gsp.FSWriteBeginPayload:
@@ -495,6 +509,19 @@ func (s *Server) abortTransfer() {
 	if s.transfer != nil {
 		s.dropTransferLocked(s.transfer)
 	}
+}
+
+func (s *Server) publishPort(requestID string, payload gsp.PortPublishPayload) error {
+	relayID, err := newRequestID()
+	if err != nil {
+		return s.sendError(requestID, err)
+	}
+	if err := s.portRelays.publish(relayID, payload.GuestPort, s); err != nil {
+		return s.sendError(requestID, err)
+	}
+	return s.sendResponse(requestID, true, struct {
+		RelayID string `json:"relay_id"`
+	}{RelayID: relayID}, nil)
 }
 
 func (s *Server) sendError(id string, err error) error {
