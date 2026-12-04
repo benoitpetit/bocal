@@ -41,7 +41,14 @@ const requiredCommands = [
   "pnpm test:release-readiness",
   "pnpm schemas:check",
   "pnpm check:package-edges",
+  "pnpm test:portable",
 ];
+
+function permissionValues(permissions) {
+  if (typeof permissions === "string") return [permissions];
+  if (!isRecord(permissions)) return ["invalid"];
+  return Object.values(permissions).map((permission) => String(permission).toLowerCase());
+}
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -55,13 +62,6 @@ function visitValues(value, visitor) {
   } else if (isRecord(value)) {
     for (const child of Object.values(value)) visitValues(child, visitor);
   }
-}
-
-function permissionValues(permissions) {
-  if (permissions === undefined || permissions === null) return [];
-  if (typeof permissions === "string") return [permissions];
-  if (!isRecord(permissions)) return ["invalid"];
-  return Object.values(permissions).map((permission) => String(permission).toLowerCase());
 }
 
 export function checkCiWorkflow(source) {
@@ -121,8 +121,8 @@ export function checkCiWorkflow(source) {
     return [...new Set(violations)];
   }
 
-  const seenActions = new Set();
   const runCommands = [];
+  const allActions = new Set();
   let requiredEgressFailure = false;
   let hasRequiredCache = false;
   let hasNode24 = false;
@@ -135,9 +135,20 @@ export function checkCiWorkflow(source) {
     if (permissionValues(job.permissions).some((permission) => permission.includes("write"))) {
       violations.push(`Workflow job ${jobName} grants a write permission`);
     }
-    if (job["runs-on"] !== "ubuntu-24.04") {
-      violations.push("Workflow must use ubuntu-24.04");
+    const allowedRunsOn = new Map([
+      ["validate", "ubuntu-24.04"],
+      ["macos", "macos-14"],
+    ]);
+    const expectedRunsOn = allowedRunsOn.get(jobName);
+    if (expectedRunsOn === undefined) {
+      violations.push(`Workflow job ${jobName} is not on the approved job list`);
+    } else if (job["runs-on"] !== expectedRunsOn) {
+      violations.push(`Workflow job ${jobName} must use ${expectedRunsOn}`);
     }
+    const jobActions = new Set();
+    const jobCommands = new Set();
+    let jobNode24 = false;
+    let jobPinnedPnpm = false;
     const timeout = job["timeout-minutes"];
     if (!Number.isInteger(timeout) || timeout < 1 || timeout > 360) {
       violations.push("Workflow must set a bounded job timeout of at most 360 minutes");
@@ -167,9 +178,10 @@ export function checkCiWorkflow(source) {
               `GitHub Action ${action} must use its verified 40-character commit SHA`,
             );
           }
-          if (seenActions.has(action))
-            violations.push(`GitHub Action appears more than once: ${action}`);
-          seenActions.add(action);
+          if (jobActions.has(action))
+            violations.push(`GitHub Action appears more than once in ${jobName}: ${action}`);
+          jobActions.add(action);
+          allActions.add(action);
           if (action === "actions/cache") {
             const cachePaths = String(step.with?.path ?? "")
               .split(/\s+/)
@@ -212,9 +224,11 @@ export function checkCiWorkflow(source) {
           }
           if (action === "actions/setup-node") {
             hasNode24 ||= [24, "24"].includes(step.with?.["node-version"]);
+          jobNode24 ||= [24, "24"].includes(step.with?.["node-version"]);
           }
           if (action === "pnpm/action-setup") {
             hasPinnedPnpm ||= step.with?.version === "11.29.0";
+          jobPinnedPnpm ||= step.with?.version === "11.29.0";
           }
         }
       }
@@ -225,6 +239,10 @@ export function checkCiWorkflow(source) {
         }
         const command = step.run.trim();
         runCommands.push(command);
+        if (jobCommands.has(command)) {
+          violations.push(`Workflow run commands must not be duplicated in ${jobName}`);
+        }
+        jobCommands.add(command);
         if (!requiredCommands.includes(command)) {
           violations.push(`Workflow contains an unapproved run command: ${command}`);
         }
@@ -237,10 +255,12 @@ export function checkCiWorkflow(source) {
         }
       }
     }
+    if (!jobNode24) violations.push(`Workflow job ${jobName} must use Node 24`);
+    if (!jobPinnedPnpm) violations.push(`Workflow job ${jobName} must use pnpm 11.29.0`);
   }
 
   for (const action of pinnedActions.keys()) {
-    if (!seenActions.has(action)) violations.push(`Workflow is missing pinned action ${action}`);
+    if (!allActions.has(action)) violations.push(`Workflow is missing pinned action ${action}`);
   }
   if (!hasRequiredCache) violations.push("Workflow is missing the required pinned Unkernel cache");
   if (!hasNode24) violations.push("Workflow must use Node 24");
@@ -252,10 +272,6 @@ export function checkCiWorkflow(source) {
     if (!runCommands.includes(command))
       violations.push(`Workflow is missing required command: ${command}`);
   }
-  if (new Set(runCommands).size !== runCommands.length) {
-    violations.push("Workflow run commands must not be duplicated");
-  }
-
   return [...new Set(violations)];
 }
 

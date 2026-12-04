@@ -246,3 +246,77 @@ test("CI requires the real guest egress probe to fail if its listener cannot bin
     /BOCAL_REQUIRE_REAL_EGRESS_TEST/,
   );
 });
+
+test("CI policy admits a macOS arm64 job running the portable suite", () => {
+  assert.equal(typeof checker.checkCiWorkflow, "function");
+  if (typeof checker.checkCiWorkflow !== "function") return;
+  assert.match(workflow, /^  macos:\n    runs-on: macos-14$/m);
+  assert.match(workflow, /^\s*run:\s*pnpm test:portable\s*$/m);
+  // the workflow with the macos job must pass the policy as a whole
+  assert.deepEqual(checker.checkCiWorkflow(workflow), []);
+});
+
+test("CI policy scopes command and action duplication per job", () => {
+  const source = [
+    "name: CI",
+    '"on":',
+    "  push:",
+    "    branches:",
+    "      - main",
+    "permissions:",
+    "  contents: read",
+    "jobs:",
+    "  validate:",
+    "    runs-on: ubuntu-24.04",
+    "    timeout-minutes: 240",
+    "    env:",
+    "      BOCAL_REQUIRE_REAL_EGRESS_TEST: \"1\"",
+    "    steps:",
+    "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "      - run: pnpm test",
+    "      - run: pnpm test",
+    "  macos:",
+    "    runs-on: macos-14",
+    "    timeout-minutes: 240",
+    "    steps:",
+    "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "      - run: pnpm test",
+  ].join("\n");
+  // duplication within one job is a violation; the same command in another
+  // job is not
+  expectViolation(source, /must not be duplicated/);
+  const source2 = [
+    "name: CI",
+    '"on":',
+    "  push:",
+    "    branches:",
+    "      - main",
+    "permissions:",
+    "  contents: read",
+    "jobs:",
+    "  validate:",
+    "    runs-on: ubuntu-24.04",
+    "    timeout-minutes: 240",
+    "    env:",
+    "      BOCAL_REQUIRE_REAL_EGRESS_TEST: \"1\"",
+    "    steps:",
+    "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "      - run: pnpm test",
+    "  macos:",
+    "    runs-on: macos-14",
+    "    timeout-minutes: 240",
+    "    steps:",
+    "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "      - run: pnpm test",
+  ].join("\n");
+  // the same command in another job is not a duplication violation
+  const violations = checker.checkCiWorkflow(source2);
+  assert.ok(!violations.some((violation) => /duplicated/i.test(violation)));
+});
+
+test("CI policy refuses an image build on the macOS job", () => {
+  // the macos job must run the portable suite: swapping it for the image
+  // build breaks the required-command set (the image build stays Linux-only)
+  const source = workflow.replace("run: pnpm test:portable", "run: pnpm build:image:unkernel");
+  expectViolation(source, /missing required command: pnpm test:portable/);
+});
