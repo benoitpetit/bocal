@@ -98,6 +98,30 @@ enable any of them through MCP.
 fingerprint of the operator config and restarts when it changes, so a previous
 set of security flags cannot stay active silently.
 
+## Audit log
+
+Every mutating MCP tool call is recorded by the daemon in a single-writer,
+append-only, hash-chained JSONL file under the daemon data directory
+(`audit.jsonl`, rotated once to `audit.jsonl.1`). Records carry the tool
+name, the sandbox, terminal, job or snapshot identifier, the effective host
+isolation mode, the outcome and error code, the duration and the affected
+byte counts.
+
+- **Commands and paths are not recorded by default.** The operator tier
+  `audit.record_commands` additionally records the `sandbox_exec` command
+  string and the guest paths of file mutations. URLs are never recorded.
+- **The chain detects editing, it is not a signature.** A record rewritten
+  in place breaks the hash chain and `bocal audit verify` reports the gap.
+  A local attacker with write access to the data directory can rewrite the
+  whole history including the chain; treat the log as tamper-evident
+  against accidental or casual agent-side modification, not as
+  tamper-proof against a host-level attacker.
+- **Single writer.** Only the daemon appends. One-shot operator CLI verbs
+  (`image fetch`, `doctor`, `update`) are out of audit scope.
+- **Audit failures never change a tool outcome.** They are counted,
+  logged, and surfaced by `bocal audit verify` and the `audit_writable`
+  doctor check.
+
 ## Supported versions
 
 Bocal is publicly released and installable with `npm install --global bocal`.

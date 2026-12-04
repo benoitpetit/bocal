@@ -170,6 +170,7 @@ MCP. The most useful settings:
 | `network` | `"none"` | no network in the guest; `"allowlist"` enables an HTTPS proxy |
 | `network_allowlist` | `[]` | HTTPS origins allowed, required when `network` is `allowlist` |
 | `host_isolation` | `"best-effort"` | `"required"` fails the start if hardening is unavailable |
+| `audit` | `{ enabled: true, record_commands: false, max_bytes: 8388608 }` | hash-chained audit log of every mutating call; `record_commands` adds command strings and guest paths (never URLs) |
 | `max_sandboxes` | `1` | maximum number of sandboxes (cap 2) |
 | `max_concurrent_jobs` | `1` | maximum number of concurrent jobs (cap 2) |
 | `memory_mib_max` | `256` | maximum guest memory |
@@ -198,6 +199,22 @@ The daemon records a fingerprint of this config and restarts when it changes.
 There is no MCP `set_policy` tool: policy is defined by the human operator,
 never by the agent. A request that exceeds a limit is refused with
 `QUOTA_EXCEEDED`, never silently downgraded.
+
+## Audit trail
+
+Every mutating call an agent makes — create, exec, cancel, file mutations,
+terminal, snapshots, network, packages — is recorded in a hash-chained
+`audit.jsonl` under the data directory. The audit is on by default and
+records metadata only; turn on `record_commands` to also keep command
+strings and guest paths.
+
+Read it without a running daemon:
+
+```sh
+bocal audit list [--tool sandbox_exec]
+bocal audit verify       # exits 1 and names the first gap if the chain is edited
+bocal audit export /tmp/audit-export.jsonl
+```
 
 ## Lifetime and data
 

@@ -180,6 +180,21 @@ in this release. The effective values are the left-hand column: workspace
 These are targets, not benchmarks. A capability whose limit cannot be
 guaranteed is refused or explicitly marked non-conforming to its profile.
 
+## Audit log
+
+The daemon appends one hash-chained JSONL record per mutating tool call to
+`audit.jsonl` under the data directory: tool, identifiers, effective
+isolation mode, outcome and error code, duration, and byte counts. Commands
+and guest paths are recorded only when the operator sets
+`audit.record_commands`; URLs are never recorded. The chain detects an
+edited record (`bocal audit verify` reports the first gap) but is not a
+signature: see SECURITY.md for the exact guarantee. Audit write failures
+never change a tool outcome; they surface through the `audit.write_failed`
+log event, `bocal audit verify` and the `audit_writable` doctor check.
+Read `bocal audit list` (optionally `--tool <tool>`), verify the chain and
+export JSONL with `bocal audit export <path>`; none of these require a
+running daemon.
+
 ## Security and isolation
 
 Bocal is experimental and single-user. It is not designed as a boundary for

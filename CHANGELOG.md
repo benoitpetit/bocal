@@ -6,6 +6,12 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+### Added
+
+- A hash-chained, single-writer audit log: every mutating MCP tool call appends one JSONL record (tool, identifiers, effective isolation mode, outcome, error code, duration, byte counts) to `audit.jsonl` under the data directory, rotated once to `audit.jsonl.1`. `audit.record_commands: true` additionally records command strings and guest paths; URLs are never recorded.
+- `bocal audit list [--tool <tool>]`, `bocal audit verify` and `bocal audit export <path>`, available without a running daemon; `verify` reports the first gap of an edited chain and exits 1.
+- The `audit` operator config block (`enabled`, `record_commands`, `max_bytes`) and the `audit_writable` doctor check; audit write failures never change a tool outcome and surface as `audit.write_failed` log events.
+
 ## [0.2.2] — 2026-12-02
 
 ### Added

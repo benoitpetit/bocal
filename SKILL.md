@@ -147,6 +147,7 @@ Requires a bearer token of at least 16 characters, a loopback `Host` header, JSO
 - Never place the HTTP token in a URL or a log.
 - Do not assume compatibility with every MCP client; only programmatic SDK tests are documented.
 - Destroy sandboxes you created when finished.
+- The audit log is on by default and records metadata only (tool, ids, outcome, duration); it contains commands and guest paths only if the operator sets `record_commands: true`.
 
 ## References
 
