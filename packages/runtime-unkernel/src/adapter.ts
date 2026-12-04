@@ -157,12 +157,17 @@ export class UnkernelRuntimeAdapter implements RuntimeAdapter {
       ...(this.options.workerEntryForTests
         ? { workerEntryForTests: this.options.workerEntryForTests }
         : {}),
-      imageDirectory: this.imageDirectory,
+      imageDirectory: profile?.directory ?? this.imageDirectory,
       ...(this.options.workerTempDirectory
         ? { workerTempDirectory: this.options.workerTempDirectory }
         : {}),
-      expectedManifestSha256: this.expectedManifestSha256,
-      ...(this.trustedManifestPath ? { trustedManifestPath: this.trustedManifestPath } : {}),
+      expectedManifestSha256: profile?.expectedManifestSha256 ?? this.expectedManifestSha256,
+      ...(profile?.trustedManifestPath !== undefined
+        ? { trustedManifestPath: profile.trustedManifestPath }
+        : this.trustedManifestPath !== undefined
+          ? { trustedManifestPath: this.trustedManifestPath }
+          : {}),
+      ...(profile !== undefined ? { imageTrustKeysJson: profile.trustKeysJson } : {}),
       ...(this.options.hostResourceLimits
         ? { hostResourceLimits: this.options.hostResourceLimits }
         : {}),

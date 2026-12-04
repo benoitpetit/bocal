@@ -85,11 +85,13 @@ bocal image fetch bocal-unkernel-aarch64-v1
 
 ### `bocal image fetch <name> --from <path-or-https-directory>`
 
-Fetches a **signed third-party** image. The manifest must carry an Ed25519
+Fetches a **signed third-party** image from a local directory containing
+`manifest.json` and the rootfs asset. The manifest must carry an Ed25519
 signature by a key listed in `image_trust_keys`; the rootfs digest and the
 size caps are enforced; a provenance record (signer, manifest digest, source)
 is cached alongside. Untrusted or unsigned sources are refused
-`PERMISSION_DENIED`.
+`PERMISSION_DENIED`. HTTPS sources for third-party images are not accepted
+in this release (path only).
 
 ```sh
 bocal image fetch demo --from /path/to/image-directory

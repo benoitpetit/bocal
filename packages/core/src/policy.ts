@@ -77,7 +77,11 @@ export class PolicyEngine {
       throw new Error("Policy capacity limits are outside the Bocal 0.1 bounds.");
     }
     this.allowedRuntimes = new Set(config.allowedRuntimes);
-    this.allowedImages = new Set(config.allowedImages);
+    // Digest pins (name@sha256) are enforced at verify time; policy matches on
+  // the image name part only.
+  this.allowedImages = new Set(
+    config.allowedImages.map((entry) => (entry.includes("@") ? entry.slice(0, entry.indexOf("@")) : entry)),
+  );
     this.allowedCapabilities = new Set(config.allowedCapabilities);
     if (
       !this.allowedRuntimes.has(config.defaultRuntime) ||

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { decodeTrustKeys, parseImageIdEntry } from "./third-party-images.js";
 import { fileURLToPath } from "node:url";
@@ -66,6 +67,40 @@ export async function describeOperatorHostIsolation(
   });
 }
 
+/** M5: one adapter profile per signed third-party image, built from the
+ * provenance record written at fetch time. Unreadable provenance skips the
+ * profile; the startup verify refuses the image anyway. */
+function buildImageProfiles(config: OperatorConfig, dataDirectory: string) {
+  const profiles: Array<{
+    id: string;
+    directory: string;
+    expectedManifestSha256: string;
+    trustedManifestPath: string;
+    trustKeysJson: string;
+  }> = [];
+  for (const entry of config.allowed_images) {
+    const parsed = parseImageIdEntry(entry);
+    if (parsed.name === "bocal-unkernel-aarch64-v1") continue;
+    try {
+      const provenancePath = join(dataDirectory, "images", parsed.name, "provenance.json");
+      const bytes = readFileSync(provenancePath, { encoding: "utf8" });
+      const provenance = JSON.parse(bytes) as { manifest_sha256?: string };
+      if (typeof provenance.manifest_sha256 !== "string") continue;
+      if (parsed.digestPin !== undefined && parsed.digestPin !== provenance.manifest_sha256) continue;
+      profiles.push({
+        id: parsed.name,
+        directory: join(dataDirectory, "images", parsed.name),
+        expectedManifestSha256: provenance.manifest_sha256,
+        trustedManifestPath: join(dataDirectory, "images", parsed.name, "manifest.json"),
+        trustKeysJson: JSON.stringify(config.image_trust_keys),
+      });
+    } catch {
+      continue;
+    }
+  }
+  return profiles;
+}
+
 export async function createOperatorServices(options: {
   config: OperatorConfig;
   dataDirectory: string;
@@ -73,6 +108,8 @@ export async function createOperatorServices(options: {
   hostIsolation?: HostIsolation;
   recoveryRecords?: Array<{ ownerId: string; sandbox: Sandbox }>;
   stateSink?: SandboxStateSink;
+  /** Test-only boot deadline forwarded to the unkernel adapter. */
+  bootTimeoutMsForTests?: number;
 }) {
   const workerTempDirectory = await ensureWorkerTempDirectory(options.dataDirectory);
   const tunnel = createNetworkService(
@@ -86,7 +123,11 @@ export async function createOperatorServices(options: {
     workerTempDirectory,
     expectedManifestSha256: PINNED_IMAGE_MANIFEST_SHA256,
     trustedManifestPath: PINNED_IMAGE_MANIFEST_PATH,
+    imageProfiles: buildImageProfiles(options.config, options.dataDirectory),
     hostIsolation: options.config.host_isolation,
+    ...(options.bootTimeoutMsForTests !== undefined
+      ? { bootTimeoutMsForTests: options.bootTimeoutMsForTests }
+      : {}),
     ...(guestNetworkEnabled
       ? {
           netRequest: async (input) => {
@@ -151,9 +192,10 @@ export async function createOperatorServices(options: {
     tunnelService: tunnel,
     policy: {
       defaultRuntime: options.config.default_runtime,
-      defaultImage: options.config.allowed_images[0] ?? IMAGE_ID,
+      defaultImage: parseImageIdEntry(options.config.allowed_images[0] ?? IMAGE_ID).name,
       allowedRuntimes: [options.config.default_runtime],
-      allowedImages: options.config.allowed_images,
+      // Policy matches on the image NAME; digest pins are enforced at verify.
+      allowedImages: options.config.allowed_images.map((entry) => parseImageIdEntry(entry).name),
       allowedCapabilities: options.config.allowed_capabilities,
       maxSandboxes: options.config.max_sandboxes,
       maxConcurrentJobs: options.config.max_concurrent_jobs,

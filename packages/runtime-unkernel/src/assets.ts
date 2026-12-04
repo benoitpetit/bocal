@@ -193,6 +193,7 @@ export async function loadThirdPartyImage(
   const parsed = ThirdPartyImageManifestSchema.safeParse(parsedManifest);
   if (!parsed.success) throw unavailable();
   if (expectedImageId !== undefined && parsed.data.id !== expectedImageId) throw unavailable();
+  if (!safeFileName(parsed.data.rootfs.file)) throw unavailable();
   const rootfsBytes = await readRegularFile(
     join(imageDirectory, parsed.data.rootfs.file),
     MAX_ROOTFS_BYTES,

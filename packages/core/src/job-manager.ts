@@ -48,6 +48,8 @@ export interface JobManagerOptions {
   maxJobsPerSandbox?: number;
   maxRetainedResultBytesPerSandbox?: number;
   allowGuestRoot?: boolean;
+  /** M5: guest root is refused for any image other than this one. */
+  officialImageId?: string;
 }
 
 export class JobManager {
@@ -100,6 +102,18 @@ export class JobManager {
       throw new CoreError(
         "UNSUPPORTED_CAPABILITY",
         "Guest root execution requires the shell.root capability.",
+      );
+    }
+    if (
+      input.run_as_root === true &&
+      this.options.officialImageId !== undefined &&
+      sandboxStatus.sandbox.image !== this.options.officialImageId
+    ) {
+      // M5: guest root weakens guest isolation; it is only audited for the
+      // official pinned image whose init scripts this project controls.
+      throw new CoreError(
+        "UNSUPPORTED_CAPABILITY",
+        "Guest root execution applies only to the official pinned image.",
       );
     }
     const timeoutMs = input.timeout_ms ?? 10_000;

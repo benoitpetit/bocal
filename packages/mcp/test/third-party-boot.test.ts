@@ -22,13 +22,13 @@ const descriptor: RuntimeDescriptor = {
   isolation: "cpu-emulation",
 };
 
-function servicesFor(allowedImages: string[]) {
+function servicesFor(allowedImages: string[], defaultImage?: string) {
   return createBocalServices({
     adapter: new MockRuntimeAdapter({ descriptor }),
     ownerIdFactory: () => "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
     policy: {
       defaultRuntime: "mock",
-      defaultImage: allowedImages[0] ?? "",
+      defaultImage: defaultImage ?? allowedImages[0] ?? "",
       allowedRuntimes: ["mock"],
       allowedImages,
       allowedCapabilities: ["shell.exec", "fs.read", "fs.write", "fs.list"],
@@ -56,6 +56,38 @@ describe("third-party image policy", () => {
     const backend = createServiceToolBackend(services);
     await expect(backend.callTool("sandbox_create", { image: "demo" })).rejects.toMatchObject({
       code: "UNSUPPORTED_CAPABILITY",
+    });
+    await services.shutdown();
+  });
+});
+
+describe("digest pin policy matching", () => {
+  it("accepts the bare name when the allowlist entry carries a digest pin", async () => {
+    const services = servicesFor([`demo@${"a".repeat(64)}`], "demo");
+    const backend = createServiceToolBackend(services);
+    const created = (await backend.callTool("sandbox_create", { image: "demo" })) as {
+      sandbox: { image: string };
+    };
+    expect(created.sandbox.image).toBe("demo");
+    await services.shutdown();
+  });
+});
+
+describe("limits hints transparency", () => {
+  it("keeps capabilities limits unchanged regardless of hints", async () => {
+    // hints live in the image provenance and never reach the policy layer:
+    // the descriptor limits are clamped by operator config only.
+    const services = servicesFor(["demo"]);
+    const caps = services.capabilities();
+    const limits = caps.runtimes[0]?.limits;
+    expect(limits).toEqual({
+      memory_mib: 256,
+      ttl_ms: 3_600_000,
+      max_exec_ms: 10_000,
+      max_output_bytes: 65_536,
+      max_file_bytes: 1_048_576,
+      workspace_bytes: 33_554_432,
+      max_processes: 32,
     });
     await services.shutdown();
   });

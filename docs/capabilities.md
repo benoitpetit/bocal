@@ -197,8 +197,8 @@ running daemon.
 
 ## Signed third-party images
 
-Operators can install guest images signed with Ed25519 by a configured trust
-key (`image_trust_keys`): `bocal image fetch <name> --from <path-or-https-directory>`
+Operators can install guest images from a local directory, signed with Ed25519 by a configured trust
+key (`image_trust_keys`): `bocal image fetch <name> --from <local-path>`
 verifies the manifest signature, the rootfs digest and the size caps, then
 caches the image with a provenance record. `allowed_images` accepts third-party
 names, optionally pinned as `name@sha256`. The manifest's `runtime_version`

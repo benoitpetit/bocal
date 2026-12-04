@@ -9,7 +9,7 @@ import {
   verifySignedImageManifest,
   type ThirdPartyImageManifest,
 } from "@bocal/protocol";
-import type { VerifiedImageRecord } from "./images.js";
+import { validateAssetFilename, type VerifiedImageRecord } from "./images.js";
 
 export interface ThirdPartyProvenance {
   image_id: string;
@@ -70,6 +70,16 @@ export async function fetchThirdPartyImage(options: {
   const manifest = ThirdPartyImageManifestSchema.parse(JSON.parse(manifestBytes.toString("utf8")));
   if (manifest.id !== options.imageId) {
     throw new CoreError("INVALID_ARGUMENT", "The fetched manifest id does not match the requested image.");
+  }
+  // A signed manifest still must not name an asset outside the image
+  // directory: the signer is trusted for content, not for host paths.
+  try {
+    validateAssetFilename(manifest.rootfs.file);
+  } catch (error) {
+    throw new CoreError(
+      "PATH_DENIED",
+      error instanceof Error ? error.message : "The image asset filename is unsafe.",
+    );
   }
   const manifestSha256 = createHash("sha256").update(manifestBytes).digest("hex");
 
@@ -166,10 +176,18 @@ export async function verifyThirdPartyImage(options: {
     );
   }
   const manifest = ThirdPartyImageManifestSchema.parse(JSON.parse(manifestBytes.toString("utf8")));
+  validateAssetFilename(manifest.rootfs.file);
+  if (manifest.id !== options.imageId) {
+    throw new CoreError("RUNTIME_UNAVAILABLE", "The cached image manifest id does not match the requested image.");
+  }
   const manifestSha256 = createHash("sha256").update(manifestBytes).digest("hex");
   const provenanceBytes = await readRegularFile(join(target, "provenance.json"), MAX_MANIFEST_BYTES);
   const provenance = JSON.parse(provenanceBytes.toString("utf8")) as ThirdPartyProvenance;
-  if (provenance.manifest_sha256 !== manifestSha256 || provenance.signer !== verdict.signer) {
+  if (
+    provenance.manifest_sha256 !== manifestSha256 ||
+    provenance.signer !== verdict.signer ||
+    provenance.image_id !== options.imageId
+  ) {
     throw new CoreError("RUNTIME_UNAVAILABLE", "The cached image provenance does not match its manifest.");
   }
   if (options.digestPin !== undefined && options.digestPin !== manifestSha256) {
