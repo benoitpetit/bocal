@@ -314,9 +314,16 @@ test("CI policy scopes command and action duplication per job", () => {
   assert.ok(!violations.some((violation) => /duplicated/i.test(violation)));
 });
 
-test("CI policy refuses an image build on the macOS job", () => {
+test("CI policy refuses Linux-only commands on the macOS runner", () => {
   // the macos job must run the portable suite: swapping it for the image
   // build breaks the required-command set (the image build stays Linux-only)
   const source = workflow.replace("run: pnpm test:portable", "run: pnpm build:image:unkernel");
   expectViolation(source, /missing required command: pnpm test:portable/);
+
+  // adding a Linux-only command to the macos job is refused outright
+  const withImageBuild = workflow.replace(
+    "        run: pnpm test:portable",
+    "        run: pnpm test:portable\n\n      - name: Linux-only image build\n        run: pnpm build:image:unkernel",
+  );
+  expectViolation(withImageBuild, /not approved for the macos runner/);
 });

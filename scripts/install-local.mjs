@@ -382,7 +382,7 @@ function runProcess(command, args, { cwd }) {
   });
 }
 
-export async function resolveImageSourceOrBuild({ rootDirectory, manifest, runner = runProcess }) {
+export async function resolveImageSourceOrBuild({ rootDirectory, manifest, runner = runProcess, dataDirectory }) {
   const root = resolve(rootDirectory);
   const candidates = [
     join(root, ".build", "unkernel-image", "distro", IMAGE_FILE),
@@ -403,22 +403,18 @@ export async function resolveImageSourceOrBuild({ rootDirectory, manifest, runne
     return readImageSource(candidates[0], manifest);
   }
   // macOS arm64 cannot run the pinned image builder: fetch the official
-  // release through the built CLI, then read the fetched bytes.
-  const fetched = join(root, ".build", "release", IMAGE_ID, IMAGE_FILE);
-  await mkdir(dirname(fetched), { recursive: true });
+  // release through the built CLI into the private data directory — the CLI
+  // writes images/<id>/<asset> there — and read it back from that location.
+  if (dataDirectory === undefined) {
+    throw new Error("The darwin setup requires a data directory for the image fetch.");
+  }
+  const cliEntrypoint = resolve(root, "packages", "cli", "dist", "index.js");
   await runner(
     process.execPath,
-    [
-      resolve(root, "packages", "cli", "dist", "index.js"),
-      "image",
-      "fetch",
-      IMAGE_ID,
-      "--data-dir",
-      dirname(fetched).replace(join("images", IMAGE_ID), ""),
-    ],
+    [cliEntrypoint, "image", "fetch", IMAGE_ID, "--data-dir", dataDirectory],
     { cwd: root },
   );
-  return readImageSource(fetched, manifest);
+  return readImageSource(join(dataDirectory, "images", IMAGE_ID, IMAGE_FILE), manifest);
 }
 
 async function runCliCommand(runner, rootDirectory, cliEntrypoint, dataDirectory, args) {
@@ -479,6 +475,7 @@ export async function installLocal({
       rootDirectory: root,
       manifest,
       runner,
+      dataDirectory: privateDataDirectory,
     });
     await installImageCache({
       dataDirectory: privateDataDirectory,

@@ -235,3 +235,47 @@ describe("doctor third-party images", () => {
     expect(imageCheck).toMatchObject({ status: "invalid" });
   });
 });
+
+describe("doctor darwin degraded isolation", () => {
+  it("stays ready with a warning when isolation is unavailable in best-effort mode", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-darwin-"));
+    scratchDirectories.push(directory);
+    const report = await inspectDoctor({
+      dataDirectory: directory,
+      hostIsolationReport: {
+        mode: "best-effort",
+        status: "unavailable",
+        detail: "Host isolation is only available on Linux.",
+      },
+    });
+    expect(report.checks.find((check) => check.name === "host_isolation")).toMatchObject({
+      status: "warning",
+      detail: "Host isolation is only available on Linux.",
+    });
+    // the degraded isolation itself must never be the readiness blocker:
+    // the only non-ok/non-warning checks are the missing official image and
+    // its deferred boot probe.
+    expect(
+      report.checks
+        .filter((check) => check.status !== "ok" && check.status !== "warning")
+        .map((check) => check.name),
+    ).toEqual(["image", "guest_boot"]);
+  });
+
+  it("fails closed when required isolation is unavailable", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-doctor-required-"));
+    scratchDirectories.push(directory);
+    const report = await inspectDoctor({
+      dataDirectory: directory,
+      hostIsolationReport: {
+        mode: "required",
+        status: "unavailable",
+        detail: "Required host isolation is only available on Linux.",
+      },
+    });
+    expect(report.checks.find((check) => check.name === "host_isolation")).toMatchObject({
+      status: "failed",
+    });
+    expect(report.ready).toBe(false);
+  });
+});

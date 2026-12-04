@@ -476,3 +476,66 @@ test("generated launcher passes its data directory when called from another cwd"
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("on darwin, the release image is fetched into the private data directory and read back from the CLI's location", async () => {
+  const previous = [
+    Object.getOwnPropertyDescriptor(process, "platform"),
+    Object.getOwnPropertyDescriptor(process, "arch"),
+  ];
+  const calls = [];
+  const root = await mkdtemp(join(tmpdir(), "bocal-m6-darwin-"));
+  const dataDirectory = await mkdtemp(join(tmpdir(), "bocal-m6-data-"));
+  // fixture: repository manifest == embedded manifest
+  await mkdir(join(root, "images", "unkernel-aarch64-v1"), { recursive: true });
+  await writeFile(
+    join(root, "images", "unkernel-aarch64-v1", "manifest.json"),
+    JSON.stringify(manifest),
+  );
+  await mkdir(join(root, "packages", "cli", "resources", "bocal-unkernel-aarch64-v1"), {
+    recursive: true,
+  });
+  await writeFile(
+    join(root, "packages", "cli", "resources", "bocal-unkernel-aarch64-v1", "manifest.json"),
+    JSON.stringify(manifest),
+  );
+
+  Object.defineProperty(process, "platform", { configurable: true, value: "darwin" });
+  Object.defineProperty(process, "arch", { configurable: true, value: "arm64" });
+  try {
+    // simulate the real CLI: "image fetch <id> --data-dir <D>" writes
+    // <D>/images/<id>/bocal.erofs
+    const runner = async (command, args) => {
+      calls.push([command, args]);
+      const marker = args.indexOf("--data-dir");
+      if (marker >= 0) {
+        const dataDir = args[marker + 1];
+        await mkdir(join(dataDir, "images", "bocal-unkernel-aarch64-v1"), { recursive: true });
+        await writeFile(
+          join(dataDir, "images", "bocal-unkernel-aarch64-v1", "bocal.erofs"),
+          imageBytes,
+        );
+      }
+    };
+    const record = await resolveImageSourceOrBuild({
+      rootDirectory: root,
+      manifest,
+      runner,
+      dataDirectory,
+    });
+    assert.equal(record.bytes.toString(), "pinned-image");
+    // the fetch went through the built CLI into the private data directory
+    const fetchCall = calls.find(([, args]) => args[1] === "image");
+    assert.ok(fetchCall, "the darwin flow must run the built CLI image fetch");
+    assert.deepEqual(fetchCall[1].slice(1, 4), ["image", "fetch", "bocal-unkernel-aarch64-v1"]);
+    assert.ok(fetchCall[1].includes("--data-dir"));
+    assert.equal(fetchCall[1][fetchCall[1].indexOf("--data-dir") + 1], dataDirectory);
+    // and never invoked the Linux-only image builder
+    assert.ok(calls.every(([command, args]) => !(command === "pnpm" && args.includes("build:image:unkernel"))));
+  } finally {
+    for (const [index, descriptor] of previous.entries()) {
+      const key = index === 0 ? "platform" : "arch";
+      if (descriptor) Object.defineProperty(process, key, descriptor);
+      else delete process[key];
+    }
+  }
+});

@@ -135,15 +135,27 @@ export function checkCiWorkflow(source) {
     if (permissionValues(job.permissions).some((permission) => permission.includes("write"))) {
       violations.push(`Workflow job ${jobName} grants a write permission`);
     }
-    const allowedRunsOn = new Map([
-      ["validate", "ubuntu-24.04"],
-      ["macos", "macos-14"],
+    const jobProfiles = new Map([
+      ["validate", { runsOn: "ubuntu-24.04" }],
+      [
+        "macos",
+        {
+          runsOn: "macos-14",
+          allowedCommands: new Set([
+            "pnpm install --frozen-lockfile",
+            "pnpm typecheck",
+            "pnpm test:portable",
+            "pnpm schemas:check",
+            "pnpm check:package-edges",
+          ]),
+        },
+      ],
     ]);
-    const expectedRunsOn = allowedRunsOn.get(jobName);
-    if (expectedRunsOn === undefined) {
+    const profile = jobProfiles.get(jobName);
+    if (profile === undefined) {
       violations.push(`Workflow job ${jobName} is not on the approved job list`);
-    } else if (job["runs-on"] !== expectedRunsOn) {
-      violations.push(`Workflow job ${jobName} must use ${expectedRunsOn}`);
+    } else if (job["runs-on"] !== profile.runsOn) {
+      violations.push(`Workflow job ${jobName} must use ${profile.runsOn}`);
     }
     const jobActions = new Set();
     const jobCommands = new Set();
@@ -245,6 +257,16 @@ export function checkCiWorkflow(source) {
         jobCommands.add(command);
         if (!requiredCommands.includes(command)) {
           violations.push(`Workflow contains an unapproved run command: ${command}`);
+        }
+        // Linux-only commands must never migrate onto the macOS runner: the
+        // image builder and the systemd/seccomp suites cannot run there.
+        if (
+          profile?.allowedCommands !== undefined &&
+          !profile.allowedCommands.has(command)
+        ) {
+          violations.push(
+            `Workflow command ${command} is not approved for the ${jobName} runner`,
+          );
         }
         if (
           /\b(?:pnpm|npm|yarn|bun)\s+(?:publish|deploy)\b|\b(?:gh\s+release\s+(?:create|upload)|wrangler\s+deploy|vercel\s+deploy)\b/i.test(
