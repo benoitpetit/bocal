@@ -41,6 +41,7 @@ export const CLI_HELP = [
   "  sandbox repo open <id> <source> Stream a configured repository into an empty sandbox",
   "  sandbox repo diff <id>          Diff the workspace against the open-time index",
   "  sandbox repo apply <id>         Apply the diff back to the host repository (repo.apply)",
+  "  sandbox fork <id>               Fork a sandbox into a ready identical child",
   "  sandbox package install <id> <name> [version]",
   "  sandbox network request <id> <url> [--tunnel] [--method GET|HEAD]",
   "  serve --stdio                  Serve MCP over stdio through the daemon",
@@ -371,6 +372,14 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
         return 0;
       }
       throw new CoreError("INVALID_ARGUMENT", "Use file <id> read|write|list <path>.");
+    }
+    if (action === "fork") {
+      const id = requiredId(first);
+      emit(context, {
+        kind: "sandbox-fork",
+        data: (await client.callTool("sandbox_fork", { sandbox_id: id })) as ToolOutput<"sandbox_fork">,
+      });
+      return 0;
     }
     if (action === "repo") {
       // rest = [verb, sandboxId, source?]

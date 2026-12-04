@@ -195,6 +195,21 @@ Read `bocal audit list` (optionally `--tool <tool>`), verify the chain and
 export JSONL with `bocal audit export <path>`; none of these require a
 running daemon.
 
+## Fork and warm sandboxes
+
+`sandbox_fork` copies a sandbox in one atomic call: the child carries
+`forked_from`, boots, inherits any open repository index and ends `ready`
+with an identical workspace. It requires the snapshot capability
+(`allow_snapshots`), refuses with `BUSY` while the parent runs a job, and
+destroys the child if the restore fails. The documented loop: open a repo,
+try a fix, fork two candidates, diff each, apply the winner.
+
+The optional warm pool (`warm_sandboxes`, 0–2, default 0) pre-boots
+sandboxes at daemon start and hands them out from `sandbox_create` (only
+for creates without `request_id`); the handed-out sandbox is `ready` and
+its TTL starts at handout. Warm sandboxes count against `max_sandboxes`
+(default 2, ceiling 8).
+
 ## Repository workspaces
 
 Three tools implement the coding-agent loop with no host path ever exposed to

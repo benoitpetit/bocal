@@ -200,6 +200,16 @@ There is no MCP `set_policy` tool: policy is defined by the human operator,
 never by the agent. A request that exceeds a limit is refused with
 `QUOTA_EXCEEDED`, never silently downgraded.
 
+## Fork and warm sandboxes
+
+```sh
+bocal sandbox fork <sandbox-id>     # ready child with an identical workspace
+```
+
+Operators who want instant sandboxes set `"warm_sandboxes": 1` (or 2): the
+daemon pre-boots them and hands them out ready, with the TTL starting at
+handout.
+
 ## Repository workspaces
 
 Open an operator-named repository into a fresh sandbox, let the agent work,

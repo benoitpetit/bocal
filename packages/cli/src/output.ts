@@ -27,6 +27,7 @@ export type CliOutput =
   | { kind: "sandbox-repo-open"; data: ToolOutput<"sandbox_repo_open"> }
   | { kind: "sandbox-repo-diff"; data: ToolOutput<"sandbox_repo_diff"> }
   | { kind: "sandbox-repo-apply"; data: ToolOutput<"sandbox_repo_apply"> }
+  | { kind: "sandbox-fork"; data: ToolOutput<"sandbox_fork"> }
   | { kind: "audit-list"; data: { records: AuditRecord[]; truncated: number } }
   | { kind: "audit-verify"; data: AuditVerifyReport }
   | { kind: "audit-export"; data: { path: string; records: number } };
@@ -196,6 +197,11 @@ function humanOutput(output: CliOutput): string {
         `Installed ${output.data.name} ${output.data.version} into /workspace/.pkgs/${output.data.name}`,
         ...(output.data.bin ? [`Executable: ${output.data.bin}`] : []),
         `Files: ${output.data.files.length}`,
+      ].join("\n");
+    case "sandbox-fork":
+      return [
+        `Forked into ${output.data.sandbox.sandbox_id} (state ${output.data.sandbox.state}).`,
+        `Snapshot: ${output.data.snapshot_id}`,
       ].join("\n");
     case "sandbox-repo-open":
       return [

@@ -316,6 +316,16 @@ Copies every record as JSONL to an absolute target path. Refuses to overwrite
 bocal audit export /tmp/audit-export.jsonl
 ```
 
+### `bocal sandbox fork <id>`
+
+Forks the sandbox into a ready child with an identical workspace. The child
+carries `forked_from` and inherits any open repository index. Requires the
+snapshot capability. `BUSY` while the parent runs a job.
+
+```sh
+bocal sandbox fork 6bf622f0-a9c1-4b38-81b0-9b5c124a43cb
+```
+
 ### `bocal sandbox repo open <id> <source>`
 
 Streams the operator-configured repository named `source` (see

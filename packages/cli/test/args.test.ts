@@ -213,3 +213,15 @@ describe("sandbox repo arguments", () => {
     expect(() => parseArgs(["sandbox", "repo", "open"])).toThrow();
   });
 });
+
+describe("sandbox fork arguments", () => {
+  it("parses sandbox fork <id>", () => {
+    const parsed = parseArgs(["sandbox", "fork", "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]);
+    expect(parsed.action).toBe("fork");
+    expect(parsed.rest).toEqual(["6bf622f0-a9c1-4b38-81b0-9b5c124a43cb"]);
+  });
+
+  it("rejects a bare fork command", () => {
+    expect(() => parseArgs(["sandbox", "fork"])).toThrow();
+  });
+});

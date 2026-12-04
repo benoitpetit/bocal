@@ -216,6 +216,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
         "package",
         "network",
         "repo",
+        "fork",
       ].includes(second)
     ) {
       throw new Error(`Unknown sandbox action: ${second}.`);
@@ -231,6 +232,9 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     }
     if (second === "file" && extra[0] && !["read", "write", "list"].includes(extra[0])) {
       throw new Error(`Unknown sandbox file action: ${extra[0]}. Use read, write, or list.`);
+    }
+    if (second === "fork" && third === undefined) {
+      throw new Error("sandbox fork requires a sandbox id.");
     }
     if (second === "repo") {
       if (!["open", "diff", "apply"].includes(third ?? "")) {

@@ -148,6 +148,7 @@ Requires a bearer token of at least 16 characters, a loopback `Host` header, JSO
 - Do not assume compatibility with every MCP client; only programmatic SDK tests are documented.
 - Destroy sandboxes you created when finished.
 - The audit log is on by default and records metadata only (tool, ids, outcome, duration); it contains commands and guest paths only if the operator sets `record_commands: true`.
+- Forking (`sandbox_fork`, snapshot capability) produces a ready identical child carrying `forked_from`; the optional warm pool (`warm_sandboxes`) hands out pre-booted sandboxes from `sandbox_create`.
 - Repository workspaces: the agent names a repository by its configured label (`sandbox_repo_open`); applying changes back to the host needs the operator flag `allow_repo_apply` and the `repo.apply` capability, and is refused when host files moved since open.
 
 ## References
