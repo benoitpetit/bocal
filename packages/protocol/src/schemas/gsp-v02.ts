@@ -118,6 +118,8 @@ export const GspV02SuccessResponseSchema = z.strictObject({
     NetResponsePayloadSchema,
     DirectorySummaryResponsePayloadSchema,
     z.strictObject({ shutdown_started: z.literal(true) }),
+    z.strictObject({ relay_id: FrameIdSchema }),
+    z.strictObject({ closed: z.literal(true) }),
   ]),
 });
 

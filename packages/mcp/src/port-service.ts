@@ -14,6 +14,7 @@ interface PublishedPort {
   hostPort: number;
   server: Server;
   sockets: Set<Socket>;
+  pending: Buffer[];
   bytes: number;
   idle: NodeJS.Timeout;
   ports: Map<string, PublishedPort>;
@@ -36,6 +37,7 @@ export function createPortService(options: PortServiceOptions): PortService {
     // server.close() stops accepts but leaves established sockets alive.
     for (const socket of record.sockets) socket.destroy();
     record.sockets.clear();
+    record.pending.length = 0;
     record.server.close();
     record.closeGuestRelay();
   }
@@ -88,7 +90,8 @@ export function createPortService(options: PortServiceOptions): PortService {
           if (record === undefined || !record.ports.has(record.relayId)) return;
           const payload = Buffer.from(data_b64, "base64");
           account(record, payload.byteLength);
-          for (const socket of record.sockets) socket.write(payload);
+          if (record.sockets.size === 0) record.pending.push(payload);
+          else for (const socket of record.sockets) socket.write(payload);
           void _seq;
         });
         const relayId = relay.relay_id;
@@ -99,6 +102,8 @@ export function createPortService(options: PortServiceOptions): PortService {
             return;
           }
           record.sockets.add(socket);
+          for (const chunk of record.pending) socket.write(chunk);
+          record.pending.length = 0;
           touch(record);
           socket.on("data", (chunk: Buffer) => {
             if (record === undefined || !record.ports.has(relayId)) return;
@@ -113,6 +118,7 @@ export function createPortService(options: PortServiceOptions): PortService {
           hostPort: 0,
           server,
           sockets: new Set(),
+          pending: [],
           bytes: 0,
           idle: setTimeout(() => undefined, options.idleMs),
           ports,

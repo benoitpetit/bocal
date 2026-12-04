@@ -97,6 +97,21 @@ describe("port service", () => {
     expect(short.list(OWNER, SB).ports).toHaveLength(0);
   });
 
+  it("replays early guest bytes to the first host client", async () => {
+    const { sandboxes, emit } = fakeManager();
+    const service = createPortService({ sandboxes, maxPorts: 1, byteBudget: 1024, idleMs: 60_000 });
+    const published = await service.publish(OWNER, SB, 3000);
+    emit(0, Buffer.from("HTTP/1.1 200 OK\r\n\r\nbanner").toString("base64"));
+    const socket = await connect(published.host_port);
+    const received = await Promise.race([
+      new Promise<string>((resolve) => socket.once("data", (chunk: Buffer) => resolve(chunk.toString()))),
+      new Promise<string>((_resolve, reject) => setTimeout(() => reject(new Error("early bytes lost")), 300)),
+    ]);
+    expect(received).toContain("banner");
+    socket.destroy();
+    service.forget(SB);
+  });
+
   it("leaves no quota slot or relay behind when publish fails", async () => {
     const { sandboxes } = fakeManager({ failPublish: true });
     const service = createPortService({ sandboxes, maxPorts: 1, byteBudget: 1024, idleMs: 60_000 });
