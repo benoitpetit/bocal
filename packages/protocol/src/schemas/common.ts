@@ -196,6 +196,31 @@ export const UnkernelImageManifestSchema = z.strictObject({
     )
     .min(1),
 });
+/**
+ * Third-party guest images: same disk-image shape as the official manifest,
+ * but the identity pins (id, runtime_version) are policy decisions and the
+ * authenticity comes from an Ed25519 signature by an operator trust key.
+ * runtime_version stays pinned to the compiled unkernel version: that pin is
+ * the guest-agent ABI check. limits_hints are advisory metadata only.
+ */
+export const ThirdPartyImageManifestSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  arch: z.literal("aarch64"),
+  runtime: z.literal("unkernel"),
+  runtime_version: z.literal(UNKERNEL_RUNTIME_VERSION),
+  guest_protocol: z.literal(GSP_V02_VERSION),
+  rootfs: ImageAssetSchema,
+  limits_hints: LimitsSchema.partial().optional(),
+  signer: z.string().regex(/^[a-z0-9-]{1,64}$/),
+  signature: canonicalBase64Schema(128),
+});
+export type ThirdPartyImageManifest = z.infer<typeof ThirdPartyImageManifestSchema>;
+
+export const ImageTrustKeySchema = z.strictObject({
+  name: z.string().regex(/^[a-z0-9-]{1,64}$/),
+  public_key: canonicalBase64Schema(1024),
+});
+
 export const ImageManifestSchema = UnkernelImageManifestSchema;
 export type ImageManifest = z.infer<typeof UnkernelImageManifestSchema>;
 export type UnkernelImageManifest = z.infer<typeof UnkernelImageManifestSchema>;

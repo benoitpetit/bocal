@@ -1,5 +1,6 @@
 export * from "./constants.js";
 export * from "./schemas/common.js";
+export * from "./schemas/image-signing.js";
 export * from "./schemas/gsp-v02.js";
 export {
   GspV02EventSchema as GspEventSchema,
