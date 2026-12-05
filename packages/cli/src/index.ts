@@ -6,6 +6,7 @@ import { CoreError } from "@bocal/core";
 import { serveBocalHttp } from "@bocal/mcp";
 import { type CliArguments, cliHelpHint, parseArgs } from "./args.js";
 import { runOperatorCommand } from "./commands.js";
+import { runSetup } from "./setup.js";
 import {
   configFingerprint,
   loadOperatorConfig,
@@ -120,6 +121,16 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         stdin: process.stdin as never,
       });
     }
+    if (args.command === "setup") {
+      return await runOperatorCommand({
+        args,
+        dataDirectory: args.dataDirectory ?? platformDefaultDataDirectory(),
+        write: (line) => process.stdout.write(`${line}\n`),
+        writeError: (line) => process.stderr.write(`${line}\n`),
+        stdin: process.stdin as never,
+        setupRunner: () => runSetup(args),
+      });
+    }
     if (args.configPath) process.env.BOCAL_CONFIG_PATH = resolve(args.configPath);
     const config = await loadOperatorConfig(args.configPath);
     const fingerprint = await configFingerprint(args.configPath);
@@ -140,7 +151,6 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     if (
       args.command === "version" ||
       args.command === "update" ||
-      args.command === "setup" ||
       args.command === "daemon" ||
       args.command === "sandbox" ||
       args.command === "audit"

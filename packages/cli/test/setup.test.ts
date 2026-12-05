@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { runSetup, type SetupDependencies } from "../src/setup.js";
+import type { CliArguments } from "../src/args.js";
+
+function argumentsFor(overrides: Partial<CliArguments> = {}): CliArguments {
+  return {
+    command: "setup", clients: [], components: [], scope: "user", logLevel: "info",
+    json: false, check: false, yes: false, shell: "bash", wait: false, root: false,
+    tunnel: false, method: "GET", timeoutMs: 10_000, port: 3_000, rest: [],
+    ...overrides,
+  };
+}
+
+function dependencies(answers: string[] = []) {
+  const files = new Map<string, string>();
+  const output: string[] = [];
+  const deps: SetupDependencies = {
+    home: "/home/test", cwd: "/project",
+    read: async (path) => files.get(path),
+    write: async (path, value) => { files.set(path, value); },
+    prompt: async () => answers.shift() ?? "",
+    output: (line) => output.push(line),
+  };
+  return { deps, files, output };
+}
+
+describe("runSetup", () => {
+  it("requires explicit client and component selections with --yes", async () => {
+    const { deps, files } = dependencies();
+    expect(await runSetup(argumentsFor({ yes: true }), deps)).toBe(1);
+    expect(files.size).toBe(0);
+  });
+
+  it("previews then cancels without writing", async () => {
+    const { deps, files, output } = dependencies(["n"]);
+    const result = await runSetup(argumentsFor({
+      clients: ["cursor"], components: ["mcp"],
+    }), deps);
+    expect(result).toBe(0);
+    expect(output.some((line) => line.includes("Planned changes"))).toBe(true);
+    expect(files.size).toBe(0);
+  });
+
+  it("applies explicit MCP selection and is idempotent", async () => {
+    const { deps, files } = dependencies();
+    const args = argumentsFor({ clients: ["cursor"], components: ["mcp"], yes: true });
+    expect(await runSetup(args, deps)).toBe(0);
+    const [path, content] = [...files.entries()][0]!;
+    expect(path).toBe("/home/test/.cursor/mcp.json");
+    expect(JSON.parse(content).mcpServers.bocal.args).toEqual(["serve", "--stdio"]);
+    expect(await runSetup(args, deps)).toBe(0);
+    expect(files.size).toBe(1);
+  });
+
+  it("reports clients requiring manual MCP setup without editing files", async () => {
+    const { deps, files, output } = dependencies();
+    expect(await runSetup(argumentsFor({
+      clients: ["codex"], components: ["mcp"], yes: true,
+    }), deps)).toBe(0);
+    expect(output.some((line) => line.includes("manual MCP setup"))).toBe(true);
+    expect(files.size).toBe(0);
+  });
+});
