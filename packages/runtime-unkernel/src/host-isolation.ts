@@ -178,6 +178,9 @@ export function buildWorkerSandboxInvocation(
   lines.push(
     `/usr/bin/cp -a ${shellQuote(input.trustedManifestPath)} /tmp/bocal-trusted/manifest.json`,
   );
+  lines.push(
+    `/usr/bin/cp -a ${shellQuote(input.seccompFilterPath)} /tmp/bocal-trusted/seccomp.bpf`,
+  );
   lines.push("chown -R 1:1 /tmp/bocal-trusted");
   lines.push(`mount -t tmpfs tmpfs ${shellQuote(homeDirectory)}`);
   if (nodeDirectory.startsWith(`${homeDirectory}/`)) {
@@ -188,7 +191,7 @@ export function buildWorkerSandboxInvocation(
   lines.push("cd /tmp/bocal-worker");
   const workerEntryArgument = workerEntryPath ? shellQuote(workerEntryPath) : '"$2"';
   lines.push(
-    `${shellQuote(input.setprivPath)} --no-new-privs --reuid 1 --regid 1 --clear-groups --seccomp-filter ${shellQuote(input.seccompFilterPath)} -- "$1" ${workerEntryArgument}`,
+    `${shellQuote(input.setprivPath)} --no-new-privs --reuid 1 --regid 1 --clear-groups --seccomp-filter /tmp/bocal-trusted/seccomp.bpf -- "$1" ${workerEntryArgument}`,
   );
 
   return {

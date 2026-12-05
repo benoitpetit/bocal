@@ -6,6 +6,11 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep the seccomp filter reachable inside the masked-home worker sandbox so supported Linux hosts
+  can activate hardened host isolation.
+
 ## [0.3.3] — 2026-12-05
 
 ### Fixed

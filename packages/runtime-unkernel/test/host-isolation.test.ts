@@ -61,7 +61,7 @@ describe("worker host isolation", () => {
       unsharePath: "/usr/bin/unshare",
       bashPath: "/bin/bash",
       setprivPath: "/usr/bin/setpriv",
-      seccompFilterPath: "/tmp/bocal-seccomp-test.bpf",
+      seccompFilterPath: "/home/ben/.local/share/bocal/tmp/bocal-seccomp-test.bpf",
       workerIdentity: {
         hostUid: 1000,
         hostGid: 1000,
@@ -87,7 +87,7 @@ describe("worker host isolation", () => {
       unsharePath: "/usr/bin/unshare",
       bashPath: "/bin/bash",
       setprivPath: "/usr/bin/setpriv",
-      seccompFilterPath: "/tmp/bocal-seccomp-test.bpf",
+      seccompFilterPath: "/home/ben/.local/share/bocal/tmp/bocal-seccomp-test.bpf",
       workerIdentity: {
         hostUid: 1000,
         hostGid: 1000,
@@ -119,7 +119,10 @@ describe("worker host isolation", () => {
     expect(script).toContain("ulimit -u 128");
     expect(script).toContain("ulimit -c 0");
     expect(script).toContain("--no-new-privs");
-    expect(script).toContain("--seccomp-filter '/tmp/bocal-seccomp-test.bpf'");
+    expect(script).toContain(
+      "/usr/bin/cp -a '/home/ben/.local/share/bocal/tmp/bocal-seccomp-test.bpf' /tmp/bocal-trusted/seccomp.bpf",
+    );
+    expect(script).toContain("--seccomp-filter /tmp/bocal-trusted/seccomp.bpf");
     expect(invocation.execArgv).toEqual(
       expect.arrayContaining([
         "--map-users",
@@ -135,6 +138,9 @@ describe("worker host isolation", () => {
     expect(script).toContain("--reuid 1 --regid 1 --clear-groups");
     expect(script).toContain("chown -R 1:1 /tmp/bocal-image");
     expect(script).toContain("/tmp/bocal-trusted/manifest.json");
+    expect(script.indexOf("/tmp/bocal-trusted/seccomp.bpf")).toBeLessThan(
+      script.indexOf("mount -t tmpfs tmpfs '/home/ben'"),
+    );
     expect(invocation.execArgv.at(-1)).toBe("/usr/bin/node");
   });
 
