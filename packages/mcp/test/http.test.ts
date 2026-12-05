@@ -45,6 +45,40 @@ describe("local HTTP transport guards", () => {
     expect(validateHttpOrigin(undefined, 3000, [])).toBe(true);
   });
 
+  it("accepts MCP HTTP requests when the caller omits Accept", async () => {
+    const port = await unusedLoopbackPort();
+    const running = serveBocalHttp({
+      backend: { callTool: async () => ({}) },
+      port,
+      token: HTTP_TOKEN,
+    });
+    try {
+      await waitForHttpServer(port);
+      const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${HTTP_TOKEN}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "http-test", version: "1" },
+          },
+        }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('"protocolVersion":"2025-03-26"');
+    } finally {
+      process.emit("BOCAL_HTTP_STOP");
+      await running;
+    }
+  });
+
   it("rejects a non-loopback Host header", () => {
     expect(validateHttpOrigin("http://example.com", 3000, ["http://example.com"])).toBe(false);
   });

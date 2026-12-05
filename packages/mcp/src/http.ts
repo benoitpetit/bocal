@@ -122,6 +122,7 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
       const webRequest = new Request(`http://127.0.0.1:${port}/mcp`, {
         method: "POST",
         headers: {
+          accept: "application/json, text/event-stream",
           "content-type": "application/json",
           authorization: `Bearer ${options.token}`,
         },
