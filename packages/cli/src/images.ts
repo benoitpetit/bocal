@@ -569,7 +569,11 @@ async function listThirdPartySummaries(
   try {
     entries = readdirSync(imagesRoot, { withFileTypes: true })
       .filter(
-        (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== IMAGE_ID,
+        (entry) =>
+          entry.isDirectory() &&
+          !entry.name.startsWith(".") &&
+          entry.name !== IMAGE_ID &&
+          !entry.name.startsWith(`${IMAGE_ID}.invalid-`),
       )
       .map((entry) => entry.name);
   } catch {

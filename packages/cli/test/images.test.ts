@@ -24,6 +24,11 @@ describe("image commands", () => {
   it("lists only the pinned image and reports a missing local cache", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bocal-cli-images-"));
     scratchDirectories.push(directory);
+    const imagesDirectory = join(directory, "images");
+    await mkdir(imagesDirectory, { mode: 0o700 });
+    await mkdir(join(imagesDirectory, "bocal-unkernel-aarch64-v1.invalid-backup"), {
+      mode: 0o700,
+    });
 
     await expect(listImages({ dataDirectory: directory })).resolves.toEqual([
       {
