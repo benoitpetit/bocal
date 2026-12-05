@@ -88,6 +88,10 @@ export async function runSetup(
       ? "project"
       : "user";
   }
+  if (options.yes && !options.scopeExplicit) {
+    dependencies.output("Pass --scope user or --scope project with --yes.");
+    return 1;
+  }
   if (clients.length === 0 || components.length === 0) {
     dependencies.output("Setup needs at least one supported client and component.");
     return 1;

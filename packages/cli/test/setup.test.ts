@@ -51,6 +51,14 @@ describe("runSetup", () => {
     expect(files.size).toBe(0);
   });
 
+  it("requires an explicit scope for --yes", async () => {
+    const { deps, files } = dependencies();
+    expect(await runSetup(argumentsFor({
+      clients: ["cursor"], components: ["mcp"], yes: true,
+    }), deps)).toBe(1);
+    expect(files.size).toBe(0);
+  });
+
   it("previews then cancels without writing", async () => {
     const { deps, files, output } = dependencies(["n"]);
     const result = await runSetup(argumentsFor({
@@ -69,7 +77,7 @@ describe("runSetup", () => {
 
   it("applies explicit MCP selection and is idempotent", async () => {
     const { deps, files } = dependencies();
-    const args = argumentsFor({ clients: ["cursor"], components: ["mcp"], yes: true });
+    const args = argumentsFor({ clients: ["cursor"], components: ["mcp"], scopeExplicit: true, yes: true });
     expect(await runSetup(args, deps)).toBe(0);
     const [path, content] = [...files.entries()][0]!;
     expect(path).toBe("/home/test/.cursor/mcp.json");
@@ -80,7 +88,7 @@ describe("runSetup", () => {
 
   it("installs the packaged skill without replacing an unrelated skill", async () => {
     const { deps, files, output } = dependencies();
-    const args = argumentsFor({ clients: ["cursor"], components: ["skill"], yes: true });
+    const args = argumentsFor({ clients: ["cursor"], components: ["skill"], scopeExplicit: true, yes: true });
     expect(await runSetup(args, deps)).toBe(0);
     const skillPath = "/home/test/.agents/skills/bocal/SKILL.md";
     expect(files.get(skillPath)).toMatch(/^---\nname: bocal\n/);
@@ -94,7 +102,7 @@ describe("runSetup", () => {
   it("reports clients requiring manual MCP setup without editing files", async () => {
     const { deps, files, output } = dependencies();
     expect(await runSetup(argumentsFor({
-      clients: ["codex"], components: ["mcp"], yes: true,
+      clients: ["codex"], components: ["mcp"], scopeExplicit: true, yes: true,
     }), deps)).toBe(0);
     expect(output.some((line) => line.includes("manual MCP setup"))).toBe(true);
     expect(files.size).toBe(0);
