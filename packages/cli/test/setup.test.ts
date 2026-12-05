@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { runSetup, type SetupDependencies } from "../src/setup.js";
 import type { CliArguments } from "../src/args.js";
+import { parseArgs } from "../src/args.js";
 
 function argumentsFor(overrides: Partial<CliArguments> = {}): CliArguments {
   return {
@@ -33,6 +34,17 @@ describe("runSetup", () => {
     expect(skill).toContain("# Bocal");
   });
 
+  it("documents guided setup, verification, troubleshooting, and recovery", async () => {
+    const guide = await readFile(resolve(import.meta.dirname, "../../../docs/agent-setup.md"), "utf8");
+    for (const phrase of ["bocal setup", "Prerequisites", "Verify", "Troubleshooting", "Undo", "--client", "--component", "--scope"]) {
+      expect(guide).toContain(phrase);
+    }
+    const cliDocs = await readFile(resolve(import.meta.dirname, "../../../docs/cli.md"), "utf8");
+    const example = parseArgs(["setup", "--client", "cursor", "--component", "mcp", "--component", "skill", "--scope", "user", "--yes"]);
+    expect(example).toMatchObject({ command: "setup", clients: ["cursor"], components: ["mcp", "skill"], scope: "user", yes: true });
+    expect(cliDocs).toContain("bocal setup --client cursor --component mcp --component skill --scope user --yes");
+  });
+
   it("requires explicit client and component selections with --yes", async () => {
     const { deps, files } = dependencies();
     expect(await runSetup(argumentsFor({ yes: true }), deps)).toBe(1);
@@ -47,6 +59,12 @@ describe("runSetup", () => {
     expect(result).toBe(0);
     expect(output.some((line) => line.includes("Planned changes"))).toBe(true);
     expect(files.size).toBe(0);
+  });
+
+  it("offers project scope in the guided flow", async () => {
+    const { deps, files } = dependencies(["cursor", "mcp", "project", "y"]);
+    expect(await runSetup(argumentsFor(), deps)).toBe(0);
+    expect(files.has("/project/.cursor/mcp.json")).toBe(true);
   });
 
   it("applies explicit MCP selection and is idempotent", async () => {

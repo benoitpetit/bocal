@@ -14,7 +14,19 @@ bocal doctor
 The verified host is Linux x86_64 with Node.js 24 or newer. The guest image is
 downloaded separately from the [Bocal GitHub release](https://github.com/benoitpetit/bocal/releases/latest).
 
-## Use as an MCP server
+## Connect an agent
+
+The guided setup configures supported MCP clients and can install the Bocal
+Agent Skill:
+
+```sh
+bocal setup
+```
+
+See the [agent setup guide](../../docs/agent-setup.md) for supported clients,
+project scope, verification, and manual fallback.
+
+## Manual MCP configuration
 
 Add Bocal to an MCP client as a stdio server:
 

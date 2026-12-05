@@ -21,6 +21,7 @@ isolation. No Docker, KVM, cloud account or LLM API key is required.
 - [Verify the installation](#verify-the-installation)
 - [Create a first sandbox](#create-a-first-sandbox)
 - [Connect an MCP client](#connect-an-mcp-client)
+- [Set up an agent](#set-up-an-agent)
 - [Commands and capabilities](#commands-and-capabilities)
 - [Configuration](#configuration)
 - [Fork and warm sandboxes](#fork-and-warm-sandboxes)
@@ -131,6 +132,14 @@ The complete reference, with all options, is in [cli.md](cli.md).
 Copyable workflows are collected in [examples/README.md](../examples/README.md).
 
 ## Connect an MCP client
+
+### Set up an agent
+
+For guided setup, run `bocal setup` or follow the
+[agent setup guide](agent-setup.md). The CLI can configure supported MCP
+clients and install the Bocal Agent Skill at user or project scope.
+
+### Configure an MCP client manually
 
 Configure your client to launch Bocal over stdio:
 

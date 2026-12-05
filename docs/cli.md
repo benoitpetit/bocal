@@ -41,11 +41,36 @@ checkout refuses both check and update with a `pnpm setup:local` hint. Without
 | `--stdio` | — | Stdio mode for `serve`. |
 | `--http` | — | Local HTTP mode for `serve`. |
 | `--request-id <uuid>` | UUID | Idempotency key for `sandbox port publish` or `sandbox port close`. |
+| `--client <id>` | client ID | Repeatable; selects a client for `setup`. |
+| `--component <mcp|skill>` | component | Repeatable; selects setup components. |
+| `--scope <user|project>` | scope | Setup destination; `user` by default. |
 
 `--data-dir` must be an absolute path. `serve` requires an explicit mode:
 `--stdio` or `--http`.
 
 ## Commands
+
+### `bocal setup`
+
+Guides agent-client configuration and Bocal skill installation. Run without
+options for interactive client, component, scope, and confirmation prompts:
+
+```sh
+bocal setup
+```
+
+For non-interactive use, provide client and component choices explicitly:
+
+```sh
+bocal setup --client cursor --component mcp --component skill --scope user --yes
+```
+
+Repeat `--client` to select multiple clients. Automatic MCP registration is
+available for Claude Code, Gemini CLI, VS Code Copilot, and Cursor. Codex and
+OpenCode MCP setup displays official manual instructions. The Agent Skill can
+be installed for all six clients where its documented skill directory is
+available. See [agent-setup.md](agent-setup.md) for what is written, verification,
+troubleshooting, and undo instructions.
 
 ### `bocal help`
 

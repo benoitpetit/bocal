@@ -28,6 +28,7 @@ export interface CliArguments {
   clients?: string[];
   components?: SetupComponent[];
   scope?: SetupScope;
+  scopeExplicit?: boolean;
   imageId?: string;
   from?: string;
   configPath?: string;
@@ -77,6 +78,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   const setupClients: string[] = [];
   const setupComponents: SetupComponent[] = [];
   let setupScope: SetupScope = "user";
+  let setupScopeExplicit = false;
   let setupOptionsUsed = false;
   let helpRequested = false;
   const positionals: string[] = [];
@@ -154,6 +156,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
         throw new Error("--scope must be user or project.");
       }
       setupScope = value;
+      setupScopeExplicit = true;
       setupOptionsUsed = true;
       index += 1;
     } else if (argument === "--tool") {
@@ -231,6 +234,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       clients: setupClients,
       components: setupComponents,
       scope: setupScope,
+      scopeExplicit: setupScopeExplicit,
       ...base,
     };
   }

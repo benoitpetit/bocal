@@ -65,7 +65,8 @@ export async function runSetup(
 ): Promise<number> {
   let clients = options.clients ?? [];
   let components = options.components ?? [];
-  const scope: SetupScope = options.scope ?? "user";
+  const guided = clients.length === 0 && components.length === 0;
+  let scope: SetupScope = options.scope ?? "user";
   if (clients.length === 0) {
     if (options.yes) {
       dependencies.output("Pass at least one --client and --component with --yes.");
@@ -81,6 +82,11 @@ export async function runSetup(
     }
     components = (await dependencies.prompt("Components (mcp, skill, or both):"))
       .split(",").map((item) => item.trim()).filter((item): item is SetupComponent => item === "mcp" || item === "skill");
+  }
+  if (guided && !options.scopeExplicit) {
+    scope = (await dependencies.prompt("Scope (user or project, default user):")).trim() === "project"
+      ? "project"
+      : "user";
   }
   if (clients.length === 0 || components.length === 0) {
     dependencies.output("Setup needs at least one supported client and component.");
