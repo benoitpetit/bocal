@@ -21,6 +21,7 @@ export type CliCommand =
 
 export interface CliArguments {
   command: CliCommand["command"];
+  helpTopic?: string;
   imageId?: string;
   from?: string;
   configPath?: string;
@@ -67,6 +68,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let tool: string | undefined;
   let from: string | undefined;
   let port = 3_000;
+  let helpRequested = false;
   const positionals: string[] = [];
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -139,7 +141,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
       }
       index += 1;
     } else if (argument === "-h" || argument === "--help") {
-      positionals.push("help");
+      helpRequested = true;
     } else if (argument.startsWith("--")) {
       throw new Error(`Unknown option: ${argument}`);
     } else {
@@ -176,6 +178,14 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     !(first === "sandbox" && second === "port" && (third === "publish" || third === "close"))
   ) {
     throw new Error("--request-id is only valid for sandbox port publish or close.");
+  }
+  if (helpRequested) {
+    const topic = helpTopic(positionals);
+    return { command: "help", ...(topic ? { helpTopic: topic } : {}), ...base };
+  }
+  if (first === "help") {
+    const topic = helpTopic(positionals.slice(1));
+    return { command: "help", ...(topic ? { helpTopic: topic } : {}), ...base };
   }
   if (first === undefined || first === "help") return { command: "help", ...base };
   if (first === "version" && second === undefined) return { command: "version", ...base };
@@ -291,4 +301,94 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   throw new Error(
     "Usage: bocal [--json] help | version | update [--check] [--yes] | doctor | image list | image fetch <id> | image verify <id> | daemon start|status|stop | sandbox <action> ... | audit list|verify|export | serve --stdio | serve --http [--port <port>]",
   );
+}
+
+export function cliHelpHint(argv: readonly string[]): string {
+  const valueOptions = new Set([
+    "--config",
+    "--data-dir",
+    "--log-level",
+    "--shell",
+    "--method",
+    "--timeout",
+    "--port",
+    "--from",
+    "--tool",
+    "--request-id",
+  ]);
+  let commandIndex = -1;
+  for (let index = 0; index < argv.length; index += 1) {
+    const value = argv[index];
+    if (valueOptions.has(value ?? "")) {
+      index += 1;
+      continue;
+    }
+    if (
+      [
+        "version",
+        "update",
+        "doctor",
+        "image",
+        "daemon",
+        "sandbox",
+        "audit",
+        "serve",
+        "help",
+      ].includes(value ?? "")
+    ) {
+      commandIndex = index;
+      break;
+    }
+  }
+  if (commandIndex < 0) return "bocal --help";
+  let topic = helpTopic(argv.slice(commandIndex));
+  if (topic?.startsWith("sandbox ")) {
+    const parts = topic.split(" ");
+    const actions = new Set([
+      "create",
+      "list",
+      "status",
+      "destroy",
+      "exec",
+      "shell",
+      "job",
+      "file",
+      "package",
+      "network",
+      "repo",
+      "fork",
+      "port",
+    ]);
+    const nestedActions: Record<string, Set<string>> = {
+      file: new Set(["read", "write", "list"]),
+      job: new Set(["status", "cancel"]),
+      network: new Set(["request"]),
+      package: new Set(["install"]),
+      port: new Set(["publish", "list", "close"]),
+      repo: new Set(["open", "diff", "apply"]),
+    };
+    if (!actions.has(parts[1] ?? "")) topic = "sandbox";
+    else if (nestedActions[parts[1] ?? ""] && !nestedActions[parts[1] ?? ""]?.has(parts[2] ?? "")) {
+      topic = `sandbox ${parts[1]}`;
+    }
+  }
+  return topic ? `bocal ${topic} --help` : "bocal --help";
+}
+
+function helpTopic(positionals: readonly string[]): string | undefined {
+  const [first, second, third] = positionals;
+  if (first === undefined) return undefined;
+  if (first === "sandbox") {
+    const nested = new Set(["file", "job", "network", "package", "port", "repo"]);
+    return [first, second, nested.has(second ?? "") ? third : undefined]
+      .filter((part): part is string => part !== undefined)
+      .join(" ");
+  }
+  if (["image", "audit"].includes(first) && second !== undefined) {
+    return `${first} ${second}`;
+  }
+  if (["daemon", "serve"].includes(first) && second !== undefined) {
+    return first;
+  }
+  return first;
 }

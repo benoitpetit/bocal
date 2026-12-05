@@ -112,7 +112,7 @@ bocal daemon start
 bocal sandbox create
 bocal sandbox list
 bocal sandbox status <sandbox-id>
-bocal sandbox exec <sandbox-id> echo hello --wait
+bocal sandbox exec <sandbox-id> 'echo hello' --wait
 bocal sandbox shell <sandbox-id>
 bocal sandbox destroy <sandbox-id>
 ```
@@ -128,6 +128,7 @@ bocal sandbox destroy <sandbox-id>
   resources.
 
 The complete reference, with all options, is in [cli.md](cli.md).
+Copyable workflows are collected in [examples/README.md](../examples/README.md).
 
 ## Connect an MCP client
 
@@ -167,6 +168,8 @@ origins. Do not expose it to the Internet.
 - [CLI reference](cli.md) — all commands, options and examples.
 - [Capabilities and MCP tools](capabilities.md) — profiles, `sandbox_*` tools,
   configuration, limits and security.
+- [Examples](../examples/README.md) — CLI help discovery, sandbox lifecycle,
+  configuration, and MCP client setup.
 
 In short, top-level commands are `version`, `update`, `doctor`, `image`,
 `daemon`, `sandbox`, `serve` and `help`. The `--json` flag makes output compact

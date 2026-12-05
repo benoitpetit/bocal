@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseArgs } from "../src/args.js";
+import { cliHelpHint, parseArgs } from "../src/args.js";
 
 describe("CLI arguments", () => {
   it("parses image commands and global operator options", () => {
@@ -60,6 +60,38 @@ describe("CLI arguments", () => {
       json: true,
     });
     expect(() => parseArgs(["sandbox", "shell", "id", "--shell", "zsh"])).toThrow(/--shell/);
+  });
+
+  it("preserves the command path for contextual help", () => {
+    expect(parseArgs(["sandbox", "--help"])).toMatchObject({
+      command: "help",
+      helpTopic: "sandbox",
+    });
+    expect(parseArgs(["--json", "sandbox", "repo", "--help"])).toMatchObject({
+      command: "help",
+      helpTopic: "sandbox repo",
+      json: true,
+    });
+    expect(parseArgs(["audit", "--help"])).toMatchObject({
+      command: "help",
+      helpTopic: "audit",
+    });
+    expect(parseArgs(["sandbox", "exec", "sandbox-id", "--help"])).toMatchObject({
+      command: "help",
+      helpTopic: "sandbox exec",
+    });
+    expect(parseArgs(["help", "sandbox", "repo"])).toMatchObject({
+      command: "help",
+      helpTopic: "sandbox repo",
+    });
+  });
+
+  it("suggests the relevant help page for invalid commands", () => {
+    expect(cliHelpHint(["--config", "/tmp/bocal.json", "sandbox", "repo", "bad"])).toBe(
+      "bocal sandbox repo --help",
+    );
+    expect(cliHelpHint(["doctor", "--unknown"])).toBe("bocal doctor --help");
+    expect(cliHelpHint(["--unknown"])).toBe("bocal --help");
   });
 
   it("parses the network request command with tunnel options", () => {

@@ -15,49 +15,187 @@ import { createUpdateCommand, defaultUpdateDependencies } from "./update.js";
 import { getVersionInfo } from "./version.js";
 
 export const CLI_HELP = [
-  "Usage: bocal [--json] <command> [options]",
+  "Bocal — disposable local Linux sandboxes for CLI and MCP workflows",
+  "",
+  "Usage: bocal [global options] <command> [arguments] [options]",
   "",
   "Commands:",
-  "  version                        Print product, runtime and image versions",
-  "  update [--check] [--yes]       Update npm package, image and doctor",
-  "  doctor                         Check the local installation",
-  "  image list                     List cached guest images",
-  "  image fetch <id>               Fetch a pinned image",
-  "  image verify <id>              Verify a cached image",
+  "  version                        Show Bocal, runtime, image and contract versions",
+  "  update [--check] [--yes]       Check for or install an update",
+  "  doctor                         Check the local installation and guest boot",
+  "  image list|fetch|verify        Manage trusted guest images",
   "  daemon start|status|stop       Manage the local sandbox daemon",
-  "  audit list [--tool <tool>]     Read the audit log without the daemon",
-  "  audit verify                   Check the audit chain integrity",
-  "  audit export <path>            Export audit records as JSONL",
-  "  sandbox create                 Create a sandbox",
-  "  sandbox list                   List sandboxes",
-  "  sandbox status <id>            Inspect one sandbox",
-  "  sandbox destroy <id>           Destroy one sandbox",
-  "  sandbox exec <id> <command>    Run a non-interactive command",
-  "                                 --wait [--timeout <ms>] waits for the job result",
-  "                                 --root --yes runs as guest UID 0 (weakened isolation)",
-  "  sandbox shell <id> [--shell bash|sh|ash]",
-  "  sandbox job <id> status|cancel <job-id>",
-  "  sandbox file <id> read|write|list <path> [text]",
-  "  sandbox repo open <id> <source> Stream a configured repository into an empty sandbox",
-  "  sandbox repo diff <id>          Diff the workspace against the open-time index",
-  "  sandbox repo apply <id>         Apply the diff back to the host repository (repo.apply)",
-  "  sandbox fork <id>               Fork a sandbox into a ready identical child",
-  "  sandbox port publish <id> <guest-port> [--request-id <uuid>]",
-  "  sandbox port list <id>           List loopback ports published from the guest",
-  "  sandbox port close <id> <relay-id> [--request-id <uuid>]",
-  "  sandbox package install <id> <name> [version]",
-  "  sandbox network request <id> <url> [--tunnel] [--method GET|HEAD]",
-  "  serve --stdio                  Serve MCP over stdio through the daemon",
-  "  serve --http [--port <port>]   Serve MCP on loopback HTTP",
-  "  help                           Show this help",
+  "  sandbox <command>              Create, inspect, run or manage sandboxes",
+  "  audit list|verify|export       Read or verify the local audit log",
+  "  serve --stdio|--http           Serve the MCP endpoint",
   "",
-  "Options: --config <path> --data-dir <path> --log-level <level>",
-  "         --json --yes --check --shell <bash|sh|ash>",
-  "         --wait --root --tunnel --method <GET|HEAD> --timeout <ms>",
-  "         --port <port> --stdio --http --request-id <uuid>",
+  "Global options:",
+  "  --help, -h                     Show help for the current command",
+  "  --config <path>                Use an operator configuration file",
+  "  --data-dir <absolute-path>     Override the private data directory",
+  "  --log-level <level>            Set silent, error, info or debug logging",
+  "  --json                         Print machine-readable JSON",
   "",
-  "Results are readable by default; --json prints compact JSON.",
+  "Examples:",
+  "  bocal doctor",
+  "  bocal sandbox create",
+  "  bocal sandbox exec <sandbox-id> 'echo hello' --wait",
+  "  bocal sandbox repo --help",
+  "  bocal serve --stdio",
+  "",
+  "Run `bocal <command> --help` for command details. Full guide: docs/cli.md",
+  "Bocal is experimental and single-user; do not treat it as a boundary for hostile workloads.",
 ].join("\n");
+
+const CLI_HELP_TOPICS: Record<string, string> = {
+  version: [
+    "Usage: bocal version [--json]",
+    "",
+    "Show the product version, runtime pin, pinned image, protocol contract, and release status.",
+  ].join("\n"),
+  update: [
+    "Usage: bocal update [--check] [--yes] [--json]",
+    "",
+    "--check reports whether a newer release is available without installing it.",
+    "--yes applies the update and fetches the pinned image. Local checkouts must use pnpm setup:local.",
+  ].join("\n"),
+  doctor: [
+    "Usage: bocal doctor [--json]",
+    "",
+    "Check the local runtime, host protections, pinned image, and an actual guest boot.",
+    "Doctor does not download or build the image.",
+  ].join("\n"),
+  image: [
+    "Usage: bocal image <list|fetch|verify> [arguments]",
+    "",
+    "  image list",
+    "  image fetch <id> [--from <path-or-https-directory>]",
+    "  image verify <id>",
+    "",
+    "Official images are fetched from configured trusted HTTPS origins. Third-party",
+    "images require a configured Ed25519 trust key and a signed manifest.",
+    "See `bocal image fetch --help` or docs/cli.md.",
+  ].join("\n"),
+  "image list":
+    "Usage: bocal image list [--json]\n\nList cached images and their verification status.",
+  "image fetch": [
+    "Usage: bocal image fetch <id> [--from <path-or-https-directory>]",
+    "",
+    "Fetch and verify an operator-trusted image. Third-party images require a signed",
+    "manifest and a configured image_trust_keys entry; HTTPS supports official images only.",
+  ].join("\n"),
+  "image verify":
+    "Usage: bocal image verify <id>\n\nRe-verify an image already in the local cache.",
+  daemon: [
+    "Usage: bocal daemon <start|status|stop> [options]",
+    "",
+    "  start       Start the local daemon",
+    "  status      Show daemon status",
+    "  stop        Stop the daemon (confirm with --yes unless using --json)",
+    "",
+    "The daemon owns sandboxes and listens on a private Unix socket.",
+  ].join("\n"),
+  audit: [
+    "Usage: bocal audit <list|verify|export> [arguments]",
+    "",
+    "  list [--tool <tool>] [--json]   Read recent audit records",
+    "  verify                           Verify the hash chain",
+    "  export <absolute-path>           Export records as JSONL",
+    "",
+    "These commands do not require a running daemon. Export refuses to overwrite.",
+  ].join("\n"),
+  serve: [
+    "Usage: bocal serve <--stdio|--http> [--port <port>]",
+    "",
+    "  --stdio      MCP transport for local clients",
+    "  --http       Loopback HTTP transport; needs BOCAL_HTTP_TOKEN",
+    "  --port       HTTP port (default: 3000)",
+    "",
+    "Never expose the HTTP transport publicly or put its token in a URL or log.",
+  ].join("\n"),
+  sandbox: [
+    "Usage: bocal sandbox <command> [arguments] [options]",
+    "",
+    "  create | list | status <id> | destroy <id>",
+    "  exec <id> <command> [--wait] [--timeout <ms>]",
+    "  shell <id> [--shell bash|sh|ash]",
+    "  job <id> <status|cancel> <job-id>",
+    "  file <id> <read|write|list> <path> [text]",
+    "  package install <id> <name> [version]",
+    "  network request <id> <url> [--tunnel] [--method GET|HEAD]",
+    "  repo <open|diff|apply> ...",
+    "  port <publish|list|close> ...",
+    "  fork <id>",
+    "",
+    "Run `bocal sandbox <command> --help` for details. Sandboxes boot asynchronously.",
+  ].join("\n"),
+  "sandbox create": [
+    "Usage: bocal sandbox create [--json]",
+    "",
+    "Create a sandbox. The daemon starts automatically if needed; guest boot is asynchronous.",
+    "Use `bocal sandbox status <id>` until the state is ready.",
+  ].join("\n"),
+  "sandbox list": "Usage: bocal sandbox list [--json]\n\nList sandboxes owned by the local daemon.",
+  "sandbox status":
+    "Usage: bocal sandbox status <sandbox-id> [--json]\n\nShow lifecycle state, active job, and last error.",
+  "sandbox destroy":
+    "Usage: bocal sandbox destroy <sandbox-id> [--json]\n\nCancel active work and destroy the sandbox.",
+  "sandbox exec": [
+    "Usage: bocal sandbox exec <sandbox-id> <command> [--wait] [--timeout <ms>]",
+    "",
+    "Runs `/bin/sh -c` in /workspace. Without --wait, returns a job ID.",
+    "Use --root --yes only when guest root is explicitly enabled by the operator.",
+  ].join("\n"),
+  "sandbox shell":
+    "Usage: bocal sandbox shell <sandbox-id> [--shell bash|sh|ash]\n\nOpen an interactive guest shell. The sandbox stays ready after exit.",
+  "sandbox job":
+    "Usage: bocal sandbox job <sandbox-id> <status|cancel> <job-id>\n\nInspect or cancel a non-interactive command.",
+  "sandbox file": [
+    "Usage: bocal sandbox file <sandbox-id> <read|write|list> <path> [text]",
+    "",
+    "Paths are absolute and confined to /workspace. For mkdir, rename, delete,",
+    "append, or binary data, use the corresponding MCP tools.",
+  ].join("\n"),
+  "sandbox package":
+    "Usage: bocal sandbox package install <sandbox-id> <name> [version]\n\nInstalls an operator-pinned APK; requires package.install and allow_packages.",
+  "sandbox network":
+    "Usage: bocal sandbox network request <sandbox-id> <https-url> [--tunnel] [--method GET|HEAD]\n\nUses the host HTTPS proxy and operator allowlists; the guest has no network stack.",
+  "sandbox repo":
+    "Usage: bocal sandbox repo <open|diff|apply> <sandbox-id> [source]\n\nOpen a configured repository into an empty workspace, inspect the diff, or apply it back. Apply requires operator authorization.",
+  "sandbox port":
+    "Usage: bocal sandbox port <publish|list|close> <sandbox-id> [guest-port|relay-id]\n\nPublishes a guest loopback listener on host loopback; requires allow_ports and port.publish.",
+  "sandbox fork":
+    "Usage: bocal sandbox fork <sandbox-id>\n\nForks the workspace into a ready child; requires snapshots to be enabled.",
+  "sandbox repo open":
+    "Usage: bocal sandbox repo open <sandbox-id> <source-label>\n\nStreams an operator-configured repository into an empty workspace.",
+  "sandbox repo diff":
+    "Usage: bocal sandbox repo diff <sandbox-id>\n\nCompare the workspace with its open-time index.",
+  "sandbox repo apply":
+    "Usage: bocal sandbox repo apply <sandbox-id>\n\nApply reviewed changes to the host; requires allow_repo_apply and repo.apply.",
+  "sandbox port publish":
+    "Usage: bocal sandbox port publish <sandbox-id> <guest-port> [--request-id <uuid>]\n\nPublish a guest loopback port on a host loopback port.",
+  "sandbox port list":
+    "Usage: bocal sandbox port list <sandbox-id>\n\nList guest loopback ports published on the host.",
+  "sandbox port close":
+    "Usage: bocal sandbox port close <sandbox-id> <relay-id> [--request-id <uuid>]\n\nClose a published loopback port.",
+  "audit list":
+    "Usage: bocal audit list [--tool <tool>] [--json]\n\nRead the latest audit records without starting the daemon.",
+  "audit verify":
+    "Usage: bocal audit verify\n\nVerify the audit hash chain and report its first gap.",
+  "audit export":
+    "Usage: bocal audit export <absolute-path>\n\nExport records as JSONL; the target must not already exist.",
+};
+
+function getCliHelp(topic?: string): string {
+  if (!topic) return CLI_HELP;
+  const parts = topic.split(" ");
+  while (parts.length > 0) {
+    const help = CLI_HELP_TOPICS[parts.join(" ")];
+    if (help) return help;
+    parts.pop();
+  }
+  return CLI_HELP;
+}
 
 export interface CommandContext {
   args: CliArguments;
@@ -539,7 +677,7 @@ async function runAuditCommand(context: CommandContext): Promise<number> {
 
 export async function runOperatorCommand(context: CommandContext): Promise<number> {
   if (context.args.command === "help") {
-    context.write(CLI_HELP);
+    context.write(getCliHelp(context.args.helpTopic));
     return 0;
   }
   if (context.args.command === "version") {

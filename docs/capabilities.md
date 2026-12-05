@@ -35,7 +35,10 @@ The contract is versioned `0.2.0`. The 31 tools are announced by `tools/list`
 with their `inputSchema` and `outputSchema`. A success returns an object in
 `structuredContent` and a compact JSON version in `content`. Annotations
 (`readOnlyHint`, `destructiveHint`, etc.) are indicative and do not replace
-authorization.
+authorization. Each tool's `description` summarizes its purpose and important
+policy gates; the published schemas are authoritative for accepted fields,
+defaults, and bounds. The `sandbox_capabilities` MCP tool reports the effective
+operator-enabled runtime features.
 
 Resource identifiers are server-generated UUIDs; `request_id` is a caller-
 generated UUID. Parameters are required unless marked optional. `request_id`

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoreError } from "@bocal/core";
 import { serveBocalHttp } from "@bocal/mcp";
-import { type CliArguments, parseArgs } from "./args.js";
+import { type CliArguments, cliHelpHint, parseArgs } from "./args.js";
 import { runOperatorCommand } from "./commands.js";
 import {
   configFingerprint,
@@ -104,11 +104,20 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     } catch (error) {
       throw new CoreError(
         "INVALID_ARGUMENT",
-        error instanceof Error ? error.message : "Invalid command arguments.",
+        `${error instanceof Error ? error.message : "Invalid command arguments."}\nRun \`${cliHelpHint(argv)}\` for usage.`,
       );
     }
     jsonOutput = args.json;
     commandName = cliCommandLabel(args);
+    if (args.command === "help") {
+      return await runOperatorCommand({
+        args,
+        dataDirectory: args.dataDirectory ?? platformDefaultDataDirectory(),
+        write: (line) => process.stdout.write(`${line}\n`),
+        writeError: (line) => process.stderr.write(`${line}\n`),
+        stdin: process.stdin as never,
+      });
+    }
     if (args.configPath) process.env.BOCAL_CONFIG_PATH = resolve(args.configPath);
     const config = await loadOperatorConfig(args.configPath);
     const fingerprint = await configFingerprint(args.configPath);
@@ -127,7 +136,6 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     }
 
     if (
-      args.command === "help" ||
       args.command === "version" ||
       args.command === "update" ||
       args.command === "daemon" ||

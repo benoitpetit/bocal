@@ -18,34 +18,46 @@ import type { AgentTerminalService } from "./terminal-service.js";
 
 const descriptions: Record<ToolName, string> = {
   sandbox_capabilities:
-    "Show the runtimes, images, limits, and capabilities enabled by the operator.",
-  sandbox_create: "Create an ephemeral Linux sandbox using an operator-allowlisted image.",
-  sandbox_list: "List sandboxes owned by this local Bocal server process.",
-  sandbox_status: "Read the state and last error for one owned sandbox.",
-  sandbox_destroy: "Stop and destroy one owned sandbox and its active job.",
-  sandbox_exec: "Start a non-interactive shell command inside the Linux guest.",
-  sandbox_job_status: "Read the state and bounded result of a guest command.",
-  sandbox_job_cancel: "Cancel a guest command and confirm its stop state.",
-  sandbox_file_read: "Read one regular file under the guest workspace.",
-  sandbox_file_write: "Atomically write one file under the guest workspace.",
-  sandbox_file_list: "List one guest workspace directory page.",
-  sandbox_terminal_open: "Open an operator-enabled interactive guest terminal.",
-  sandbox_terminal_write: "Write bytes to an open agent terminal.",
-  sandbox_terminal_read: "Read bounded output from an open agent terminal.",
-  sandbox_terminal_resize: "Resize an open agent terminal.",
-  sandbox_terminal_close: "Close an open agent terminal.",
-  sandbox_file_mkdir: "Create a guest workspace directory.",
-  sandbox_file_delete: "Delete a guest workspace path.",
-  sandbox_file_rename: "Rename a guest workspace path.",
-  sandbox_file_append: "Append bytes to a guest workspace file.",
-  sandbox_snapshot_create: "Create a bounded workspace snapshot.",
-  sandbox_snapshot_restore: "Restore a workspace snapshot into a sandbox.",
+    "Show operator-enabled runtimes, images, resource limits, capabilities, and host isolation.",
+  sandbox_create:
+    "Create an ephemeral Linux sandbox from an operator-allowlisted image. Returns while the sandbox is creating; boot completes asynchronously.",
+  sandbox_list:
+    "List sandboxes owned by this local Bocal server process, with cursor-based pagination.",
+  sandbox_status:
+    "Read the lifecycle state, active job ID, and most recent error for one owned sandbox.",
+  sandbox_destroy: "Stop and destroy one owned sandbox, cancelling its active job when present.",
+  sandbox_exec:
+    "Start a bounded non-interactive `/bin/sh -c` command inside the guest; returns a job ID before the result is ready.",
+  sandbox_job_status:
+    "Read a guest command's state and bounded result; poll until it leaves queued or running.",
+  sandbox_job_cancel: "Request cancellation of a guest command and report its stop state.",
+  sandbox_file_read:
+    "Read one regular file under /workspace and return its bytes as base64 with size and SHA-256.",
+  sandbox_file_write:
+    "Atomically write base64-decoded bytes under /workspace; overwrite defaults to false.",
+  sandbox_file_list: "List one /workspace directory page with an opaque pagination cursor.",
+  sandbox_terminal_open:
+    "Open an interactive guest terminal for an agent; requires the operator's allow_agent_terminal opt-in.",
+  sandbox_terminal_write: "Write up to 4 KiB of base64-encoded input to an open agent terminal.",
+  sandbox_terminal_read:
+    "Read bounded base64-encoded output and the end state from an open agent terminal.",
+  sandbox_terminal_resize:
+    "Resize an open agent terminal within the supported 1–1000 row and column limits.",
+  sandbox_terminal_close: "Close an open agent terminal and release its terminal lease.",
+  sandbox_file_mkdir: "Create a directory under /workspace, including missing parent directories.",
+  sandbox_file_delete: "Delete a file under /workspace; recursive deletion is opt-in.",
+  sandbox_file_rename: "Rename a regular file under /workspace without following symlinks.",
+  sandbox_file_append: "Append base64-decoded bytes to a file under /workspace.",
+  sandbox_snapshot_create:
+    "Create a bounded snapshot of /workspace only; it does not include VM state or kernel memory.",
+  sandbox_snapshot_restore:
+    "Restore a snapshot of /workspace only into a sandbox; VM state and kernel memory are not restored.",
   sandbox_network_request:
     "Perform an operator-allowlisted HTTPS request from the host proxy. tunnel: true needs network.tunnel and uses the tunnel allowlist and request budget.",
   sandbox_package_install:
     "Download a pinned APK from an operator source and extract verified files into /workspace/.pkgs. Requires package.install; does not grant guest root or guest network.",
   sandbox_fork:
-    "Fork one sandbox into a ready child with an identical workspace, carrying forked_from and inheriting any open repository index. Requires the snapshot capability.",
+    "Fork one sandbox into a ready child with an identical workspace, carrying forked_from and any open repository index. Requires snapshots to be enabled.",
   sandbox_port_publish:
     "Publish a guest loopback port at a bounded host 127.0.0.1 port. Requires allow_ports and port.publish.",
   sandbox_port_list: "List the loopback ports published in a sandbox.",
@@ -53,7 +65,7 @@ const descriptions: Record<ToolName, string> = {
   sandbox_repo_open:
     "Stream an operator-configured repository (by source label) into an empty guest workspace and record the open-time index. Host paths are never exposed; the ignore subset drops .git, node_modules, target, .venv, .cache and .bocal-control.",
   sandbox_repo_diff:
-    "Compare the current guest workspace against the open-time repository index and return modified, added and deleted paths with bounded unified diffs.",
+    "Compare /workspace against its open-time repository index and return changed paths with bounded unified diffs.",
   sandbox_repo_apply:
     "Write the workspace diff back to the host repository. Requires repo.apply; refuses when any host file changed since open (CONFLICT) and never touches ignore-matched paths.",
 };

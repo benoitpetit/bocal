@@ -3,10 +3,13 @@
 ## Synopsis
 
 ```sh
-bocal [--json] <command> [options]
+bocal [global options] <command> [arguments] [options]
 ```
 
-With no command, with `-h` or `--help`, the CLI prints help. Every command
+With no command, `-h` or `--help` prints help for the current command level.
+For example, use `bocal --help`, `bocal sandbox --help`, or
+`bocal sandbox repo --help`; `bocal help sandbox repo` is equivalent. Help is
+printed without starting the daemon. Every command
 writes a human-readable result on `stdout` by default (tables, statuses and
 decoded contents); `--json` emits a compact machine-readable payload. Errors
 and logs go to `stderr`.
@@ -18,9 +21,7 @@ version and release status (readable or `--json`). `bocal update` checks npm for
 a newer release: `--check` only reports, `--yes` applies the update (npm global
 package, pinned image fetch, then `doctor`). A Bocal installed from a local
 checkout refuses both check and update with a `pnpm setup:local` hint. Without
-`--yes`, a non-interactive update is refused with `PERMISSION_DENIED`. Both
-commands are available from `bocal@0.1.5`; `0.1.6` fixed shim detection and `0.1.7` replaced an invalid cached image and `0.1.8` fixed guest boot on quota-limited `/tmp` hosts and `0.1.9`
-auto-restarts an outdated daemon.
+`--yes`, a non-interactive update is refused with `PERMISSION_DENIED`.
 
 ## Global options
 
@@ -39,6 +40,7 @@ auto-restarts an outdated daemon.
 | `--port <port>` | 1 to 65535 | Local HTTP server port. 3000 by default. |
 | `--stdio` | — | Stdio mode for `serve`. |
 | `--http` | — | Local HTTP mode for `serve`. |
+| `--request-id <uuid>` | UUID | Idempotency key for `sandbox port publish` or `sandbox port close`. |
 
 `--data-dir` must be an absolute path. `serve` requires an explicit mode:
 `--stdio` or `--http`.
@@ -47,7 +49,23 @@ auto-restarts an outdated daemon.
 
 ### `bocal help`
 
-Prints help and the command list.
+Prints the overview, including global options and common workflows. Add a
+command path to see its help, for example:
+
+```sh
+bocal --help
+bocal image --help
+bocal sandbox --help
+bocal sandbox exec --help
+bocal sandbox repo --help
+bocal sandbox repo apply --help
+bocal audit --help
+```
+
+An unrecognized command or syntax error detected by the CLI parser prints an
+error with the nearest useful `bocal ... --help` hint. Global options such as
+`--json` and `--config` can
+appear before or after the command.
 
 ### `bocal doctor`
 

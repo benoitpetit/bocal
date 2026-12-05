@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { isRootHostUser } from "../src/host-user.js";
 import { runCli } from "../src/index.js";
@@ -29,6 +32,39 @@ describe("host process privilege", () => {
     } finally {
       effectiveUid.mockRestore();
       stderrWrite.mockRestore();
+    }
+  });
+
+  it("adds a contextual help hint to invalid command errors", async () => {
+    const effectiveUid = vi.spyOn(process, "geteuid").mockReturnValue(1000);
+    const stderrWrite = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      await expect(runCli(["sandbox", "repo", "invalid"])).resolves.toBe(1);
+      expect(stderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("Run `bocal sandbox repo --help` for usage."),
+      );
+    } finally {
+      effectiveUid.mockRestore();
+      stderrWrite.mockRestore();
+    }
+  });
+
+  it("shows command help even when the selected config file is missing", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-help-"));
+    const effectiveUid = vi.spyOn(process, "geteuid").mockReturnValue(1000);
+    const stdoutWrite = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderrWrite = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      await expect(
+        runCli(["--config", join(directory, "missing.json"), "sandbox", "--help"]),
+      ).resolves.toBe(0);
+      expect(stdoutWrite).toHaveBeenCalledWith(expect.stringContaining("Usage: bocal sandbox"));
+      expect(stderrWrite).not.toHaveBeenCalled();
+    } finally {
+      effectiveUid.mockRestore();
+      stdoutWrite.mockRestore();
+      stderrWrite.mockRestore();
+      await rm(directory, { recursive: true, force: true });
     }
   });
 });

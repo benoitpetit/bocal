@@ -131,8 +131,25 @@ describe("CLI command dispatch", () => {
     });
     expect(code).toBe(0);
     expect(lines.join("\n")).toBe(CLI_HELP);
-    expect(CLI_HELP).toContain("sandbox shell");
+    expect(CLI_HELP).toContain("sandbox <command>");
     expect(CLI_HELP).toContain("daemon start|status|stop");
+  });
+
+  it.each([
+    ["sandbox", "Usage: bocal sandbox"],
+    ["sandbox repo", "Usage: bocal sandbox repo"],
+    ["audit", "Usage: bocal audit"],
+  ])("prints contextual help for %s without starting a daemon", async (topic, synopsis) => {
+    const lines: string[] = [];
+    const code = await runOperatorCommand({
+      args: parseArgs([...topic.split(" "), "--help"]),
+      dataDirectory: "/tmp/unused-bocal-data",
+      write: (line) => lines.push(line),
+      writeError: () => undefined,
+      stdin: { isTTY: false } as never,
+    });
+    expect(code).toBe(0);
+    expect(lines.join("\n")).toContain(synopsis);
   });
 
   it("waits for a job to reach a terminal state", async () => {

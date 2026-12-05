@@ -252,6 +252,21 @@ describe("port tool dispatch", () => {
   });
 });
 
+describe("MCP tool guidance", () => {
+  it("explains asynchronous creation and workspace-only snapshots", async () => {
+    const { client } = await connectTools();
+    try {
+      const { tools } = await client.listTools();
+      const description = (name: string) => tools.find((tool) => tool.name === name)?.description;
+      expect(description("sandbox_create")).toMatch(/asynchronous|creating/i);
+      expect(description("sandbox_snapshot_create")).toMatch(/workspace only/i);
+      expect(description("sandbox_snapshot_restore")).toMatch(/workspace only/i);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe("effective capability contract", () => {
   it("announces only the intersection of runtime, operator and flags", () => {
     const services = createBocalServices({
@@ -790,6 +805,12 @@ describe("Bocal MCP tools", () => {
       "sandbox_terminal_resize",
       "sandbox_terminal_write",
     ]);
+    for (const tool of tools.values()) {
+      expect(tool.description?.trim().length).toBeGreaterThan(30);
+      expect(tool.inputSchema).toBeDefined();
+      expect(tool.outputSchema).toBeDefined();
+      expect(tool.annotations).toBeDefined();
+    }
     expect(tools.get("sandbox_file_read")?.annotations?.readOnlyHint).toBe(true);
     expect(tools.get("sandbox_exec")?.annotations?.readOnlyHint).toBe(false);
 
