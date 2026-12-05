@@ -43,6 +43,39 @@ export async function checkReleaseReadiness(root, options = {}) {
     ),
   });
 
+  const changelog = (await read("CHANGELOG.md")) ?? "";
+  let releaseChangelogPresent = false;
+  if (typeof packageJson?.version === "string") {
+    const escapedVersion = packageJson.version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const heading = new RegExp(`^## \\[${escapedVersion}\\] — (\\d{4}-\\d{2}-\\d{2})$`, "m").exec(
+      changelog,
+    );
+    if (heading) {
+      const releaseDate = heading[1];
+      const releaseTimestamp = releaseDate
+        ? Date.parse(`${releaseDate}T00:00:00.000Z`)
+        : Number.NaN;
+      const validDate =
+        Number.isFinite(releaseTimestamp) &&
+        new Date(releaseTimestamp).toISOString().slice(0, 10) === releaseDate;
+      const sectionStart = heading.index + heading[0].length;
+      const sectionContent = changelog.slice(sectionStart);
+      const nextHeading = sectionContent.search(/^## /m);
+      const section = nextHeading < 0 ? sectionContent : sectionContent.slice(0, nextHeading);
+      releaseChangelogPresent =
+        validDate && /^### \S.*$/m.test(section) && /^- \S.*$/m.test(section);
+    }
+  }
+  checks.push({
+    id: "npm-changelog",
+    ...status(
+      releaseChangelogPresent,
+      releaseChangelogPresent
+        ? `CHANGELOG.md contains dated release notes for npm version ${packageJson.version}.`
+        : `CHANGELOG.md must contain a dated section with categorized notes for npm version ${packageJson?.version ?? "unknown"}.`,
+    ),
+  });
+
   const security = (await read("SECURITY.md")) ?? "";
   checks.push({
     id: "release-status",

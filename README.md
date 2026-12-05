@@ -7,7 +7,8 @@ the `bocal` CLI or an MCP client over stdio. No Docker, KVM, cloud account or
 API key.
 
 The guest is Alpine Linux AArch64 on Unkernel. Linux x86_64 is the verified
-host; macOS is supported by CI. [Try it in the browser](https://bocal.devbyben.fr/try).
+reference host; macOS arm64 is supported with degraded host isolation, as
+verified by CI.
 
 ## Install
 

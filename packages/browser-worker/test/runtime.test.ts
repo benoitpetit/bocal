@@ -77,15 +77,12 @@ function readyKernel(spawn: (...args: unknown[]) => Promise<unknown>, events: st
 function fakePty(events: string[] = []) {
   let outputController: ReadableStreamDefaultController<Uint8Array>;
   let finished = false;
-  let finish: (end: { type: "exit"; code: number } | { type: "closed" }) => void =
-    () => undefined;
+  let finish: (end: { type: "exit"; code: number } | { type: "closed" }) => void = () => undefined;
   const writes: Uint8Array[] = [];
   const sizes: Array<[number, number]> = [];
-  const ended = new Promise<{ type: "exit"; code: number } | { type: "closed" }>(
-    (resolve) => {
-      finish = resolve;
-    },
-  );
+  const ended = new Promise<{ type: "exit"; code: number } | { type: "closed" }>((resolve) => {
+    finish = resolve;
+  });
   const output = new ReadableStream<Uint8Array>({
     start(controller) {
       outputController = controller;
@@ -129,6 +126,19 @@ function browserWorker(kernel: unknown) {
     imageId: "bocal-unkernel-aarch64-v1",
     imageDigest: "a".repeat(64),
   });
+}
+
+function settlesWithin(promise: Promise<unknown>, timeoutMs = 250): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    promise.then(
+      () => true,
+      () => true,
+    ),
+    new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 describe("browser worker timeouts", () => {
@@ -243,6 +253,142 @@ describe("browser worker terminal sessions", () => {
     await worker.ready();
     await worker.openTerminal();
     await worker.destroy();
+
+    expect(events.indexOf("close-pty")).toBeGreaterThanOrEqual(0);
+    expect(events.indexOf("close-pty")).toBeLessThan(events.indexOf("stop-kernel"));
+  });
+
+  it("stops a kernel that becomes available after destruction", async () => {
+    const events: string[] = [];
+    let resolveKernel!: (kernel: ReturnType<typeof readyKernel>) => void;
+    const pendingKernel = new Promise<ReturnType<typeof readyKernel>>((resolve) => {
+      resolveKernel = resolve;
+    });
+    const worker = createBrowserWorker({
+      kernelFactory: async () => (await pendingKernel) as never,
+      distroUrl: "https://example.invalid/distro",
+      imageId: "bocal-unkernel-aarch64-v1",
+      imageDigest: "a".repeat(64),
+    });
+    const opening = worker.openTerminal();
+
+    await expect(settlesWithin(worker.destroy())).resolves.toBe(true);
+    expect(events).toEqual([]);
+
+    resolveKernel(readyKernel(async () => fakePty(), events));
+    await expect(opening).rejects.toThrow(/destroyed/i);
+    expect(events).toEqual(["stop-kernel"]);
+  });
+
+  it("settles a terminal open and closes vsock when accept never settles", async () => {
+    const events: string[] = [];
+    let markAcceptStarted!: () => void;
+    const acceptStarted = new Promise<void>((resolve) => {
+      markAcceptStarted = resolve;
+    });
+    const kernel = {
+      vsock: {
+        listen() {
+          return {
+            accept() {
+              markAcceptStarted();
+              return new Promise<undefined>(() => {});
+            },
+            close() {
+              events.push("close-vsock");
+            },
+          };
+        },
+      },
+      async stop() {
+        events.push("stop-kernel");
+      },
+    };
+    const worker = browserWorker(kernel);
+
+    const opening = worker.openTerminal();
+    await acceptStarted;
+    await expect(settlesWithin(worker.destroy())).resolves.toBe(true);
+    await expect(settlesWithin(opening)).resolves.toBe(true);
+    await expect(opening).rejects.toThrow(/destroyed/i);
+
+    expect(events).toEqual(["close-vsock", "stop-kernel"]);
+  });
+
+  it("settles a terminal open when the worker is destroyed during readiness", async () => {
+    let markAcceptStarted!: () => void;
+    const acceptStarted = new Promise<void>((resolve) => {
+      markAcceptStarted = resolve;
+    });
+    const kernel = {
+      vsock: {
+        listen() {
+          return {
+            accept() {
+              markAcceptStarted();
+              return Promise.resolve({
+                readable: new ReadableStream<Uint8Array>(),
+                writable: new WritableStream<Uint8Array>(),
+                close() {},
+              });
+            },
+            close() {},
+          };
+        },
+      },
+      async stop() {},
+    };
+    const worker = browserWorker(kernel);
+    const opening = worker.openTerminal();
+    await acceptStarted;
+
+    await worker.destroy();
+
+    await expect(settlesWithin(opening)).resolves.toBe(true);
+    await expect(opening).rejects.toThrow();
+  });
+
+  it("stops the kernel during a pending spawn and closes a PTY returned later", async () => {
+    const events: string[] = [];
+    let markSpawnStarted!: () => void;
+    const spawnStarted = new Promise<void>((resolve) => {
+      markSpawnStarted = resolve;
+    });
+    let resolveSpawn!: (pty: ReturnType<typeof fakePty>) => void;
+    const pendingSpawn = new Promise<ReturnType<typeof fakePty>>((resolve) => {
+      resolveSpawn = resolve;
+    });
+    const worker = browserWorker(
+      readyKernel(() => {
+        markSpawnStarted();
+        return pendingSpawn;
+      }, events),
+    );
+    await worker.ready();
+    const opening = worker.openTerminal();
+    await spawnStarted;
+
+    await expect(settlesWithin(worker.destroy())).resolves.toBe(true);
+    expect(events).toContain("stop-kernel");
+
+    const pty = fakePty(events);
+    resolveSpawn(pty);
+    await expect(opening).rejects.toThrow(/destroyed/i);
+    expect(events.indexOf("close-pty")).toBeGreaterThan(events.indexOf("stop-kernel"));
+  });
+
+  it("stops the kernel when closing an active PTY never settles", async () => {
+    const events: string[] = [];
+    const pty = fakePty(events);
+    pty.close = () => {
+      events.push("close-pty");
+      return new Promise<void>(() => {});
+    };
+    const worker = browserWorker(readyKernel(async () => pty, events));
+    await worker.ready();
+    await worker.openTerminal();
+
+    await expect(settlesWithin(worker.destroy())).resolves.toBe(true);
 
     expect(events.indexOf("close-pty")).toBeGreaterThanOrEqual(0);
     expect(events.indexOf("close-pty")).toBeLessThan(events.indexOf("stop-kernel"));

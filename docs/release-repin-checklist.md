@@ -1,14 +1,16 @@
 # Pinned image re-pin checklist (gated)
 
-Adding non-test Go sources under `guest/agent` changes
-`computeUnkernelImageDigest()` (`scripts/unkernel-image-identity.mjs`), so the
-pinned-image checks are **expected red** until this checklist is executed.
-Do not run it without the product owner's validation: it rebuilds the guest
-binaries and the pinned image and changes the trust roots.
+Use this gated checklist only when a release changes included guest-agent
+sources or image recipe inputs. Adding non-test Go sources under `guest/agent`
+changes `computeUnkernelImageDigest()` (`scripts/unkernel-image-identity.mjs`),
+so the pinned-image checks will fail until the image and trust roots are
+updated. Host-only TypeScript changes do not require a re-pin.
+
+Do not rebuild or update trust roots without the product owner's validation.
 
 ## Order
 
-1. Build the arm64 guest binaries with the relay source:
+1. Build the arm64 guest binaries:
    `pnpm build:guest:arm64` (writes `.build/unkernel-image/bocal-guestd` and `bocal-net`).
 2. Rebuild the pinned image: `pnpm build:image:unkernel`. The builder refuses
    to silently overwrite a non-sentinel manifest — the digest assertion is
@@ -22,10 +24,13 @@ binaries and the pinned image and changes the trust roots.
    - `images/unkernel-aarch64-v1/alpine-packages.lock.json`, `alpine-source-inputs.lock.json`, `distro/pins.sh` (only if the recipe changed)
    - `docs/licenses/unkernel/THIRD-PARTY.md`, `NOTICE`
 5. Regenerate the guest SBOM: `pnpm sbom:record-guest` → `docs/sbom/bocal-guest.cdx.json`, then `pnpm licenses:check-image-source-lock` and `pnpm licenses:check-image-source-inputs`.
-6. Run the full automatic and manual test phase (dedicated plan in `docs/superpowers/plans/`); the try-it vendoring must be re-synced from the new image (`BOCAL_ROOT=… pnpm tryit:sync` in `bocal-website/website`).
+6. Run the automated and manual tests that cover the changed guest sources.
 7. Only then publish/release (`pnpm test:release-readiness` first).
 
-## Currently expected red
+## When no re-pin is needed
 
-- `scripts/check-unkernel-image-manifest.mjs` / its node test: image identity mismatch vs the old pinned manifest.
-- Guest boot of a published image does not include the new relay until step 2; `guest/agent` unit tests are green now (test files are excluded from identity).
+If included guest sources and image recipe inputs have not changed, keep the
+current image and trust roots. Verify their consistency with
+`node scripts/check-pinned-image-manifest.mjs` and
+`pnpm test:release-readiness`. The `pnpm release:prepare` workflow still runs
+its configured image build and release checks.

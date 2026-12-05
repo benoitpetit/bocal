@@ -6,6 +6,37 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-12-05
+
+### Added
+
+- `bocal sandbox port publish` and `port close` accept `--request-id` so callers can safely retry mutations.
+
+### Fixed
+
+- Bound local-control frames, HTTP request bodies, and guest port data buffered during relay publication; overflow is rejected.
+- Clean up owned services when HTTP binding fails and propagate HTTP and daemon shutdown failures to callers.
+- Finish terminal-open requests reliably when browser-worker destruction races a pending open, including rejected opens.
+
+### Changed
+
+- Clarified CLI help and documentation for supported hosts, local transport limits, and port mutation retries.
+
+## [0.3.1] — 2026-12-05
+
+### Added
+
+- Persistent guest PTY support in the private `@bocal/browser-worker` package. That package is not included in the npm tarball.
+
+### Fixed
+
+- `sandbox_port_publish` and `sandbox_port_close` now honor `request_id`: retries with the same input replay the result, while reusing the key with different input returns `CONFLICT`.
+
+### Changed
+
+- Removed references to the retired browser demo.
+- Clarified the supported hosts and local HTTP restrictions: bearer-token authentication, loopback `Host`, and a same-port localhost `Origin`. `allowed_origins` does not authorize remote HTTP origins.
+
 ## [0.3.0] — 2026-12-04
 
 ### Added
@@ -14,7 +45,7 @@ Changelog conventions. **A public release is available**; see
 - `bocal audit list [--tool <tool>]`, `bocal audit verify` and `bocal audit export <path>`, available without a running daemon; `verify` reports the first gap of an edited chain and exits 1.
 - The `audit` operator config block (`enabled`, `record_commands`, `max_bytes`) and the `audit_writable` doctor check; audit write failures never change a tool outcome and surface as `audit.write_failed` log events.
 - Loopback port publishing: `sandbox_port_publish/list/close`, a fifth privileged mode (`allow_ports` + `port.publish`), a bounded GSP byte relay, loopback-only host sockets and a doctor report entry.
-- Browser try-it at bocal.devbyben.fr/try: the pinned image boots in the tab over GSP/0.2 with no daemon or MCP, vendored at site-build time and digest-checked; JSPI detection keeps the scripted landing demo as a fallback.
+- Introduced a browser try-it demo backed by the pinned image over GSP/0.2; the demo has since been retired.
 - macOS arm64 host support, verified by a CI job running the portable unit
   suite: platform gate (Windows refused before any side effect), the
   104-byte darwin socket-path limit, `pnpm setup:local` on darwin fetching

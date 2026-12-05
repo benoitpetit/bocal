@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { RuntimeDescriptorSchema } from "@bocal/protocol";
+import { type GspV02Message, RuntimeDescriptorSchema } from "@bocal/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { UnkernelRuntimeAdapter } from "../src/adapter.js";
 import { UnkernelRuntimeInstance } from "../src/instance.js";
@@ -201,6 +201,70 @@ describe("Unkernel runtime adapter contract", () => {
     expect(closeTerminal).toHaveBeenCalledTimes(1);
     await expect(terminal.ended).resolves.toMatchObject({ type: "closed" });
     await expect(terminal.read()).rejects.toMatchObject({ code: "RUNTIME_LOST" });
+  });
+
+  it("bounds and rejects port data buffered before the publish response", async () => {
+    const adapter = new UnkernelRuntimeAdapter();
+    const relayId = randomUUID();
+    let receiveGsp: ((message: GspV02Message) => void) | undefined;
+    let receivePortData:
+      | ((payload: { relay_id: string; seq: number; data_b64: string }) => void)
+      | undefined;
+    const requestedOps: string[] = [];
+    const supervisor = {
+      pid: 123,
+      failure: undefined,
+      stderrTail: "",
+      start: async () => ({
+        guest_protocol: "GSP/0.2",
+        arch: "aarch64",
+        image_id: "bocal-unkernel-aarch64-v1",
+        image_digest: "a".repeat(64),
+        capabilities: adapter.describe().capabilities,
+      }),
+      exit: new Promise(() => undefined),
+      destroy: async () => "runtime_stopped" as const,
+      onGspMessage(listener: (message: GspV02Message) => void) {
+        receiveGsp = listener;
+        return () => undefined;
+      },
+      onPortData(listener: (payload: { relay_id: string; seq: number; data_b64: string }) => void) {
+        receivePortData = listener;
+        return () => undefined;
+      },
+      sendGspRequest: async (request: { id: string; op: string }) => {
+        requestedOps.push(request.op);
+        if (request.op === "port.publish") {
+          const data_b64 = Buffer.alloc(16_384, 1).toString("base64");
+          for (let seq = 0; seq < 65; seq += 1) {
+            receivePortData?.({ relay_id: relayId, seq, data_b64 });
+          }
+        }
+        receiveGsp?.({
+          v: 2,
+          type: "response",
+          id: request.id,
+          ok: true,
+          payload:
+            request.op === "port.publish"
+              ? { relay_id: relayId }
+              : request.op === "runtime.shutdown"
+                ? { shutdown_started: true }
+                : {},
+        } as GspV02Message);
+        return { ok: true };
+      },
+      expectWorkerExit: () => undefined,
+    } as unknown as WorkerSupervisor;
+    const instance = new UnkernelRuntimeInstance(supervisor, options(adapter));
+    await instance.ready(new AbortController().signal);
+
+    await expect(instance.publishPort(3000, () => undefined)).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+    });
+    expect(requestedOps).toContain("port.close");
+
+    await instance.destroy();
   });
 
   it("confirms worker exit when ready is aborted during process startup", async () => {

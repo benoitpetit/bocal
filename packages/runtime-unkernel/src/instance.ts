@@ -49,6 +49,9 @@ type GspEvent = Extract<GspV02Message, { type: "event" }>;
 
 const CONTROL_TIMEOUT_MS = 5_000;
 const MAX_GSP_FILE_BYTES = 4_194_304;
+const MAX_EARLY_PORT_DATA_BYTES = 1_048_576;
+const MAX_EARLY_PORT_DATA_CHUNKS = 64;
+const MAX_EARLY_PORT_RELAYS = 16;
 const MAX_GSP_CHUNK_BYTES = 16_384;
 const MAX_DIRECTORY_ENTRIES = 4_096;
 const MAX_RETAINED_STOPPED_JOBS = 128;
@@ -273,6 +276,10 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
   private guestInfo: GuestInfo | undefined;
   private readonly portRelays = new Map<string, (seq: number, data_b64: string) => void>();
   private readonly portEarly = new Map<string, Array<[number, string]>>();
+  private portEarlyBytes = 0;
+  private portEarlyChunks = 0;
+  private pendingPortPublishes = 0;
+  private portEarlyOverflow = false;
   private readonly unsubscribePortData: () => void;
 
   constructor(
@@ -292,10 +299,22 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     this.unsubscribePortData = this.supervisor.onPortData((payload) => {
       const listener = this.portRelays.get(payload.relay_id);
       if (listener !== undefined) listener(payload.seq, payload.data_b64);
-      else {
+      else if (this.phase === "ready" && this.pendingPortPublishes > 0) {
+        const dataBytes = Buffer.byteLength(payload.data_b64, "utf8");
+        if (
+          this.portEarlyOverflow ||
+          this.portEarlyBytes + dataBytes > MAX_EARLY_PORT_DATA_BYTES ||
+          this.portEarlyChunks >= MAX_EARLY_PORT_DATA_CHUNKS ||
+          (!this.portEarly.has(payload.relay_id) && this.portEarly.size >= MAX_EARLY_PORT_RELAYS)
+        ) {
+          this.portEarlyOverflow = true;
+          return;
+        }
         const buffered = this.portEarly.get(payload.relay_id) ?? [];
         buffered.push([payload.seq, payload.data_b64]);
         this.portEarly.set(payload.relay_id, buffered);
+        this.portEarlyBytes += dataBytes;
+        this.portEarlyChunks += 1;
       }
     });
   }
@@ -737,17 +756,41 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
     onData: (seq: number, data_b64: string) => void,
   ): Promise<{ relay_id: string }> {
     this.assertReady();
-    const response = await this.requireSuccess(
-      await this.requestGsp("port.publish", { guest_port: guestPort }),
-    );
-    const relayId = (response.payload as { relay_id?: string } | undefined)?.relay_id;
-    if (typeof relayId !== "string") {
-      throw new CoreError("RUNTIME_LOST", "Guest port relay response missed the relay id.");
+    this.pendingPortPublishes += 1;
+    try {
+      const response = await this.requireSuccess(
+        await this.requestGsp("port.publish", { guest_port: guestPort }),
+      );
+      const relayId = (response.payload as { relay_id?: string } | undefined)?.relay_id;
+      if (typeof relayId !== "string") {
+        throw new CoreError("RUNTIME_LOST", "Guest port relay response missed the relay id.");
+      }
+      if (this.phase !== "ready") {
+        await this.closePort(relayId);
+        throw new CoreError("RUNTIME_LOST", "Guest runtime stopped while publishing a port.");
+      }
+      if (this.portEarlyOverflow) {
+        await this.closePort(relayId);
+        throw new CoreError("QUOTA_EXCEEDED", "Early guest port data exceeded its buffer limit.");
+      }
+      this.portRelays.set(relayId, onData);
+      const early = this.portEarly.get(relayId) ?? [];
+      this.portEarly.delete(relayId);
+      for (const [seq, dataB64] of early) {
+        this.portEarlyBytes -= Buffer.byteLength(dataB64, "utf8");
+        this.portEarlyChunks -= 1;
+        onData(seq, dataB64);
+      }
+      return { relay_id: relayId };
+    } finally {
+      this.pendingPortPublishes -= 1;
+      if (this.pendingPortPublishes === 0) {
+        this.portEarly.clear();
+        this.portEarlyBytes = 0;
+        this.portEarlyChunks = 0;
+        this.portEarlyOverflow = false;
+      }
     }
-    this.portRelays.set(relayId, onData);
-    for (const [seq, dataB64] of this.portEarly.get(relayId) ?? []) onData(seq, dataB64);
-    this.portEarly.delete(relayId);
-    return { relay_id: relayId };
   }
 
   async writePort(relayId: string, data: Uint8Array): Promise<void> {
@@ -764,6 +807,13 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
 
   async closePort(relayId: string): Promise<void> {
     this.portRelays.delete(relayId);
+    const early = this.portEarly.get(relayId);
+    if (early) {
+      for (const [, dataB64] of early) {
+        this.portEarlyBytes -= Buffer.byteLength(dataB64, "utf8");
+      }
+      this.portEarlyChunks -= early.length;
+    }
     this.portEarly.delete(relayId);
     if (this.phase !== "ready") return; // the guest is already gone
     try {
@@ -797,6 +847,9 @@ export class UnkernelRuntimeInstance implements RuntimeInstance {
       this.unsubscribePortData();
       this.portRelays.clear();
       this.portEarly.clear();
+      this.portEarlyBytes = 0;
+      this.portEarlyChunks = 0;
+      this.portEarlyOverflow = false;
       const result = await this.supervisor.destroy().catch((): WorkerStopResult => "unconfirmed");
       this.phase = result === "runtime_stopped" ? "stopped" : "lost";
       if (result === "unconfirmed") this.destroyPromise = undefined;

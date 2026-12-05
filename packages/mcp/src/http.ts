@@ -5,7 +5,7 @@ import type { ToolCallBackend } from "./local-control.js";
 import type { BocalServices } from "./services.js";
 import { createBocalMcpServer, createServiceToolBackend } from "./tools.js";
 
-const MAX_BODY_BYTES = 2_097_152;
+const MAX_BODY_BYTES = 6 * 1_048_576;
 
 export function validateHttpToken(header: string | undefined, token: string): boolean {
   if (!token || !header) return false;
@@ -83,6 +83,10 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
     responseMode: "json",
     maxRequestBodySize: MAX_BODY_BYTES,
   });
+  const shutdownServices = async () => {
+    if (options.shutdown) await options.shutdown();
+    else if (options.services) await options.services.shutdown();
+  };
 
   const server = createServer(async (request, response) => {
     try {
@@ -137,13 +141,20 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
     }
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", resolve);
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "127.0.0.1", resolve);
+    });
+  } catch (error) {
+    await handler.close().catch(() => undefined);
+    await shutdownServices().catch(() => undefined);
+    throw error;
+  }
 
   let stopPromise: Promise<void> | undefined;
   let finish: (() => void) | undefined;
+  let stopError: unknown;
   const stopped = new Promise<void>((resolve) => {
     finish = resolve;
   });
@@ -152,10 +163,21 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
     if (stopPromise) return stopPromise;
     stopPromise = (async () => {
       try {
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+      } catch (error) {
+        stopError ??= error;
+      }
+      try {
         await handler.close();
-        if (options.shutdown) await options.shutdown();
-        else if (options.services) await options.services.shutdown();
+      } catch (error) {
+        stopError ??= error;
+      }
+      try {
+        await shutdownServices();
+      } catch (error) {
+        stopError ??= error;
       } finally {
         process.off("SIGINT", onSignal);
         process.off("SIGTERM", onSignal);
@@ -172,4 +194,5 @@ export async function serveBocalHttp(options: ServeBocalHttpOptions): Promise<vo
   process.once("SIGTERM", onSignal);
   process.once("BOCAL_HTTP_STOP", onStop);
   await stopped;
+  if (stopError !== undefined) throw stopError;
 }

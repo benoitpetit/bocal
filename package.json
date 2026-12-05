@@ -1,6 +1,6 @@
 {
   "name": "bocal",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.29.0",
@@ -36,7 +36,7 @@
     "licenses:prepare-image-source-bundle": "node scripts/prepare-image-source-bundle.mjs",
     "licenses:prepare-image-release": "node scripts/package-image-release.mjs",
     "release:prepare": "pnpm build:image:unkernel && pnpm test:image:unkernel && pnpm licenses:check-image-source-lock && pnpm sbom:record-guest && pnpm licenses:prepare-image-source-bundle && pnpm licenses:check-image-source-inputs && pnpm test:third-party && pnpm licenses:prepare-image-release && pnpm release:npm:prepare",
-    "release:npm:prepare": "pnpm --filter @bocal/cli build && node scripts/package-npm-cli.mjs",
+    "release:npm:prepare": "pnpm --filter @bocal/cli build && pnpm test:release-readiness && node scripts/package-npm-cli.mjs",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present build && pnpm -r --if-present typecheck",
     "lint": "biome check .",

@@ -231,3 +231,25 @@ describe("sandbox fork arguments", () => {
     expect(() => parseArgs(["sandbox", "fork"])).toThrow();
   });
 });
+
+describe("sandbox port request identifiers", () => {
+  it("accepts a caller-supplied request id for retryable port mutations", () => {
+    const parsed = parseArgs([
+      "sandbox",
+      "port",
+      "publish",
+      "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      "3000",
+      "--request-id",
+      "22222222-2222-4222-8222-222222222222",
+    ]);
+
+    expect(parsed).toMatchObject({
+      action: "port",
+      requestId: "22222222-2222-4222-8222-222222222222",
+    });
+    expect(() =>
+      parseArgs(["sandbox", "port", "close", "id", "relay", "--request-id", "invalid"]),
+    ).toThrow(/request.id/i);
+  });
+});

@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { UuidSchema } from "@bocal/protocol";
 
 export type LogLevel = "silent" | "error" | "info" | "debug";
 export type ShellProfile = "bash" | "sh" | "ash";
@@ -36,6 +37,7 @@ export interface CliArguments {
   timeoutMs: number;
   port: number;
   action?: string;
+  requestId?: string;
   tool?: string;
   rest: string[];
 }
@@ -61,6 +63,7 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let tunnel = false;
   let method: NetworkMethod = "GET";
   let timeoutMs = 10_000;
+  let requestId: string | undefined;
   let tool: string | undefined;
   let from: string | undefined;
   let port = 3_000;
@@ -122,6 +125,12 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     } else if (argument === "--tool") {
       tool = optionValue(argv, index, argument);
       index += 1;
+    } else if (argument === "--request-id") {
+      requestId = optionValue(argv, index, argument);
+      if (!UuidSchema.safeParse(requestId).success) {
+        throw new Error("--request-id must be a UUID.");
+      }
+      index += 1;
     } else if (argument === "--timeout") {
       const value = optionValue(argv, index, argument);
       timeoutMs = Number(value);
@@ -159,8 +168,15 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     rest: [] as string[],
     ...(tool !== undefined ? { tool } : {}),
     ...(from !== undefined ? { from } : {}),
+    ...(requestId !== undefined ? { requestId } : {}),
   };
   const [first, second, third, ...extra] = positionals;
+  if (
+    requestId !== undefined &&
+    !(first === "sandbox" && second === "port" && (third === "publish" || third === "close"))
+  ) {
+    throw new Error("--request-id is only valid for sandbox port publish or close.");
+  }
   if (first === undefined || first === "help") return { command: "help", ...base };
   if (first === "version" && second === undefined) return { command: "version", ...base };
   if (first === "update" && second === undefined) return { command: "update", ...base };

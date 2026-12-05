@@ -45,11 +45,15 @@ pnpm test:third-party
 
 `pnpm release:prepare` builds and checks the image release assets and prepares
 the npm tarball. It does not publish anything. A maintainer publishes npm
-locally with `npm publish .build/npm/bocal-0.3.0.tgz` when choosing to deploy;
+locally with `npm publish .build/npm/bocal-0.3.2.tgz` when choosing to deploy;
 GitHub Actions must not publish npm packages. Before publishing, also run
-`pnpm test:release-readiness`, `pnpm test:ci-policy` and
-`pnpm check:package-edges`; CI enforces these gates on every pull request and
-on `main`, and `pnpm release:prepare` does not run them.
+`pnpm test:ci-policy` and `pnpm check:package-edges`; CI enforces these gates
+on every pull request and on `main`.
+
+Every npm release needs a dated `CHANGELOG.md` section for the version in the
+root `package.json`, with at least one categorized release note.
+`pnpm release:npm:prepare` runs `pnpm test:release-readiness` before packing
+and refuses to prepare a tarball when that entry is missing or empty.
 
 ## Dependencies and security reports
 

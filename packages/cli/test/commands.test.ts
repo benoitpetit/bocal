@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RuntimeAdapter, RuntimeCreateOptions, RuntimeInstance } from "@bocal/core";
-import { AUDIT_FILE_NAME, AuditService } from "@bocal/mcp";
+import { AUDIT_FILE_NAME, AuditService, LocalControlServer } from "@bocal/mcp";
 import { PRODUCT_VERSION } from "@bocal/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -191,6 +191,85 @@ async function auditContext(argv: string[], dataDirectory: string) {
   });
   return { code, lines };
 }
+
+describe("CLI port request identifiers", () => {
+  it("sends a stable request id to publish and close calls", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bocal-cli-port-"));
+    auditScratch.push(directory);
+    const calls: Array<{ name: string; input: Record<string, unknown> }> = [];
+    const server = new LocalControlServer({
+      dataDirectory: directory,
+      backend: {
+        async callTool(name, input) {
+          const payload = input as Record<string, unknown>;
+          calls.push({ name, input: payload });
+          if (name === "sandbox_port_publish") {
+            return {
+              sandbox_id: payload.sandbox_id,
+              relay_id: "11111111-1111-4111-8111-111111111111",
+              guest_port: payload.guest_port,
+              host_port: 44_000,
+            };
+          }
+          return {
+            sandbox_id: payload.sandbox_id,
+            relay_id: payload.relay_id,
+            closed: true,
+          };
+        },
+        async openTerminal() {
+          throw new Error("Terminal access is not part of this test.");
+        },
+        async shutdown() {},
+      },
+    });
+    await server.start();
+
+    try {
+      for (const argv of [
+        [
+          "sandbox",
+          "port",
+          "publish",
+          "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+          "3000",
+          "--request-id",
+          "22222222-2222-4222-8222-222222222222",
+        ],
+        [
+          "sandbox",
+          "port",
+          "close",
+          "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+          "11111111-1111-4111-8111-111111111111",
+          "--request-id",
+          "33333333-3333-4333-8333-333333333333",
+        ],
+      ]) {
+        await runOperatorCommand({
+          args: parseArgs(argv),
+          dataDirectory: directory,
+          write: () => undefined,
+          writeError: () => undefined,
+          stdin: { isTTY: false } as never,
+        });
+      }
+
+      expect(calls).toMatchObject([
+        {
+          name: "sandbox_port_publish",
+          input: { request_id: "22222222-2222-4222-8222-222222222222" },
+        },
+        {
+          name: "sandbox_port_close",
+          input: { request_id: "33333333-3333-4333-8333-333333333333" },
+        },
+      ]);
+    } finally {
+      await server.close();
+    }
+  });
+});
 
 describe("audit commands", () => {
   it("lists seeded records and filters by tool without the daemon", async () => {

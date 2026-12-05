@@ -226,7 +226,7 @@ const annotations: Record<
     title: "Publish a guest loopback port",
     readOnlyHint: false,
     destructiveHint: false,
-    idempotentHint: true,
+    idempotentHint: false,
     openWorldHint: true,
   },
   sandbox_port_list: {
@@ -240,7 +240,7 @@ const annotations: Record<
     title: "Close a published port",
     readOnlyHint: false,
     destructiveHint: true,
-    idempotentHint: true,
+    idempotentHint: false,
     openWorldHint: false,
   },
   sandbox_fork: {
@@ -466,7 +466,12 @@ export function createServiceToolBackend(
     sandbox_fork: async (input) => services.fork.fork(services.ownerId, input),
     sandbox_port_publish: async (input) => ({
       sandbox_id: input.sandbox_id,
-      ...(await services.ports.publish(services.ownerId, input.sandbox_id, input.guest_port)),
+      ...(await services.ports.publish(
+        services.ownerId,
+        input.sandbox_id,
+        input.guest_port,
+        input.request_id,
+      )),
     }),
     sandbox_port_list: async (input) => ({
       sandbox_id: input.sandbox_id,
@@ -475,7 +480,12 @@ export function createServiceToolBackend(
     sandbox_port_close: async (input) => ({
       sandbox_id: input.sandbox_id,
       relay_id: input.relay_id,
-      ...services.ports.close(services.ownerId, input.sandbox_id, input.relay_id),
+      ...(await services.ports.close(
+        services.ownerId,
+        input.sandbox_id,
+        input.relay_id,
+        input.request_id,
+      )),
     }),
     sandbox_repo_open: async (input) => services.repo.open(services.ownerId, input),
     sandbox_repo_diff: async (input) => services.repo.diff(services.ownerId, input),

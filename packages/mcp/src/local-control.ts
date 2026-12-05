@@ -20,8 +20,9 @@ import type { BocalServices } from "./services.js";
 import { createServiceToolBackend } from "./tools.js";
 
 export const LOCAL_CONTROL_SOCKET_NAME = "bocal.sock";
-export const MAX_CONTROL_FRAME_BYTES = 65_536;
+export const MAX_CONTROL_FRAME_BYTES = 6 * 1_048_576;
 export const MAX_TERMINAL_QUEUE_BYTES = 1_048_576;
+const MAX_PENDING_CONTROL_FRAMES = 1_024;
 // macOS sockaddr_un.sun_path is 104 bytes (Linux is 108): use the stricter
 // of the two limits so a data directory accepted here listens on both.
 const MAX_SUN_PATH_BYTES = 104;
@@ -152,10 +153,16 @@ async function inspectSocketPath(path: string): Promise<"absent" | "stale"> {
 
 class FrameReader {
   private buffer = Buffer.alloc(0);
-  private readonly waiters: Array<(line: string) => void> = [];
-  readonly errors: Array<(error: Error) => void> = [];
+  private readonly waiters: Array<{
+    resolve: (line: string) => void;
+    reject: (error: Error) => void;
+  }> = [];
+  private readonly pending: Array<{ line: string; byteLength: number }> = [];
+  private pendingBytes = 0;
+  private failed: Error | undefined;
 
   push(chunk: Buffer): void {
+    if (this.failed) return;
     this.buffer = Buffer.concat([this.buffer, chunk]);
     while (true) {
       const index = this.buffer.indexOf(0x0a);
@@ -167,34 +174,52 @@ class FrameReader {
         return;
       }
       const waiter = this.waiters.shift();
-      if (waiter) waiter(line.toString("utf8"));
-      else this.pending.push(line.toString("utf8"));
+      if (waiter) {
+        waiter.resolve(line.toString("utf8"));
+      } else {
+        if (
+          this.pendingBytes + line.byteLength > MAX_CONTROL_FRAME_BYTES ||
+          this.pending.length >= MAX_PENDING_CONTROL_FRAMES
+        ) {
+          this.fail(
+            new CoreError("QUOTA_EXCEEDED", "Local control queued frames exceed their byte limit."),
+          );
+          return;
+        }
+        this.pending.push({ line: line.toString("utf8"), byteLength: line.byteLength });
+        this.pendingBytes += line.byteLength;
+      }
     }
     if (this.buffer.byteLength > MAX_CONTROL_FRAME_BYTES) {
       this.fail(new CoreError("QUOTA_EXCEEDED", "Local control frame exceeds its byte limit."));
     }
   }
 
-  private readonly pending: string[] = [];
-  private failed: Error | undefined;
-
   next(): Promise<string> {
     const queued = this.pending.shift();
-    if (queued !== undefined) return Promise.resolve(queued);
+    if (queued !== undefined) {
+      this.pendingBytes -= queued.byteLength;
+      return Promise.resolve(queued.line);
+    }
     if (this.failed) return Promise.reject(this.failed);
     return new Promise<string>((resolvePromise, rejectPromise) => {
-      this.waiters.push(resolvePromise);
-      this.errors.push(rejectPromise);
+      this.waiters.push({ resolve: resolvePromise, reject: rejectPromise });
     });
   }
 
   drain(): string[] {
-    return this.pending.splice(0);
+    const queued = this.pending.splice(0);
+    this.pendingBytes = 0;
+    return queued.map(({ line }) => line);
   }
 
   fail(error: Error): void {
+    if (this.failed) return;
     this.failed = error;
-    for (const reject of this.errors.splice(0)) reject(error);
+    this.buffer = Buffer.alloc(0);
+    this.pending.length = 0;
+    this.pendingBytes = 0;
+    for (const waiter of this.waiters.splice(0)) waiter.reject(error);
   }
 }
 
@@ -598,7 +623,10 @@ export async function runDaemon(options: {
   });
   await server.start();
   const stop = () => {
-    void server.close().finally(() => process.exit(0));
+    void server.close().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);

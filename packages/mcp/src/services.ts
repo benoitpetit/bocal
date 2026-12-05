@@ -370,6 +370,7 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   void warm?.fill().catch(() => undefined);
   const ports = createPortService({
     sandboxes,
+    idempotencyStore,
     maxPorts: options.maxPublishedPorts ?? 1,
     byteBudget: options.portByteBudget ?? 1_048_576,
     idleMs: options.portIdleMs ?? 30_000,

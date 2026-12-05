@@ -42,9 +42,9 @@ export const CLI_HELP = [
   "  sandbox repo diff <id>          Diff the workspace against the open-time index",
   "  sandbox repo apply <id>         Apply the diff back to the host repository (repo.apply)",
   "  sandbox fork <id>               Fork a sandbox into a ready identical child",
-  "  sandbox port publish <id> <guest-port>",
+  "  sandbox port publish <id> <guest-port> [--request-id <uuid>]",
   "  sandbox port list <id>           List loopback ports published from the guest",
-  "  sandbox port close <id> <relay-id>",
+  "  sandbox port close <id> <relay-id> [--request-id <uuid>]",
   "  sandbox package install <id> <name> [version]",
   "  sandbox network request <id> <url> [--tunnel] [--method GET|HEAD]",
   "  serve --stdio                  Serve MCP over stdio through the daemon",
@@ -54,7 +54,7 @@ export const CLI_HELP = [
   "Options: --config <path> --data-dir <path> --log-level <level>",
   "         --json --yes --check --shell <bash|sh|ash>",
   "         --wait --root --tunnel --method <GET|HEAD> --timeout <ms>",
-  "         --port <port> --stdio --http",
+  "         --port <port> --stdio --http --request-id <uuid>",
   "",
   "Results are readable by default; --json prints compact JSON.",
 ].join("\n");
@@ -386,6 +386,7 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
           data: (await client.callTool("sandbox_port_publish", {
             sandbox_id: id,
             guest_port: guestPort,
+            ...(context.args.requestId ? { request_id: context.args.requestId } : {}),
           })) as ToolOutput<"sandbox_port_publish">,
         });
         return 0;
@@ -405,6 +406,7 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
           data: (await client.callTool("sandbox_port_close", {
             sandbox_id: id,
             relay_id: requiredId(third),
+            ...(context.args.requestId ? { request_id: context.args.requestId } : {}),
           })) as ToolOutput<"sandbox_port_close">,
         });
         return 0;

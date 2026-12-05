@@ -38,13 +38,16 @@ with their `inputSchema` and `outputSchema`. A success returns an object in
 (`readOnlyHint`, `destructiveHint`, etc.) are indicative and do not replace
 authorization.
 
-All identifiers are server-generated UUIDs. Parameters are required unless
-marked optional. `request_id` is an optional idempotence UUID on five mutating
-tools: `sandbox_create`, `sandbox_destroy`, `sandbox_exec`, `sandbox_job_cancel`
-and `sandbox_file_write`. The same key with the same input gives the same logical
-result; the same key with a different input returns `CONFLICT`. Retryable
-refusals (`BUSY`, `NOT_READY`, `QUOTA_EXCEEDED`) are never cached, so a retry with
-the same key can succeed. Keys are kept for at most 60 minutes.
+Resource identifiers are server-generated UUIDs; `request_id` is a caller-
+generated UUID. Parameters are required unless marked optional. `request_id`
+supports idempotent retries on `sandbox_create`, `sandbox_destroy`,
+`sandbox_exec`, `sandbox_job_cancel`, `sandbox_file_write`,
+`sandbox_package_install`, `sandbox_repo_open`, `sandbox_fork`,
+`sandbox_repo_apply`, `sandbox_port_publish` and `sandbox_port_close`. The same
+key with the same input replays the logical result; the same key with different
+input returns `CONFLICT`. Retryable refusals (`BUSY`, `NOT_READY`,
+`QUOTA_EXCEEDED`) are never cached, so a retry with the same key can succeed.
+Keys are kept for at most 60 minutes.
 
 ### Lifecycle and information
 
@@ -64,7 +67,7 @@ verified manifest.
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `sandbox_exec` | `sandbox_id`, `command`, `cwd?`, `env?`, `timeout_ms?`, `request_id?` | `{job_id, state}` with `queued` or `running`. |
+| `sandbox_exec` | `sandbox_id`, `command`, `cwd?`, `env?`, `timeout_ms?`, `run_as_root?`, `request_id?` | `{job_id, state}` with `queued` or `running`. |
 | `sandbox_job_status` | `sandbox_id`, `job_id` | `{job_id, state, result, error}`. Recommended polling: 0.5 to 2 s. |
 | `sandbox_job_cancel` | `sandbox_id`, `job_id`, `request_id?` | `{job_id, state, cancel_requested}`. Idempotent and bounded. |
 
@@ -205,6 +208,13 @@ relay. It is a fifth privileged mode: operator flag `allow_ports` **and**
 capability `port.publish`. Bounds: guest port ≥ 1024, `max_published_ports`
 default 1 (cap 4), `port_byte_budget` default 1 MiB, `port_idle_ms` default
 30 s. The mapping dies with the sandbox and is audited.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `sandbox_port_publish` | `sandbox_id`, `guest_port`, `request_id?` | `{sandbox_id, relay_id, guest_port, host_port}`. |
+| `sandbox_port_list` | `sandbox_id` | `{sandbox_id, ports}` with relay IDs, ports and byte counts. |
+| `sandbox_port_close` | `sandbox_id`, `relay_id`, `request_id?` | `{sandbox_id, relay_id, closed}`. |
+
 ## Signed third-party images
 
 Operators can install guest images from a local directory, signed with Ed25519 by a configured trust
@@ -280,8 +290,9 @@ hostile workloads or multi-tenant use.
 - Structured logs on `stderr` contain IDs, durations, error codes, actions and
   counters; no commands, file contents or environment by default.
 - The local HTTP transport listens only on `127.0.0.1`, requires a bearer
-  token and validates `Host` and `Origin`. It is not exposed on the Internet in
-  the current version.
+  token and validates `Host`. `Origin` must be absent or match the same-port
+  loopback origin (`127.0.0.1` or `localhost`); `allowed_origins` does not
+  authorize remote HTTP origins. Do not expose it to the Internet.
 
 See [SECURITY.md](../SECURITY.md) for the full policy.
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server, Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -80,6 +80,44 @@ describe("local terminal disconnection", () => {
     await expect(terminal.read()).rejects.toMatchObject({ code: "RUNTIME_LOST" });
     await expect(terminal.ended).resolves.toEqual({ type: "lost" });
   });
+
+  it("does not deliver frames after the aggregate pending-frame limit is exceeded", async () => {
+    const socket = new Socket();
+    const terminal = new LocalTerminal("terminal-1", socket);
+    const frame = Buffer.from(
+      `${JSON.stringify({
+        v: 1,
+        type: "terminal.output",
+        data_b64: "AAAA".repeat(400_000),
+        ended: false,
+      })}\n`,
+    );
+
+    socket.emit("data", Buffer.concat([frame, frame, frame, frame]));
+
+    const pending = terminal.read();
+    terminal.disconnect();
+    await expect(pending).resolves.toMatchObject({ ended: { type: "lost" } });
+  });
+
+  it("bounds the count of queued small control frames", async () => {
+    const socket = new Socket();
+    const terminal = new LocalTerminal("terminal-1", socket);
+    const frame = Buffer.from(
+      `${JSON.stringify({
+        v: 1,
+        type: "terminal.output",
+        data_b64: "",
+        ended: false,
+      })}\n`,
+    );
+
+    socket.emit("data", Buffer.concat(Array.from({ length: 1_025 }, () => frame)));
+
+    const pending = terminal.read();
+    terminal.disconnect();
+    await expect(pending).resolves.toMatchObject({ ended: { type: "lost" } });
+  });
 });
 
 describe("private local control socket", () => {
@@ -97,6 +135,44 @@ describe("private local control socket", () => {
         client.callTool("sandbox_create", { padding: "x".repeat(MAX_CONTROL_FRAME_BYTES) }),
       ).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
       expect(Object.keys(ToolSchemas)).toContain("sandbox_capabilities");
+    } finally {
+      client.close();
+    }
+  });
+
+  it("transfers maximum-sized files in both directions", async () => {
+    const directory = await dataDirectory();
+    const dataB64 = Buffer.alloc(4_194_304).toString("base64");
+    const sha256 = "a".repeat(64);
+    await start(
+      directory,
+      backend({
+        callTool: async (name) =>
+          name === "sandbox_file_read"
+            ? {
+                path: "/workspace/large.bin",
+                data_b64: dataB64,
+                size_bytes: 4_194_304,
+                sha256,
+              }
+            : { path: "/workspace/large.bin", size_bytes: 4_194_304, sha256 },
+      }),
+    );
+    const client = new LocalControlClient({ dataDirectory: directory });
+    try {
+      await expect(
+        client.callTool("sandbox_file_write", {
+          sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+          path: "/workspace/large.bin",
+          data_b64: dataB64,
+        }),
+      ).resolves.toMatchObject({ size_bytes: 4_194_304 });
+      await expect(
+        client.callTool("sandbox_file_read", {
+          sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+          path: "/workspace/large.bin",
+        }),
+      ).resolves.toMatchObject({ size_bytes: 4_194_304 });
     } finally {
       client.close();
     }
@@ -183,6 +259,33 @@ describe("private local control socket", () => {
     await stopDaemon(options);
     expect(await daemonStatus(options)).toMatchObject({ active: false });
     await assert.rejects(lstat(join(directory, LOCAL_CONTROL_SOCKET_NAME)), { code: "ENOENT" });
+  });
+
+  it("exits nonzero when daemon service shutdown fails", async () => {
+    const directory = await dataDirectory();
+    const fixture = resolve(import.meta.dirname, "fixtures", "shutdown-failure-daemon.mjs");
+    const child = spawn(process.execPath, [fixture, directory], {
+      stdio: "ignore",
+      env: { ...process.env, BOCAL_DAEMON_DATA_DIRECTORY: directory },
+    });
+    const exit = new Promise<number | null>((resolvePromise, rejectPromise) => {
+      child.once("error", rejectPromise);
+      child.once("exit", (code) => resolvePromise(code));
+    });
+    const socketPath = join(directory, LOCAL_CONTROL_SOCKET_NAME);
+
+    try {
+      const deadline = Date.now() + 2_000;
+      while (Date.now() < deadline && !(await lstat(socketPath).catch(() => undefined))) {
+        if (child.exitCode !== null) throw new Error("Shutdown fixture exited before listening.");
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, 10));
+      }
+      expect(await lstat(socketPath).catch(() => undefined)).toBeDefined();
+      child.kill("SIGTERM");
+      await expect(exit).resolves.toBe(1);
+    } finally {
+      if (child.exitCode === null) child.kill("SIGKILL");
+    }
   });
 
   it("restarts automatically when the active daemon comes from another version", async () => {

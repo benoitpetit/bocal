@@ -188,6 +188,72 @@ async function waitForJob(
   throw new Error("Mock job did not reach a terminal state.");
 }
 
+describe("port tool dispatch", () => {
+  it("does not advertise publish or close as idempotent without a replay key", async () => {
+    const { client } = await connectTools();
+    try {
+      const { tools } = await client.listTools();
+      for (const name of ["sandbox_port_publish", "sandbox_port_close"]) {
+        const tool = tools.find((candidate) => candidate.name === name);
+        expect(tool?.annotations?.idempotentHint).toBe(false);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("passes request_id to publish and close", async () => {
+    const calls: unknown[][] = [];
+    const backend = createServiceToolBackend({
+      ownerId: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+      ports: {
+        publish: async (...args: unknown[]) => {
+          calls.push(args);
+          return {
+            relay_id: "11111111-1111-4111-8111-111111111111",
+            guest_port: 3000,
+            host_port: 44000,
+          };
+        },
+        list: () => ({ ports: [] }),
+        close: async (...args: unknown[]) => {
+          calls.push(args);
+          return { closed: true };
+        },
+        forget: () => undefined,
+      },
+      capabilities: () => ({ runtimes: [{ capabilities: ["port.publish"] }] }),
+    } as never);
+
+    await backend.callTool("sandbox_port_publish", {
+      sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      guest_port: 3000,
+      request_id: "22222222-2222-4222-8222-222222222222",
+    });
+    const closed = await backend.callTool("sandbox_port_close", {
+      sandbox_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      relay_id: "11111111-1111-4111-8111-111111111111",
+      request_id: "33333333-3333-4333-8333-333333333333",
+    });
+
+    expect(calls).toEqual([
+      [
+        "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        3000,
+        "22222222-2222-4222-8222-222222222222",
+      ],
+      [
+        "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+        "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        "11111111-1111-4111-8111-111111111111",
+        "33333333-3333-4333-8333-333333333333",
+      ],
+    ]);
+    expect(closed).toMatchObject({ closed: true });
+  });
+});
+
 describe("effective capability contract", () => {
   it("announces only the intersection of runtime, operator and flags", () => {
     const services = createBocalServices({

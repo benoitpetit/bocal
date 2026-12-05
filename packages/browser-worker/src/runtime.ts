@@ -115,6 +115,8 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
   const memoryMiB = options.memoryMiB ?? 128;
   const bootTimeoutMs = options.bootTimeoutMs ?? 90_000;
   let kernel: BrowserKernelHandle | undefined;
+  let vsockListener: BrowserVsockListener | undefined;
+  let rejectPendingAccept: ((reason: Error) => void) | undefined;
   let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let pending = new Uint8Array(0);
@@ -122,9 +124,19 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
   let readyPromise: Promise<BrowserGuestInfo> | undefined;
   let activeTerminal: BrowserTerminalSession | undefined;
   let terminalOpening = false;
-  let terminalOpenPromise: Promise<BrowserTerminalSession> | undefined;
   let destroyPromise: Promise<void> | undefined;
+  let kernelStopPromise: Promise<unknown> | undefined;
   let destroyed = false;
+
+  function closeVsockListener(): void {
+    const listener = vsockListener;
+    vsockListener = undefined;
+    try {
+      listener?.close();
+    } catch {
+      // Listener cleanup must not prevent the kernel from stopping.
+    }
+  }
 
   function append(bytes: Uint8Array): WireMessage[] {
     const merged = new Uint8Array(pending.byteLength + bytes.byteLength);
@@ -150,6 +162,14 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
     if (!writer) throw new Error("Browser guest is not connected.");
     await writer.ready;
     await writer.write(encodeGspFrame(message));
+  }
+
+  function stopKernel(): Promise<unknown> {
+    if (!kernel) return Promise.resolve();
+    if (!kernelStopPromise) {
+      kernelStopPromise = kernel.stop({ code: 0, reason: "browser worker shutdown" });
+    }
+    return kernelStopPromise;
   }
 
   async function releaseReader(): Promise<void> {
@@ -204,15 +224,35 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
 
   return {
     async ready(signal?: AbortSignal) {
+      if (destroyed) throw new Error("Browser worker has been destroyed.");
       if (signal?.aborted) throw new Error("Browser worker request aborted.");
       if (ready) return ready;
       if (readyPromise) return readyPromise;
       readyPromise = (async () => {
         kernel = await options.kernelFactory({ distro: options.distroUrl, memoryMiB });
+        if (destroyed) {
+          await stopKernel();
+          throw new Error("Browser worker has been destroyed.");
+        }
         const listener = kernel.vsock?.listen(5000);
         if (!listener) throw new Error("Unkernel browser kernel has no vsock device.");
-        const connection = await listener.accept();
-        listener.close();
+        vsockListener = listener;
+        let rejectAccept!: (reason: Error) => void;
+        const acceptCancelled = new Promise<never>((_, reject) => {
+          rejectAccept = reject;
+        });
+        rejectPendingAccept = rejectAccept;
+        let connection: BrowserVsockConnection | undefined;
+        try {
+          connection = await Promise.race([listener.accept(), acceptCancelled]);
+        } finally {
+          if (rejectPendingAccept === rejectAccept) rejectPendingAccept = undefined;
+          closeVsockListener();
+        }
+        if (destroyed) {
+          await stopKernel();
+          throw new Error("Browser worker has been destroyed.");
+        }
         if (!connection) throw new Error("Browser guest did not connect over vsock.");
         writer = connection.writable.getWriter();
         reader = connection.readable.getReader();
@@ -320,7 +360,7 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
       }
 
       terminalOpening = true;
-      terminalOpenPromise = (async () => {
+      return (async () => {
         try {
           await this.ready();
           if (destroyed) throw new Error("Browser worker has been destroyed.");
@@ -384,19 +424,23 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
           return session;
         } finally {
           terminalOpening = false;
-          terminalOpenPromise = undefined;
         }
       })();
-      return terminalOpenPromise;
     },
     destroy() {
       if (destroyPromise) return destroyPromise;
       destroyed = true;
+      rejectPendingAccept?.(new Error("Browser worker has been destroyed."));
+      rejectPendingAccept = undefined;
+      closeVsockListener();
       destroyPromise = (async () => {
-        await terminalOpenPromise?.catch(() => undefined);
-        await activeTerminal?.close().catch(() => undefined);
+        try {
+          void activeTerminal?.close().catch(() => undefined);
+        } catch {
+          // A PTY close failure must not prevent the kernel from stopping.
+        }
         if (writer) {
-          await send({
+          void send({
             v: 2,
             type: "request",
             id: idFactory(),
@@ -404,7 +448,7 @@ export function createBrowserWorker(options: BrowserWorkerOptions): BrowserWorke
             payload: {},
           }).catch(() => undefined);
         }
-        await kernel?.stop({ code: 0, reason: "browser worker shutdown" });
+        await stopKernel();
       })();
       return destroyPromise;
     },

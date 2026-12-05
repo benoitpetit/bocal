@@ -5,9 +5,9 @@ machine. You can drive them with the `bocal` CLI or connect an MCP client to the
 local server.
 
 The runtime uses an Unkernel kernel with an Alpine Linux AArch64 guest, running
-in a separate Node worker. The verified host platform is **Linux x86_64 with
-Node.js 24 or newer**. No Docker, KVM, cloud account or LLM API key is
-required.
+in a separate Node worker. **Linux x86_64 with Node.js 24 or newer** is the
+verified reference platform; macOS arm64 is also supported with degraded host
+isolation. No Docker, KVM, cloud account or LLM API key is required.
 
 > **Experimental and single-user.** Bocal is not designed as a boundary for
 > hostile workloads or multi-tenant use. Read [SECURITY.md](../SECURITY.md)
@@ -28,7 +28,6 @@ required.
 - [Loopback ports](#loopback-ports)
 - [Signed third-party images](#signed-third-party-images)
 - [Audit trail](#audit-trail)
-- [Try it in the browser](#try-it-in-the-browser)
 - [Lifetime and data](#lifetime-and-data)
 - [Further reading](#further-reading)
 
@@ -45,14 +44,14 @@ image builder is Linux-x64-only).
 
 | Requirement | Detail |
 | --- | --- |
-| System | Linux x86_64 (verified platform) |
+| System | Linux x86_64 (reference) or macOS arm64 (degraded isolation) |
 | Node.js | 24 or newer |
 | pnpm | 11.29.0, only when building from source |
 | Rights | do not run the CLI as `root`: it refuses to start |
 | Network | no external service needed to run a sandbox |
 
-Other host architectures, macOS, Windows and Android are not supported. The
-refusal to run as root also applies to the daemon and the MCP server.
+Other host architectures, Windows and Android are not supported. The refusal
+to run as root also applies to the daemon and the MCP server.
 
 ## Install Bocal
 
@@ -158,8 +157,10 @@ given client is not guaranteed: only programmatic SDK tests are documented.
 
 An optional local HTTP transport is available with
 `bocal serve --http --port 3000`. It requires the environment variable
-`BOCAL_HTTP_TOKEN` (at least 16 characters), a loopback `Host` header, allowed
-origins and JSON POST bodies. Do not expose it to the Internet.
+`BOCAL_HTTP_TOKEN` (at least 16 characters), a loopback `Host` header and JSON
+POST bodies. `Origin` must be absent or match the same-port loopback origin
+(`127.0.0.1` or `localhost`); `allowed_origins` does not authorize remote HTTP
+origins. Do not expose it to the Internet.
 
 ## Commands and capabilities
 
@@ -265,7 +266,9 @@ A server started in the guest can be exposed on the host with
 `bocal sandbox port publish <id> <guest-port>` (operator flag
 `allow_ports` + capability `port.publish`). Loopback only, bounded, and
 removed when the sandbox dies. Use `bocal sandbox port list <id>` and
-`bocal sandbox port close <id> <relay-id>` to manage mappings.
+`bocal sandbox port close <id> <relay-id>` to manage mappings. MCP callers can
+pass `request_id` to publish or close: retrying with the same key and input
+replays the result; reusing the key with different input returns `CONFLICT`.
 
 ## Signed third-party images
 
@@ -274,14 +277,6 @@ An operator can add images signed with Ed25519: list the public key in
 then `bocal image fetch <name> --from <local-directory>`. Verification covers
 the signature, rootfs digest and runtime ABI pin; unsigned or untrusted images
 are refused. The official pinned image keeps its bundled trust root.
-
-## Try it in the browser
-
-[bocal.devbyben.fr/try](https://bocal.devbyben.fr/try) boots the pinned
-Alpine image in a browser tab and runs real commands over GSP/0.2 — no
-daemon, no MCP and no network in the guest. It needs Chromium 137+ with JSPI
-and loads an 11 MB image on demand; other browsers keep the site's scripted
-demo.
 
 ## Audit trail
 
