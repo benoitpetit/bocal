@@ -10,7 +10,6 @@ operator authorizes. For CLI syntax, see [cli.md](cli.md).
 | **Core Shell 0.1** | current implementation target | Identifiable Linux environment, lifecycle, non-interactive commands, bounded cancellation, files, state, limits and verified absence of guest network. Formal conformance to the profile is not claimed. |
 | **Snapshots 0.1** | implemented, workspace only | Consistent save and restore of `/workspace` only, without VM state or kernel memory. |
 | **Interactive 0.1** | local extension implemented | Operator PTY on the pinned runtime, on a channel separate from RPC. An agent-controlled PTY depends on `allow_agent_terminal`, disabled by default. |
-| **Browser Worker 0.1** | experimental | Private package `@bocal/browser-worker`: browser-side GSP framing and kernel bootstrap when the embedding application supplies a kernel factory. It is not executable through the local daemon. |
 | **Network 0.1** | implemented, host proxy | Optional egress HTTPS through a host proxy with an allowlist, DNS/IP protections against SSRF, forbidden redirects and bounded responses. The guest remains networkless. |
 | **Packages 0.1** | local extension, opt-in | Pinned APK installation into `/workspace/.pkgs` by the host, with digest verification and safe extraction. Requires `allow_packages` and `package.install`. |
 | **Guest root 0.1** | local extension, opt-in | A single command may run as guest UID 0. The host process is never root and the job keeps its cgroup and output limits. Requires `allow_guest_root` and `shell.root`. |

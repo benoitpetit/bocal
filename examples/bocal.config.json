@@ -14,7 +14,6 @@
   "max_output_bytes": 65536,
   "max_file_bytes": 1048576,
   "allow_snapshots": false,
-  "allow_browser_workers": false,
   "allow_packages": false,
   "package_sources": [],
   "package_pins": [],

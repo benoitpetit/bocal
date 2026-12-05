@@ -17,7 +17,6 @@ import {
 } from "@bocal/core";
 import {
   ALL_CAPABILITIES,
-  BROWSER_WORKER_CAPABILITIES,
   type Capability,
   type CapabilityResolutionOptions,
   type CapabilitySet,
@@ -56,7 +55,6 @@ export interface BocalServicesOptions {
   stateSink?: SandboxStateSink;
   allowAgentTerminal?: boolean;
   allowSnapshots?: boolean;
-  allowBrowserWorkers?: boolean;
   allowPackages?: boolean;
   packageSources?: readonly string[];
   packagePins?: readonly { name: string; version: string; sha256: string }[];
@@ -204,7 +202,6 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   const flags: ServiceFlags = {
     allowAgentTerminal: options.allowAgentTerminal,
     allowSnapshots: options.allowSnapshots,
-    allowBrowserWorkers: options.allowBrowserWorkers,
     allowPackages: options.allowPackages,
     allowGuestRoot: options.allowGuestRoot,
     allowRepoApply: options.allowRepoApply,
@@ -294,25 +291,6 @@ export function createBocalServices(options: BocalServicesOptions): BocalService
   const sandboxList = new SandboxListService(sandboxes, { clock });
 
   const effectiveRuntimes = effectiveDescriptor(descriptor, policyConfig, effectiveCapabilities);
-  if (options.allowBrowserWorkers) {
-    effectiveRuntimes.push(
-      RuntimeDescriptorSchema.parse({
-        id: "browser-worker",
-        kind: "linux-wasm-browser",
-        version: descriptor.version,
-        architectures: descriptor.architectures,
-        images: descriptor.images,
-        capabilities: resolveCapabilities({
-          adapterCapabilities: BROWSER_WORKER_CAPABILITIES,
-          operatorAllowlist: policyConfig.allowedCapabilities as CapabilitySet,
-          flags: { allowAgentTerminal: false, allowSnapshots: false },
-          network: "none",
-        }),
-        limits: descriptor.limits,
-        isolation: "wasm",
-      }),
-    );
-  }
   const terminals = createTerminalService(sandboxes, options.allowAgentTerminal === true);
   const mutations = createFileMutationService(jobs, sandboxes);
   const snapshots = createSnapshotService(

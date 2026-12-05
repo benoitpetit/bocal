@@ -40,7 +40,6 @@ const operatorConfig = {
   max_output_bytes: 262_144,
   max_file_bytes: 4_194_304,
   allow_snapshots: false,
-  allow_browser_workers: false,
   allowed_origins: [],
   image_sources: {},
 };
@@ -68,7 +67,6 @@ describe("operator configuration", () => {
       allowed_images: ["bocal-unkernel-aarch64-v1"],
       network: "none",
       allow_snapshots: false,
-      allow_browser_workers: false,
       allowed_origins: ["https://images.example.invalid"],
       image_sources: {
         "bocal-unkernel-aarch64-v1":
@@ -136,16 +134,21 @@ describe("operator configuration", () => {
     ).toBe(true);
   });
 
-  it("makes snapshots and browser workers opt-in operator flags", () => {
+  it("keeps snapshots disabled by default and rejects the removed browser worker setting", () => {
     expect(defaultOperatorConfig().allow_snapshots).toBe(false);
-    expect(defaultOperatorConfig().allow_browser_workers).toBe(false);
+    expect(defaultOperatorConfig()).not.toHaveProperty("allow_browser_workers");
     expect(
       parseOperatorConfig({
         ...operatorConfig,
         allow_snapshots: true,
-        allow_browser_workers: true,
       }),
-    ).toMatchObject({ allow_snapshots: true, allow_browser_workers: true });
+    ).toMatchObject({ allow_snapshots: true });
+    expect(() =>
+      parseOperatorConfig({ ...operatorConfig, allow_browser_workers: false }),
+    ).toThrow();
+    expect(() =>
+      parseOperatorConfig({ ...operatorConfig, allow_browser_workers: true }),
+    ).toThrow();
     expect(() => parseOperatorConfig({ ...operatorConfig, allow_snapshots: "yes" })).toThrow();
   });
 

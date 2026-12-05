@@ -199,7 +199,6 @@ MCP. The most useful settings:
 | `max_file_bytes` | `1048576` | maximum transferred file size |
 | `allow_agent_terminal` | `false` | enables the `sandbox_terminal_*` tools for agents |
 | `allow_snapshots` | `false` | enables `sandbox_snapshot_create` and `sandbox_snapshot_restore` |
-| `allow_browser_workers` | `false` | advertises the experimental browser profile in `sandbox_capabilities`; it does not add an executable runtime to the local daemon (browser execution requires embedding the private package and supplying a kernel factory) |
 | `allow_packages` | `false` | enables `sandbox_package_install` and `bocal sandbox package install` |
 | `package_sources` | `[]` | HTTPS directory URLs used to download pinned APKs (max 32) |
 | `package_pins` | `[]` | `{name, version, sha256}` entries; a package is installable only when pinned |

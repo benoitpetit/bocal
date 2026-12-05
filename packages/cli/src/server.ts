@@ -166,7 +166,6 @@ export async function createOperatorServices(options: {
     ...(options.stateSink ? { stateSink: options.stateSink } : {}),
     allowAgentTerminal: options.config.allow_agent_terminal,
     allowSnapshots: options.config.allow_snapshots,
-    allowBrowserWorkers: options.config.allow_browser_workers,
     allowPackages: options.config.allow_packages,
     packageSources: options.config.package_sources,
     packagePins: options.config.package_pins,

@@ -13,7 +13,6 @@ const allowedDependencies = new Map([
     "@bocal/cli",
     new Set(["@bocal/core", "@bocal/mcp", "@bocal/protocol", "@bocal/runtime-unkernel"]),
   ],
-  ["@bocal/browser-worker", new Set(["@bocal/protocol"])],
 ]);
 
 const allowedDevDependencies = new Map([["@bocal/mcp", new Set(["@bocal/runtime-mock"])]]);

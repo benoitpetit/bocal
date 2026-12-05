@@ -37,7 +37,6 @@ async function connectTools(
     logLines?: string[];
     allowAgentTerminal?: boolean;
     allowSnapshots?: boolean;
-    allowBrowserWorkers?: boolean;
     allowPackages?: boolean;
     allowGuestRoot?: boolean;
     allowTunnel?: boolean;
@@ -104,7 +103,6 @@ async function connectTools(
     ...(options.logLines ? { logSink: (line: string) => options.logLines?.push(line) } : {}),
     ...(options.allowAgentTerminal ? { allowAgentTerminal: true } : {}),
     ...(options.allowSnapshots ? { allowSnapshots: true } : {}),
-    ...(options.allowBrowserWorkers ? { allowBrowserWorkers: true } : {}),
     ...(options.allowPackages ? { allowPackages: true } : {}),
     ...(options.allowGuestRoot ? { allowGuestRoot: true } : {}),
     ...(options.allowTunnel ? { allowTunnel: true } : {}),
@@ -277,15 +275,13 @@ describe("effective capability contract", () => {
     expect(capabilities.runtimes[0]?.capabilities).toEqual(["shell.exec", "fs.read"]);
   });
 
-  it("advertises the browser runtime only when the operator flag is set", async () => {
-    const { client } = await connectTools({ allowBrowserWorkers: true });
+  it("advertises only the runtime supplied by the adapter", async () => {
+    const { client } = await connectTools();
     const capabilities = structured<{
       runtimes: Array<{ id: string; capabilities: string[] }>;
     }>(await client.callTool({ name: "sandbox_capabilities", arguments: {} }));
-    const browser = capabilities.runtimes.find((runtime) => runtime.id === "browser-worker");
-    expect(browser).toBeDefined();
-    expect(browser?.capabilities).toEqual(["shell.exec", "shell.cancel"]);
-    expect(browser?.capabilities).not.toContain("fs.read");
+    expect(capabilities.runtimes.map((runtime) => runtime.id)).toEqual(["mock"]);
+    expect(capabilities.runtimes.some((runtime) => runtime.id === "browser-worker")).toBe(false);
   });
 
   it("gates tunnel requests on the network.tunnel capability", async () => {

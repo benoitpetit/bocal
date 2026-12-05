@@ -89,7 +89,6 @@ describe("protocol single source of truth", () => {
       "fs.list",
       "network.none",
     ]);
-    expect([...protocol.BROWSER_WORKER_CAPABILITIES]).toEqual(["shell.exec", "shell.cancel"]);
   });
 
   it("keeps privileged capabilities out of the default set", () => {
@@ -119,7 +118,6 @@ describe("protocol single source of truth", () => {
     const baseFlags = {
       allowAgentTerminal: true,
       allowSnapshots: true,
-      allowBrowserWorkers: true,
       allowPackages: false,
       allowGuestRoot: false,
       allowTunnel: false,

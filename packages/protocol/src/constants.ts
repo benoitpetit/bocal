@@ -24,7 +24,6 @@ export const UNKERNEL_CAPABILITIES: CapabilitySet = [
   "network.none",
 ];
 
-export const BROWSER_WORKER_CAPABILITIES: CapabilitySet = ["shell.exec", "shell.cancel"];
 
 /** Environment names no guest command may override, shared by protocol and core. */
 export const RESERVED_ENV_NAMES: readonly string[] = [
@@ -67,7 +66,6 @@ export interface CapabilityResolutionOptions {
   flags?: {
     allowAgentTerminal: boolean | undefined;
     allowSnapshots: boolean | undefined;
-    allowBrowserWorkers?: boolean | undefined;
     allowPackages?: boolean | undefined;
     allowGuestRoot?: boolean | undefined;
     allowTunnel?: boolean | undefined;
