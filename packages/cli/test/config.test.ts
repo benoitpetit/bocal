@@ -146,9 +146,7 @@ describe("operator configuration", () => {
     expect(() =>
       parseOperatorConfig({ ...operatorConfig, allow_browser_workers: false }),
     ).toThrow();
-    expect(() =>
-      parseOperatorConfig({ ...operatorConfig, allow_browser_workers: true }),
-    ).toThrow();
+    expect(() => parseOperatorConfig({ ...operatorConfig, allow_browser_workers: true })).toThrow();
     expect(() => parseOperatorConfig({ ...operatorConfig, allow_snapshots: "yes" })).toThrow();
   });
 

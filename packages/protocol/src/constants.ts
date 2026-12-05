@@ -24,7 +24,6 @@ export const UNKERNEL_CAPABILITIES: CapabilitySet = [
   "network.none",
 ];
 
-
 /** Environment names no guest command may override, shared by protocol and core. */
 export const RESERVED_ENV_NAMES: readonly string[] = [
   "PATH",
