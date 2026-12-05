@@ -4,12 +4,15 @@ import { UuidSchema } from "@bocal/protocol";
 export type LogLevel = "silent" | "error" | "info" | "debug";
 export type ShellProfile = "bash" | "sh" | "ash";
 export type NetworkMethod = "GET" | "HEAD";
+export type SetupComponent = "mcp" | "skill";
+export type SetupScope = "user" | "project";
 const shellProfiles = new Set<ShellProfile>(["bash", "sh", "ash"]);
 
 export type CliCommand =
   | { command: "help" }
   | { command: "version" }
   | { command: "update"; check: boolean }
+  | { command: "setup" }
   | { command: "doctor" }
   | { command: "image-list" }
   | { command: "image-fetch" | "image-verify"; imageId: string }
@@ -22,6 +25,9 @@ export type CliCommand =
 export interface CliArguments {
   command: CliCommand["command"];
   helpTopic?: string;
+  clients?: string[];
+  components?: SetupComponent[];
+  scope?: SetupScope;
   imageId?: string;
   from?: string;
   configPath?: string;
@@ -68,6 +74,10 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   let tool: string | undefined;
   let from: string | undefined;
   let port = 3_000;
+  const setupClients: string[] = [];
+  const setupComponents: SetupComponent[] = [];
+  let setupScope: SetupScope = "user";
+  let setupOptionsUsed = false;
   let helpRequested = false;
   const positionals: string[] = [];
 
@@ -124,6 +134,28 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     } else if (argument === "--from") {
       from = optionValue(argv, index, argument);
       index += 1;
+    } else if (argument === "--client") {
+      const value = optionValue(argv, index, argument);
+      if (value.trim().length === 0) throw new Error("--client requires a non-empty client id.");
+      setupClients.push(value);
+      setupOptionsUsed = true;
+      index += 1;
+    } else if (argument === "--component") {
+      const value = optionValue(argv, index, argument);
+      if (value !== "mcp" && value !== "skill") {
+        throw new Error("--component must be mcp or skill.");
+      }
+      setupComponents.push(value);
+      setupOptionsUsed = true;
+      index += 1;
+    } else if (argument === "--scope") {
+      const value = optionValue(argv, index, argument);
+      if (value !== "user" && value !== "project") {
+        throw new Error("--scope must be user or project.");
+      }
+      setupScope = value;
+      setupOptionsUsed = true;
+      index += 1;
     } else if (argument === "--tool") {
       tool = optionValue(argv, index, argument);
       index += 1;
@@ -173,6 +205,9 @@ export function parseArgs(argv: readonly string[]): CliArguments {
     ...(requestId !== undefined ? { requestId } : {}),
   };
   const [first, second, third, ...extra] = positionals;
+  if (setupOptionsUsed && first !== "setup") {
+    throw new Error("--client, --component, and --scope are only valid with setup.");
+  }
   if (
     requestId !== undefined &&
     !(first === "sandbox" && second === "port" && (third === "publish" || third === "close"))
@@ -190,6 +225,15 @@ export function parseArgs(argv: readonly string[]): CliArguments {
   if (first === undefined || first === "help") return { command: "help", ...base };
   if (first === "version" && second === undefined) return { command: "version", ...base };
   if (first === "update" && second === undefined) return { command: "update", ...base };
+  if (first === "setup" && second === undefined && extra.length === 0) {
+    return {
+      command: "setup",
+      clients: setupClients,
+      components: setupComponents,
+      scope: setupScope,
+      ...base,
+    };
+  }
   if (first === "doctor" && second === undefined) return { command: "doctor", ...base };
   if (first === "image" && second === "list" && third === undefined)
     return { command: "image-list", ...base };
@@ -315,6 +359,9 @@ export function cliHelpHint(argv: readonly string[]): string {
     "--from",
     "--tool",
     "--request-id",
+    "--client",
+    "--component",
+    "--scope",
   ]);
   let commandIndex = -1;
   for (let index = 0; index < argv.length; index += 1) {
@@ -327,6 +374,7 @@ export function cliHelpHint(argv: readonly string[]): string {
       [
         "version",
         "update",
+        "setup",
         "doctor",
         "image",
         "daemon",

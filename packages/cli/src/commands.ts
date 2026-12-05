@@ -22,6 +22,7 @@ export const CLI_HELP = [
   "Commands:",
   "  version                        Show Bocal, runtime, image and contract versions",
   "  update [--check] [--yes]       Check for or install an update",
+  "  setup [options]                Configure supported agent clients",
   "  doctor                         Check the local installation and guest boot",
   "  image list|fetch|verify        Manage trusted guest images",
   "  daemon start|status|stop       Manage the local sandbox daemon",
@@ -58,6 +59,15 @@ const CLI_HELP_TOPICS: Record<string, string> = {
     "",
     "--check reports whether a newer release is available without installing it.",
     "--yes applies the update and fetches the pinned image. Local checkouts must use pnpm setup:local.",
+  ].join("\n"),
+  setup: [
+    "Usage: bocal setup [--client <id>]... [--component <mcp|skill>]... [--scope user|project] [--yes]",
+    "",
+    "--client selects a supported client; repeat to select multiple clients.",
+    "--component selects MCP configuration or the Bocal skill; repeat to select both.",
+    "--scope is user (default) or project.",
+    "--yes applies explicitly selected changes without prompting.",
+    "Without selections, setup guides you interactively. See docs/agent-setup.md.",
   ].join("\n"),
   doctor: [
     "Usage: bocal doctor [--json]",
@@ -205,6 +215,7 @@ export interface CommandContext {
   writeError: (line: string) => void;
   stdin: TerminalStreams;
   resizeSignal?: ResizeSignal;
+  setupRunner?: () => Promise<number>;
 }
 
 function requiredId(value: string | undefined): string {
@@ -683,6 +694,12 @@ export async function runOperatorCommand(context: CommandContext): Promise<numbe
   if (context.args.command === "version") {
     emit(context, { kind: "version", data: getVersionInfo() });
     return 0;
+  }
+  if (context.args.command === "setup") {
+    if (!context.setupRunner) {
+      throw new CoreError("INVALID_ARGUMENT", "The setup command is unavailable in this context.");
+    }
+    return context.setupRunner();
   }
   if (context.args.command === "update") {
     const update = createUpdateCommand(defaultUpdateDependencies());

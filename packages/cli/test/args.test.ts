@@ -2,6 +2,55 @@ import { describe, expect, it } from "vitest";
 import { cliHelpHint, parseArgs } from "../src/args.js";
 
 describe("CLI arguments", () => {
+  it("parses setup with user-scope interactive defaults", () => {
+    expect(parseArgs(["setup"])).toMatchObject({
+      command: "setup",
+      clients: [],
+      components: [],
+      scope: "user",
+      yes: false,
+    });
+  });
+
+  it("parses repeated setup clients and components with explicit scope and confirmation", () => {
+    expect(
+      parseArgs([
+        "setup",
+        "--client",
+        "claude",
+        "--client",
+        "opencode",
+        "--component",
+        "mcp",
+        "--component",
+        "skill",
+        "--scope",
+        "project",
+        "--yes",
+      ]),
+    ).toMatchObject({
+      command: "setup",
+      clients: ["claude", "opencode"],
+      components: ["mcp", "skill"],
+      scope: "project",
+      yes: true,
+    });
+  });
+
+  it("rejects invalid setup options", () => {
+    expect(() => parseArgs(["setup", "--scope", "system"])).toThrow(/--scope/);
+    expect(() => parseArgs(["setup", "--component", "everything"])).toThrow(/--component/);
+    expect(() => parseArgs(["setup", "--unknown"])).toThrow(/unknown option/i);
+  });
+
+  it("preserves setup as the contextual help topic", () => {
+    expect(parseArgs(["setup", "--help"])).toMatchObject({
+      command: "help",
+      helpTopic: "setup",
+    });
+    expect(cliHelpHint(["setup", "--unknown"])).toBe("bocal setup --help");
+  });
+
   it("parses image commands and global operator options", () => {
     expect(
       parseArgs([

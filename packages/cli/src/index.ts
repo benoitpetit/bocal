@@ -33,6 +33,8 @@ function cliCommandLabel(args: CliArguments) {
       return "version";
     case "update":
       return "update";
+    case "setup":
+      return "setup";
     case "doctor":
       return "doctor";
     case "image-list":
@@ -67,7 +69,7 @@ function cliCommandLabel(args: CliArguments) {
 
 function attemptedCommandLabel(argv: readonly string[]): string {
   const index = argv.findIndex((value) =>
-    ["doctor", "image", "daemon", "sandbox", "serve"].includes(value),
+    ["doctor", "image", "daemon", "sandbox", "serve", "setup"].includes(value),
   );
   if (index < 0) return "unknown";
   const name = argv[index] ?? "unknown";
@@ -138,6 +140,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     if (
       args.command === "version" ||
       args.command === "update" ||
+      args.command === "setup" ||
       args.command === "daemon" ||
       args.command === "sandbox" ||
       args.command === "audit"

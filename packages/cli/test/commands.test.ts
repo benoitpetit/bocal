@@ -120,6 +120,23 @@ import { parseArgs } from "../src/args.js";
 import { CLI_HELP, runOperatorCommand, waitForJob, waitForSandboxReady } from "../src/commands.js";
 
 describe("CLI command dispatch", () => {
+  it("dispatches setup to its runner without starting the daemon", async () => {
+    const calls: string[] = [];
+    const code = await runOperatorCommand({
+      args: parseArgs(["setup"]),
+      dataDirectory: "/tmp/unused-bocal-data",
+      write: () => undefined,
+      writeError: () => undefined,
+      stdin: { isTTY: false } as never,
+      setupRunner: async () => {
+        calls.push("setup");
+        return 0;
+      },
+    });
+    expect(code).toBe(0);
+    expect(calls).toEqual(["setup"]);
+  });
+
   it("prints help without starting a daemon", async () => {
     const lines: string[] = [];
     const code = await runOperatorCommand({
