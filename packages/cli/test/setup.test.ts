@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { runSetup, type SetupDependencies } from "../src/setup.js";
 import type { CliArguments } from "../src/args.js";
 
@@ -25,6 +27,12 @@ function dependencies(answers: string[] = []) {
 }
 
 describe("runSetup", () => {
+  it("ships the canonical Agent Skill with required Bocal frontmatter", async () => {
+    const skill = await readFile(resolve(import.meta.dirname, "../../../skills/bocal/SKILL.md"), "utf8");
+    expect(skill).toMatch(/^---\nname: bocal\ndescription: \S.+\n---/);
+    expect(skill).toContain("# Bocal");
+  });
+
   it("requires explicit client and component selections with --yes", async () => {
     const { deps, files } = dependencies();
     expect(await runSetup(argumentsFor({ yes: true }), deps)).toBe(1);
@@ -50,6 +58,19 @@ describe("runSetup", () => {
     expect(JSON.parse(content).mcpServers.bocal.args).toEqual(["serve", "--stdio"]);
     expect(await runSetup(args, deps)).toBe(0);
     expect(files.size).toBe(1);
+  });
+
+  it("installs the packaged skill without replacing an unrelated skill", async () => {
+    const { deps, files, output } = dependencies();
+    const args = argumentsFor({ clients: ["cursor"], components: ["skill"], yes: true });
+    expect(await runSetup(args, deps)).toBe(0);
+    const skillPath = "/home/test/.agents/skills/bocal/SKILL.md";
+    expect(files.get(skillPath)).toMatch(/^---\nname: bocal\n/);
+
+    files.set(skillPath, "---\nname: other\ndescription: user content\n---\nKeep this.");
+    expect(await runSetup(args, deps)).toBe(1);
+    expect(files.get(skillPath)).toContain("Keep this.");
+    expect(output.some((line) => line.includes("Conflict"))).toBe(true);
   });
 
   it("reports clients requiring manual MCP setup without editing files", async () => {

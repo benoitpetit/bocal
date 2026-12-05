@@ -106,6 +106,8 @@ await copyReleaseFiles(resolve(cliDirectory, "dist"), resolve(PACKAGE_ROOT, "dis
 await cp(resolve(cliDirectory, "resources"), resolve(PACKAGE_ROOT, "resources"), {
   recursive: true,
 });
+await mkdir(resolve(PACKAGE_ROOT, "resources/skills/bocal"), { recursive: true });
+await cp(resolve(ROOT, "skills/bocal/SKILL.md"), resolve(PACKAGE_ROOT, "resources/skills/bocal/SKILL.md"));
 await cp(resolve(cliDirectory, "README.md"), resolve(PACKAGE_ROOT, "README.md"));
 await cp(resolve(ROOT, "LICENSE"), resolve(PACKAGE_ROOT, "LICENSE"));
 await cp(

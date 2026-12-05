@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { cwd } from "node:process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { CliArguments, SetupComponent, SetupScope } from "./args.js";
 import { getSetupClient, setupClients } from "./setup/clients.js";
@@ -108,8 +108,13 @@ export async function runSetup(
           await access(packaged);
           operations.push({ client, component, path, content: await readFile(packaged, "utf8") });
         } catch {
-          dependencies.output("The packaged Bocal skill is unavailable; reinstall the CLI package.");
-          return 1;
+          try {
+            const source = resolve(import.meta.dirname, "../../../skills/bocal/SKILL.md");
+            operations.push({ client, component, path, content: await readFile(source, "utf8") });
+          } catch {
+            dependencies.output("The packaged Bocal skill is unavailable; reinstall the CLI package.");
+            return 1;
+          }
         }
       } else {
         const original = await dependencies.read(path);
