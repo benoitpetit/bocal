@@ -34,16 +34,6 @@ bocal sandbox destroy <sandbox-id>
 Poll `bocal sandbox status <sandbox-id>` until it is `ready`. To connect an MCP
 client, launch `bocal serve --stdio`.
 
-## What 0.3 adds
-
-- Hash-chained audit trail, verifiable with `bocal audit verify`.
-- Operator-named repository workspaces with diff and reviewed apply-back.
-- Ready-to-use sandbox forks and an optional warm pool.
-- Verified signed third-party images.
-- Bounded loopback port publishing from the guest to the host.
-- Signed-image and port tools stay behind explicit operator flags and
-  capabilities.
-
 Bocal is experimental and single-user, not a boundary for hostile workloads.
 See the [security policy](SECURITY.md).
 

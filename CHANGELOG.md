@@ -6,6 +6,17 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.3.3] — 2026-12-05
+
+### Fixed
+
+- Send the required `Accept` header when the MCP HTTP handler is invoked.
+- Keep temporary files from the standard test commands inside the workspace.
+
+### Changed
+
+- Remove the retired browser-worker package and its CLI, MCP, protocol, and documentation integrations.
+
 ## [0.3.2] — 2026-12-05
 
 ### Added
