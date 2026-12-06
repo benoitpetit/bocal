@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { mergeJsonConfig, writeConfigAtomically } from "../src/setup/files.js";
 import { setupClients } from "../src/setup/clients.js";
+import { mergeJsonConfig, writeConfigAtomically } from "../src/setup/files.js";
 
 const directories: string[] = [];
 
@@ -14,17 +14,17 @@ async function tempDirectory() {
 }
 
 afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+  await Promise.all(
+    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
+  );
 });
 
 describe("safe config files", () => {
   it("creates and merges JSON while preserving unrelated entries", () => {
-    const result = mergeJsonConfig(
-      '{"unrelated":{"enabled":true}}',
-      "mcpServers",
-      "bocal",
-      { command: "bocal", args: ["serve", "--stdio"] },
-    );
+    const result = mergeJsonConfig('{"unrelated":{"enabled":true}}', "mcpServers", "bocal", {
+      command: "bocal",
+      args: ["serve", "--stdio"],
+    });
     expect(JSON.parse(result)).toMatchObject({
       unrelated: { enabled: true },
       mcpServers: { bocal: { command: "bocal" } },
@@ -60,8 +60,13 @@ describe("safe config files", () => {
     const directory = await tempDirectory();
     const destination = join(directory, "config.json");
     await writeFile(destination, "original");
-    await expect(writeConfigAtomically(destination, "updated", { rename: async () => { throw new Error("failed"); } }))
-      .rejects.toThrow("failed");
+    await expect(
+      writeConfigAtomically(destination, "updated", {
+        rename: async () => {
+          throw new Error("failed");
+        },
+      }),
+    ).rejects.toThrow("failed");
     expect(await readFile(destination, "utf8")).toBe("original");
   });
 });
@@ -69,12 +74,36 @@ describe("safe config files", () => {
 describe("client adapter locations", () => {
   it("uses documented user and project MCP and skill locations", () => {
     const expected = {
-      claude: ["/home/test/.claude.json", "/project/.mcp.json", "/home/test/.claude/skills/bocal/SKILL.md"],
-      codex: ["/home/test/.codex/config.toml", "/project/.codex/config.toml", "/home/test/.agents/skills/bocal/SKILL.md"],
-      gemini: ["/home/test/.gemini/settings.json", "/project/.gemini/settings.json", "/home/test/.gemini/skills/bocal/SKILL.md"],
-      vscode: ["/home/test/.copilot/mcp-config.json", "/project/.mcp.json", "/home/test/.copilot/skills/bocal/SKILL.md"],
-      opencode: ["/home/test/.config/opencode/opencode.json", "/project/opencode.json", "/home/test/.config/opencode/skills/bocal/SKILL.md"],
-      cursor: ["/home/test/.cursor/mcp.json", "/project/.cursor/mcp.json", "/home/test/.agents/skills/bocal/SKILL.md"],
+      claude: [
+        "/home/test/.claude.json",
+        "/project/.mcp.json",
+        "/home/test/.claude/skills/bocal/SKILL.md",
+      ],
+      codex: [
+        "/home/test/.codex/config.toml",
+        "/project/.codex/config.toml",
+        "/home/test/.agents/skills/bocal/SKILL.md",
+      ],
+      gemini: [
+        "/home/test/.gemini/settings.json",
+        "/project/.gemini/settings.json",
+        "/home/test/.gemini/skills/bocal/SKILL.md",
+      ],
+      vscode: [
+        "/home/test/.copilot/mcp-config.json",
+        "/project/.mcp.json",
+        "/home/test/.copilot/skills/bocal/SKILL.md",
+      ],
+      opencode: [
+        "/home/test/.config/opencode/opencode.json",
+        "/project/opencode.json",
+        "/home/test/.config/opencode/skills/bocal/SKILL.md",
+      ],
+      cursor: [
+        "/home/test/.cursor/mcp.json",
+        "/project/.cursor/mcp.json",
+        "/home/test/.agents/skills/bocal/SKILL.md",
+      ],
     };
     for (const client of setupClients) {
       expect([

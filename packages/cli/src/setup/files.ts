@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
-import { dirname, basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export function mergeJsonConfig(
   source: string | undefined,
@@ -10,7 +10,10 @@ export function mergeJsonConfig(
 ): string {
   const config: Record<string, unknown> = source === undefined ? {} : JSON.parse(source);
   const currentSection = config[section];
-  if (currentSection !== undefined && (typeof currentSection !== "object" || currentSection === null || Array.isArray(currentSection))) {
+  if (
+    currentSection !== undefined &&
+    (typeof currentSection !== "object" || currentSection === null || Array.isArray(currentSection))
+  ) {
     throw new Error(`Invalid ${section} configuration.`);
   }
   config[section] = { ...(currentSection ?? {}), [key]: value };
@@ -25,14 +28,22 @@ export async function writeConfigAtomically(
   await mkdir(dirname(path), { recursive: true });
   try {
     const info = await lstat(path);
-    if (info.isSymbolicLink() || !info.isFile()) throw new Error(`Refusing unsafe config destination: ${path}`);
+    if (info.isSymbolicLink() || !info.isFile())
+      throw new Error(`Refusing unsafe config destination: ${path}`);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`);
+  const temporary = join(
+    dirname(path),
+    `.${basename(path)}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`,
+  );
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    handle = await open(
+      temporary,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o600,
+    );
     await handle.writeFile(content, "utf8");
     await handle.close();
     handle = undefined;

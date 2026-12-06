@@ -6,7 +6,6 @@ import { CoreError } from "@bocal/core";
 import { serveBocalHttp } from "@bocal/mcp";
 import { type CliArguments, cliHelpHint, parseArgs } from "./args.js";
 import { runOperatorCommand } from "./commands.js";
-import { runSetup } from "./setup.js";
 import {
   configFingerprint,
   loadOperatorConfig,
@@ -24,6 +23,7 @@ import {
   runOperatorServer,
   serveOperatorStdioThroughDaemon,
 } from "./server.js";
+import { runSetup } from "./setup.js";
 import { decodeTrustKeys, fetchThirdPartyImage, parseImageIdEntry } from "./third-party-images.js";
 
 function cliCommandLabel(args: CliArguments) {
