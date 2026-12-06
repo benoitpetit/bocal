@@ -227,6 +227,7 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
   }
 
   function indexFor(ownerId: string, sandboxId: string): RepoIndex {
+    options.sandboxes.assertOwned(ownerId, sandboxId);
     const index = indexes.get(sandboxId);
     if (index === undefined) {
       throw new CoreError(

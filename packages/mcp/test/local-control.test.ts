@@ -132,6 +132,12 @@ describe("private local control socket", () => {
         code: "INVALID_ARGUMENT",
       });
       await expect(
+        client.callTool("sandbox_file_read", {
+          sandbox_id: "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb",
+          path: "/etc/passwd",
+        }),
+      ).rejects.toMatchObject({ code: "PATH_DENIED" });
+      await expect(
         client.callTool("sandbox_create", { padding: "x".repeat(MAX_CONTROL_FRAME_BYTES) }),
       ).rejects.toMatchObject({ code: "QUOTA_EXCEEDED" });
       expect(Object.keys(ToolSchemas)).toContain("sandbox_capabilities");
@@ -275,7 +281,7 @@ describe("private local control socket", () => {
     const socketPath = join(directory, LOCAL_CONTROL_SOCKET_NAME);
 
     try {
-      const deadline = Date.now() + 2_000;
+      const deadline = Date.now() + 10_000;
       while (Date.now() < deadline && !(await lstat(socketPath).catch(() => undefined))) {
         if (child.exitCode !== null) throw new Error("Shutdown fixture exited before listening.");
         await new Promise((resolvePromise) => setTimeout(resolvePromise, 10));
@@ -353,9 +359,9 @@ describe("socket path limits", () => {
     // inside the old Linux-style guard, outside the darwin limit.
     let long = directory;
     const pad = "n";
-    while ((long + "/bocal.sock").length < 105) {
-      if ((long + "/n/bocal.sock").length > 108)
-        long += pad.repeat(Math.min(4, 105 - (long + "/bocal.sock").length));
+    while (`${long}/bocal.sock`.length < 105) {
+      if (`${long}/n/bocal.sock`.length > 108)
+        long += pad.repeat(Math.min(4, 105 - `${long}/bocal.sock`.length));
       else long = join(long, "n");
     }
     const oversized = long;

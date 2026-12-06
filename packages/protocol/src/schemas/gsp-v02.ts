@@ -8,7 +8,6 @@ import {
 } from "./common.js";
 import {
   CancelResponsePayloadSchema,
-  ChunkSchema,
   DirectorySummaryResponsePayloadSchema,
   EmptyPayloadSchema,
   ExecCancelRequestSchema,
@@ -32,7 +31,6 @@ import {
   PortDataEventSchema,
   PortPublishRequestSchema,
   PortWriteRequestSchema,
-  SequenceSchema,
   TransferResponsePayloadSchema,
   TransferSequenceResponsePayloadSchema,
 } from "./gsp.js";

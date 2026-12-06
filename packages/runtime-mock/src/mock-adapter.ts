@@ -173,7 +173,7 @@ export class MockRuntimeInstance implements RuntimeInstance {
     let changed = false;
     for (const path of tokens) {
       for (const key of [...this.files.keys()]) {
-        if (key === path || (recursive && key.startsWith(path + "/"))) {
+        if (key === path || (recursive && key.startsWith(`${path}/`))) {
           this.files.delete(key);
           changed = true;
         }

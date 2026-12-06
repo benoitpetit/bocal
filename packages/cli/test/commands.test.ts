@@ -24,7 +24,7 @@ function stubRepoAdapter(): RuntimeAdapter {
         .map((token) => token.replace(/^'+|'+$/g, ""));
       for (const path of tokens) {
         for (const key of [...files.keys()]) {
-          if (key === path || (recursive && key.startsWith(path + "/"))) files.delete(key);
+          if (key === path || (recursive && key.startsWith(`${path}/`))) files.delete(key);
         }
       }
     };
@@ -65,12 +65,12 @@ function stubRepoAdapter(): RuntimeAdapter {
         generation += 1;
       },
       listFiles: async (path) => {
-        const prefix = path === "/workspace" ? "/workspace/" : path + "/";
+        const prefix = path === "/workspace" ? "/workspace/" : `${path}/`;
         const names = new Set<string>();
         for (const key of files.keys()) {
           if (!key.startsWith(prefix)) continue;
           const rest = key.slice(prefix.length);
-          names.add(rest.includes("/") ? rest.slice(0, rest.indexOf("/")) + "/" : rest);
+          names.add(rest.includes("/") ? `${rest.slice(0, rest.indexOf("/"))}/` : rest);
         }
         return {
           entries: [...names].sort().map((name) => ({
@@ -469,12 +469,12 @@ describe("sandbox repo command mapping", () => {
 
       const created = await run(["sandbox", "create", "--json"]);
       expect(created.code).toBe(0);
-      const id = JSON.parse(created.lines.join(""))["sandbox"]["sandbox_id"] as string;
+      const id = JSON.parse(created.lines.join("")).sandbox.sandbox_id as string;
 
       const deadline = Date.now() + 2_000;
       while (Date.now() < deadline) {
         const status = await run(["sandbox", "status", id, "--json"]);
-        if (JSON.parse(status.lines.join(""))["sandbox"]["state"] === "ready") break;
+        if (JSON.parse(status.lines.join("")).sandbox.state === "ready") break;
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
 

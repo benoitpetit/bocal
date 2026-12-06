@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   canonicalJson,
@@ -15,42 +15,6 @@ function keyPair() {
   return {
     privateDer: privateKey.export({ format: "der", type: "pkcs8" }) as Buffer,
     publicDer: publicKey.export({ format: "der", type: "spki" }) as Buffer,
-  };
-}
-
-function manifestBytes(signer = "demo-key") {
-  const rootfs = Buffer.from("rootfs bytes");
-  const manifest = {
-    id: "demo",
-    arch: "aarch64",
-    runtime: "unkernel",
-    runtime_version: UNKERNEL_RUNTIME_VERSION,
-    guest_protocol: "GSP/0.2",
-    rootfs: {
-      file: "bocal.erofs",
-      size_bytes: rootfs.length,
-      sha256: createHash("sha256").update(rootfs).digest("hex"),
-      source: "fixture",
-      version: "1.0.0",
-      license: "MIT",
-    },
-    limits_hints: { memory_mib: 512 },
-    signer,
-    signature: "",
-  };
-  const canonical = canonicalJson({ ...manifest, signature: undefined });
-  return {
-    manifest,
-    bytes: Buffer.from(
-      JSON.stringify({
-        ...manifest,
-        signature: Buffer.from(ed25519Sign(Buffer.from(canonical), keyPair().privateDer)).toString(
-          "base64",
-        ),
-      }),
-      "utf8",
-    ),
-    canonical,
   };
 }
 

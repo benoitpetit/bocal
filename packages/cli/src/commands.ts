@@ -426,7 +426,7 @@ async function runSandboxCommand(context: CommandContext): Promise<number> {
         event: "cli.warning",
         command: "sandbox package install",
         detail:
-          "Package files are extracted into the guest workspace without root; guest isolation is weakened only by the added tools.",
+          "If allowed, package files are extracted into the guest workspace without root; guest isolation is weakened only by the added tools.",
       });
       emit(context, {
         kind: "sandbox-package-install",
@@ -663,7 +663,7 @@ async function runAuditCommand(context: CommandContext): Promise<number> {
       await audit.close();
     }
     const payload = records.map((record) => JSON.stringify(record)).join("\n");
-    const bytes = Buffer.from(payload.length === 0 ? "" : payload + "\n", "utf8");
+    const bytes = Buffer.from(payload.length === 0 ? "" : `${payload}\n`, "utf8");
     let handle: Awaited<ReturnType<typeof openFile>> | undefined;
     try {
       handle = await openFile(

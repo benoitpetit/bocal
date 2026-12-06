@@ -31,7 +31,6 @@ async function directory(prefix: string): Promise<string> {
 }
 
 const OWNER = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
-const JOB = "8bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
 
 interface Harness {
   jobs: JobManager;

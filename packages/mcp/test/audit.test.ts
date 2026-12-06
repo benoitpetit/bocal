@@ -139,7 +139,7 @@ describe("audit service", () => {
     const edited = raw.map((line, index) =>
       index === 0 ? line.replace('"ok":true', '"ok":false') : line,
     );
-    await writeFile(auditPath, edited.join("\n") + "\n");
+    await writeFile(auditPath, `${edited.join("\n")}\n`);
 
     const verifier = await AuditService.open({ auditPath, clock: manualClock(), create: false });
     const report = await verifier.verify();
@@ -153,7 +153,7 @@ describe("audit service", () => {
     const service = await AuditService.open({ auditPath, clock: manualClock() });
     await service.record(execPayload());
     await service.close();
-    await writeFile(auditPath, (await readFile(auditPath, "utf8")) + '{"seq":3,');
+    await writeFile(auditPath, `${await readFile(auditPath, "utf8")}{"seq":3,`);
     const opener = await AuditService.open({ auditPath, clock: manualClock() });
     await opener.close();
     const verifier = await AuditService.open({ auditPath, clock: manualClock(), create: false });

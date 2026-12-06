@@ -220,7 +220,7 @@ export class AuditService {
       sha256: "",
     };
     candidate.sha256 = recordDigest(candidate);
-    const line = JSON.stringify(candidate) + "\n";
+    const line = `${JSON.stringify(candidate)}\n`;
     const lineBytes = Buffer.byteLength(line, "utf8");
     await this.ensureHandle();
     if (

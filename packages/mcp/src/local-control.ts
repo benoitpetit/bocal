@@ -10,6 +10,7 @@ import type { ToolName } from "@bocal/protocol";
 import {
   type ErrorCode,
   PRODUCT_VERSION,
+  ProtocolValidationError,
   TOOL_NAMES,
   UuidSchema,
   validateInput,
@@ -85,6 +86,14 @@ const terminalFrameSchema = z.discriminatedUnion("type", [
 
 function errorInfo(error: unknown) {
   if (error instanceof CoreError) return error.toInfo();
+  if (error instanceof ProtocolValidationError) {
+    return {
+      code: error.code,
+      message: error.message,
+      retryable: false,
+      ...(error.details === undefined ? {} : { details: error.details }),
+    };
+  }
   if (error instanceof z.ZodError || error instanceof Error) {
     return {
       code: error instanceof z.ZodError ? "INVALID_ARGUMENT" : "INTERNAL",
@@ -621,8 +630,16 @@ export async function runDaemon(options: {
     dataDirectory: options.dataDirectory,
     backend: options.backend,
   });
-  await server.start();
+  let started = false;
+  let shutdownRequested = false;
+  let shutdownStarted = false;
   const stop = () => {
+    if (!started) {
+      shutdownRequested = true;
+      return;
+    }
+    if (shutdownStarted) return;
+    shutdownStarted = true;
     void server.close().then(
       () => process.exit(0),
       () => process.exit(1),
@@ -630,6 +647,15 @@ export async function runDaemon(options: {
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
+  try {
+    await server.start();
+    started = true;
+  } catch (error) {
+    process.off("SIGTERM", stop);
+    process.off("SIGINT", stop);
+    throw error;
+  }
+  if (shutdownRequested) stop();
   await new Promise<void>(() => undefined);
 }
 

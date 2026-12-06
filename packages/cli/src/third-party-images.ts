@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, lstat, mkdir, open, readFile, rename } from "node:fs/promises";
+import { lstat, mkdir, open, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { CoreError } from "@bocal/core";
 import {

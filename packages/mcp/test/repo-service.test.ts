@@ -31,6 +31,7 @@ async function directory(prefix: string): Promise<string> {
 }
 
 const OWNER = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
+const OTHER_OWNER = "8bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
 
 interface Harness {
   sandboxes: SandboxManager;
@@ -126,6 +127,16 @@ const ignoredFile = Buffer.alloc(16, 120);
 const bigFile = Buffer.alloc(2 * 1024 * 1024, 7);
 
 describe("repo service", () => {
+  it("does not expose an open repository index to another sandbox owner", async () => {
+    const h = await harness({ "notes.md": "seed\n" });
+    const sandboxId = await freshSandbox(h);
+    await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
+
+    await expect(h.repo.diff(OTHER_OWNER, { sandbox_id: sandboxId })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
   it("streams a configured repository into an empty workspace", async () => {
     const h = await harness({
       "src/a.txt": "a\n",
@@ -383,8 +394,7 @@ describe("repo service hardening", () => {
   });
 
   it("does not read oversize files and reports them during the walk", async () => {
-    const reads: string[] = [];
-    const h = await harness({ "a.txt": "a\n", "big.bin": Buffer.alloc(2 * 1024 * 1024, 3) }, {});
+    const h = await harness({ "a.txt": "a\n", "big.bin": Buffer.alloc(2 * 1024 * 1024, 3) });
     // instrument the host repo read via the service? instead assert via the error details on quota
     const sandboxId = await freshSandbox(h);
     const output = await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
@@ -410,7 +420,6 @@ describe("repo service hardening", () => {
     const h = await harness({ "notes.md": "open-time\n" });
     const sandboxId = await freshSandbox(h);
     await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
-    const fs = await import("node:fs/promises");
     await rm(join(h.hostRepo, "notes.md"));
     await h.files.write(OWNER, {
       sandbox_id: sandboxId,

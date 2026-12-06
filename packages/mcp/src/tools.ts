@@ -11,7 +11,7 @@ import {
   validateOutput,
 } from "@bocal/protocol";
 import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
-import type { AuditPayload, AuditService } from "./audit.js";
+import type { AuditPayload } from "./audit.js";
 import type { ToolCallBackend } from "./local-control.js";
 import type { BocalServices } from "./services.js";
 import type { AgentTerminalService } from "./terminal-service.js";
