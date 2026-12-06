@@ -6,7 +6,7 @@ export { ALL_CAPABILITIES, BOCAL_CAPABILITIES, PRIVILEGED_CAPABILITIES } from ".
 
 /** Contract version published in every generated schema. */
 export const SPEC_VERSION = "0.2.0" as const;
-export const PRODUCT_VERSION = "0.3.4" as const;
+export const PRODUCT_VERSION = "0.3.5" as const;
 export const RELEASE_STATUS = "published" as const;
 
 export const BOCAL_IMAGE_ID = "bocal-unkernel-aarch64-v1" as const;

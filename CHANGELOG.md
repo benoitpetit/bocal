@@ -6,10 +6,20 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.3.5] — 2026-12-06
+
 ### Fixed
 
 - Keep the seccomp filter reachable inside the masked-home worker sandbox so supported Linux hosts
   can activate hardened host isolation.
+- Preserve `PATH_DENIED` through the local-control socket and handle daemon shutdown signals during
+  startup.
+- Check repository ownership before using an open repository index.
+- Describe package-install isolation effects only when installation is allowed.
+
+### Changed
+
+- Remove stale lint findings and unused test helpers.
 
 ## [0.3.4] — 2026-12-06
 
