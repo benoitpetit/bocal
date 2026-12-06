@@ -92,7 +92,8 @@ export const setupClients: ClientAdapter[] = specs.map((spec) => ({
   },
   detect: (home) => {
     const binary = spec.id === "vscode" ? "code" : spec.id;
-    return binary === "claude" ||
+    return binary === "code" ||
+      binary === "claude" ||
       binary === "codex" ||
       binary === "gemini" ||
       binary === "opencode" ||

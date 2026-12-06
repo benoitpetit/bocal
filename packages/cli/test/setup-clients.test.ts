@@ -72,6 +72,19 @@ describe("safe config files", () => {
 });
 
 describe("client adapter locations", () => {
+  it("detects VS Code only when its CLI is on PATH", () => {
+    const previousPath = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      expect(setupClients.find((client) => client.id === "vscode")?.detect("/home/test")).toBe(
+        false,
+      );
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+    }
+  });
+
   it("uses documented user and project MCP and skill locations", () => {
     const expected = {
       claude: [
