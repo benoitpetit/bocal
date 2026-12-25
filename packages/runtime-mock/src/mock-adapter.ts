@@ -23,6 +23,13 @@ export interface MockRuntimeOptions {
   stopEvidence?: StopEvidence | (() => StopEvidence | Promise<StopEvidence>);
   exec?: (input: ValidatedExec) => RuntimeExecResult | Promise<RuntimeExecResult>;
   health?: () => RuntimeHealth | Promise<RuntimeHealth>;
+  /**
+   * Simulate the real guest agent's directory semantics: writes require an
+   * existing parent directory (FILE_NOT_FOUND otherwise), `mkdir -p` jobs
+   * create directories, `rm -rf` removes them, and listings include them.
+   * Off by default: the legacy flat file map auto-creates parents.
+   */
+  strictParents?: boolean;
 }
 
 const defaultDescriptor: RuntimeDescriptor = {
@@ -116,6 +123,8 @@ class MockTerminal implements RuntimeTerminal {
 
 export class MockRuntimeInstance implements RuntimeInstance {
   private readonly files = new Map<string, Uint8Array>();
+  /** Directory tree, only tracked when strictParents is enabled. */
+  private readonly dirs: Set<string> | null;
   private directoryGeneration = 0;
   private destroyed = false;
   private stopAttempts = 0;
@@ -124,7 +133,9 @@ export class MockRuntimeInstance implements RuntimeInstance {
     private readonly descriptor: RuntimeDescriptor,
     private readonly options: RuntimeCreateOptions,
     private readonly hooks: MockRuntimeOptions,
-  ) {}
+  ) {
+    this.dirs = hooks.strictParents === true ? new Set(["/workspace"]) : null;
+  }
 
   async ready(signal: AbortSignal): Promise<GuestInfo> {
     this.ensureActive(signal);
@@ -142,6 +153,7 @@ export class MockRuntimeInstance implements RuntimeInstance {
     this.ensureActive(signal);
     if (this.hooks.exec) return this.hooks.exec(input);
     this.interpretRm(input.command);
+    this.interpretMkdir(input.command);
     return {
       job_id: input.job_id,
       exit_code: 0,
@@ -157,6 +169,15 @@ export class MockRuntimeInstance implements RuntimeInstance {
     };
   }
 
+  /** shell-style token split shared by the rm and mkdir interpreters. */
+  private commandPaths(command: string): string[] {
+    return command
+      .split(/\s+/)
+      .slice(1)
+      .filter((token) => token.length > 0 && !token.startsWith("-"))
+      .map((token) => token.replace(/^'+|'+$/g, ""));
+  }
+
   /**
    * Test-runtime semantics: the default exec interprets busybox-style rm so
    * command-based mutations (file-mutations.delete) affect the file map the
@@ -165,18 +186,40 @@ export class MockRuntimeInstance implements RuntimeInstance {
   private interpretRm(command: string): void {
     if (!/^rm\s/.test(command)) return;
     const recursive = /-[A-Za-z]*r/.test(command);
-    const tokens = command
-      .split(/\s+/)
-      .slice(1)
-      .filter((token) => token.length > 0 && !token.startsWith("-"))
-      .map((token) => token.replace(/^'+|'+$/g, ""));
     let changed = false;
-    for (const path of tokens) {
+    for (const path of this.commandPaths(command)) {
       for (const key of [...this.files.keys()]) {
         if (key === path || (recursive && key.startsWith(`${path}/`))) {
           this.files.delete(key);
           changed = true;
         }
+      }
+      if (this.dirs !== null) {
+        for (const dir of [...this.dirs]) {
+          if (dir !== "/workspace" && (dir === path || (recursive && dir.startsWith(`${path}/`)))) {
+            this.dirs.delete(dir);
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) this.directoryGeneration += 1;
+  }
+
+  /**
+   * Strict-mode semantics: interpret `mkdir -p` so command-based mutations
+   * (file-mutations.mkdir) create the directory tree the way the real guest
+   * agent would, including missing ancestors.
+   */
+  private interpretMkdir(command: string): void {
+    if (this.dirs === null || !/^mkdir\s/.test(command)) return;
+    let changed = false;
+    for (const path of this.commandPaths(command)) {
+      let current = path;
+      while (current.length > "/workspace".length && !this.dirs.has(current)) {
+        this.dirs.add(current);
+        changed = true;
+        current = current.slice(0, current.lastIndexOf("/"));
       }
     }
     if (changed) this.directoryGeneration += 1;
@@ -220,6 +263,14 @@ export class MockRuntimeInstance implements RuntimeInstance {
     this.ensureActive(signal);
     if (!overwrite && this.files.has(path))
       throw new CoreError("FILE_EXISTS", "Guest file already exists.");
+    if (this.dirs !== null) {
+      // Strict mode mirrors the real guest agent: the parent directory must
+      // exist (its openParent fails with FILE_NOT_FOUND otherwise).
+      const parent = path.slice(0, path.lastIndexOf("/"));
+      if (!this.dirs.has(parent)) {
+        throw new CoreError("FILE_NOT_FOUND", "Guest file was not found.");
+      }
+    }
     this.files.set(path, data.slice());
     this.directoryGeneration += 1;
   }
@@ -233,6 +284,14 @@ export class MockRuntimeInstance implements RuntimeInstance {
     this.ensureActive(signal);
     const prefix = path === "/workspace" ? "/workspace/" : `${path}/`;
     const names = new Map<string, DirectoryEntry>();
+    if (this.dirs !== null) {
+      for (const dir of this.dirs) {
+        if (dir === "/workspace" || !dir.startsWith(prefix)) continue;
+        const remaining = dir.slice(prefix.length);
+        if (remaining.length === 0 || remaining.includes("/")) continue;
+        names.set(remaining, { name: remaining, type: "dir", size_bytes: 0 });
+      }
+    }
     for (const [filePath, bytes] of this.files) {
       if (!filePath.startsWith(prefix)) continue;
       const remaining = filePath.slice(prefix.length);

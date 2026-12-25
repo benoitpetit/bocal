@@ -208,3 +208,134 @@ describe("verified package installation", () => {
     await expect(service.install(ownerId, sandboxId, "htop")).rejects.toBeInstanceOf(CoreError);
   });
 });
+
+// A4: fuzz / robustness suite for the hand-rolled tar parser. Two invariants
+// must hold for ANY input bytes: extractApk never throws a non-CoreError
+// (no unexpected crash type escapes), and it never returns an entry whose
+// path is unsafe (absolute, traversal, backslash, NUL, or .bocal-control).
+describe("extractApk fuzz (A4)", () => {
+  // Deterministic PRNG (LCG) so failures are reproducible.
+  function lcg(seed: number) {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return state;
+    };
+  }
+
+  function expectSafeOutcome(bytes: Buffer) {
+    let result: ReturnType<typeof extractApk> | null = null;
+    let thrown: unknown = null;
+    try {
+      result = extractApk(bytes);
+    } catch (error) {
+      thrown = error;
+    }
+    if (thrown !== null) {
+      expect(thrown, "extractApk must only throw CoreError").toBeInstanceOf(CoreError);
+      return;
+    }
+    for (const entry of result ?? []) {
+      expect(entry.path.startsWith("/")).toBe(false);
+      expect(entry.path.includes("..")).toBe(false);
+      expect(entry.path.includes("\\")).toBe(false);
+      expect(entry.path.includes("\0")).toBe(false);
+      expect(entry.path.split("/").includes(".bocal-control")).toBe(false);
+      expect((entry.mode & 0o7000) === 0).toBe(true);
+    }
+  }
+
+  it("never crashes and never yields unsafe paths on random byte mutations", () => {
+    const base = makeApk([
+      { name: "usr/bin/tool", data: Buffer.from("abcdefgh"), mode: 0o755 },
+      { name: "etc/config", data: Buffer.from("cfg") },
+    ]);
+    const rand = lcg(0xc0ffee);
+    for (let iteration = 0; iteration < 400; iteration += 1) {
+      const mutated = Buffer.from(base);
+      const mutations = 1 + (rand() % 4);
+      for (let m = 0; m < mutations; m += 1) {
+        const index = rand() % mutated.length;
+        mutated[index] = rand() % 256;
+      }
+      // Also randomly truncate to simulate torn downloads.
+      const length = rand() % 4 === 0 ? rand() % mutated.length : mutated.length;
+      expectSafeOutcome(mutated.subarray(0, length));
+    }
+  });
+
+  it("rejects truncated headers, torn data and bad checksums with CoreError", () => {
+    const valid = makeApk([{ name: "usr/bin/tool", data: Buffer.from("abc") }]);
+    // Truncated mid-header.
+    expectSafeOutcome(valid.subarray(0, 200));
+    // Truncated mid-data.
+    expectSafeOutcome(valid.subarray(0, 600));
+    // Corrupted checksum field.
+    const badChecksum = Buffer.from(valid);
+    // gzip header is 10 bytes; flip a byte deep in the tar header region.
+    badChecksum[20] = (badChecksum[20] ?? 0) ^ 0xff;
+    expectSafeOutcome(badChecksum);
+    // Not gzip at all.
+    expectSafeOutcome(Buffer.from("this is not a gzip stream at all"));
+    // Empty input.
+    expectSafeOutcome(Buffer.alloc(0));
+  });
+
+  it("rejects adversarial entry paths and special files", () => {
+    const cases: Array<{ name: string; entry: TarEntry; code?: string }> = [
+      { name: "absolute path", entry: { name: "/etc/passwd", data: Buffer.from("x") } },
+      { name: "dotdot", entry: { name: "a/../../b", data: Buffer.from("x") } },
+      { name: "backslash", entry: { name: "a\\b", data: Buffer.from("x") } },
+      { name: "bocal-control", entry: { name: ".bocal-control/x", data: Buffer.from("x") } },
+      {
+        name: "nested bocal-control",
+        entry: { name: "a/.bocal-control/x", data: Buffer.from("x") },
+      },
+      { name: "symlink", entry: { name: "link", data: Buffer.from("x"), type: "2" } },
+      { name: "hardlink", entry: { name: "hl", data: Buffer.from("x"), type: "1" } },
+      { name: "char device", entry: { name: "dev", data: Buffer.from("x"), type: "3" } },
+      { name: "fifo", entry: { name: "fifo", data: Buffer.from("x"), type: "6" } },
+      { name: "setuid", entry: { name: "s", data: Buffer.from("x"), mode: 0o4755 } },
+      { name: "setgid", entry: { name: "s", data: Buffer.from("x"), mode: 0o2755 } },
+      { name: "dot segment", entry: { name: "a/./b", data: Buffer.from("x") } },
+    ];
+    for (const { name, entry } of cases) {
+      const archive = makeApk([entry]);
+      let thrown: unknown = null;
+      let extracted: ReturnType<typeof extractApk> | null = null;
+      try {
+        extracted = extractApk(archive);
+      } catch (error) {
+        thrown = error;
+      }
+      if (thrown !== null) {
+        expect(thrown, `${name}: must throw CoreError`).toBeInstanceOf(CoreError);
+      } else {
+        // If it extracts, every returned path must still be safe.
+        for (const file of extracted ?? []) {
+          expect(file.path.startsWith("/"), name).toBe(false);
+          expect(file.path.includes(".."), name).toBe(false);
+          expect(file.path.includes("\\"), name).toBe(false);
+          expect(file.path.split("/").includes(".bocal-control"), name).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("enforces archive, entry and count budgets", () => {
+    // Declared size far beyond the bytes present -> truncated entry error.
+    // The header declares 100000 bytes (checksum consistent with that header)
+    // but only 4 data bytes follow and there is no trailing padding, so
+    // dataEnd exceeds the tar length.
+    const lyingHeader = tarHeader({ name: "big", data: Buffer.alloc(100_000) });
+    const rawTar = Buffer.concat([lyingHeader, Buffer.alloc(4, 0x61)]);
+    expect(() => extractApk(gzipSync(rawTar))).toThrow(CoreError);
+
+    // More than MAX_FILES (256) entries.
+    const many: TarEntry[] = [];
+    for (let index = 0; index < 300; index += 1) {
+      many.push({ name: `f${index}.txt`, data: Buffer.from("x") });
+    }
+    expect(() => extractApk(makeApk(many))).toThrow(CoreError);
+  });
+});

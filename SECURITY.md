@@ -121,6 +121,12 @@ byte counts.
 - **Audit failures never change a tool outcome.** They are counted,
   logged, and surfaced by `bocal audit verify` and the `audit_writable`
   doctor check.
+- **Worker stderr is never audited or returned over MCP.** The supervisor
+  keeps a bounded tail of the worker's stderr for host-side diagnostics
+  (`doctor`, real-guest test failure reports). Guest-controlled output can
+  reach that stream, so the tail may hold guest data or operational
+  metadata; it is deliberately excluded from MCP tool responses and from
+  the audit log.
 
 ## Repository workspaces
 

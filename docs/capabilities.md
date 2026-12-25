@@ -265,11 +265,14 @@ and requires **both** the operator flag `allow_repo_apply` and the
 
 Ignore rules are a gitignore subset (no negation) and always drop `.git`,
 `node_modules`, `target`, `.venv`, `.cache` and `.bocal-control`;
-ignore-matched paths never reach the host on apply. Open refuses a non-empty
-workspace and a re-open (`CONFLICT`). Apply recomputes the diff, refuses
-when any modified or deleted host file changed since open (`CONFLICT`),
-refuses symlink targets and honors `request_id` idempotence. A workspace
-mutation is audited; `sandbox_repo_diff` is read-only and not audited.
+ignore-matched paths never reach the host on apply: they are skipped and the
+remaining changes are applied (an ignored path never aborts the whole apply).
+Open refuses a non-empty workspace and a re-open (`CONFLICT`), and streams
+files into their parent directories (created in the guest as needed). Apply
+recomputes the diff, refuses when any modified or deleted host file changed
+since open (`CONFLICT`), refuses symlink targets and honors `request_id`
+idempotence. A workspace mutation is audited; `sandbox_repo_diff` is read-only
+and not audited.
 
 ## Security and isolation
 

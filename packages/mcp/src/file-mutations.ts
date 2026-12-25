@@ -1,9 +1,16 @@
 import { CoreError, type JobManager, type SandboxManager } from "@bocal/core";
+import { parseGuestPath } from "@bocal/protocol";
 
 export interface FileMutationService {
   mkdir(
     ownerId: string,
     input: { sandbox_id: string; path: string },
+  ): Promise<{ exit_code: number }>;
+  /** Create several directories in as few jobs as possible (chunked to stay
+   *  under the guest command-size limit). Used by repository open (F1). */
+  mkdirAll(
+    ownerId: string,
+    input: { sandbox_id: string; paths: string[] },
   ): Promise<{ exit_code: number }>;
   delete(
     ownerId: string,
@@ -35,7 +42,18 @@ function validateData(data_b64: string, maxBytes: number) {
 }
 
 function shellQuote(path: string) {
-  if (!path.startsWith("/workspace/") || path.includes("'") || path.includes("\0")) {
+  // A1, defense in depth: tool inputs are already schema-validated at the MCP
+  // layer, but internal callers construct paths themselves. Enforce the full
+  // guest path rules (workspace confinement, no "..", ".", empty segments,
+  // backslash, NUL, <= 1024 UTF-8 bytes) before interpolating the path into
+  // a shell command. The kind is "file" because the /workspace root itself is
+  // refused below, as before.
+  try {
+    parseGuestPath(path, "file");
+  } catch {
+    throw new CoreError("PATH_DENIED", "Path must be an absolute guest workspace path.");
+  }
+  if (path.includes("'")) {
     throw new CoreError("PATH_DENIED", "Path must be an absolute guest workspace path.");
   }
   return `'${path}'`;
@@ -67,20 +85,51 @@ export function createFileMutationService(
     throw new CoreError("TIMEOUT", "Guest file operation timed out.");
   }
 
+  // Async arrows: a path refused by shellQuote rejects the returned promise
+  // instead of throwing synchronously, so callers can rely on the documented
+  // Promise contract (and .catch chains keep working).
   return {
-    mkdir: (ownerId, input) =>
+    mkdir: async (ownerId, input) =>
       run(ownerId, input.sandbox_id, `mkdir -p -- ${shellQuote(input.path)}`),
-    delete: (ownerId, input) => {
+    mkdirAll: async (ownerId, input) => {
+      // Validate every path up front so a bad path rejects before any job runs.
+      const quoted = input.paths.map((path) => shellQuote(path));
+      // Chunk so each generated command stays well under the 16 KiB guest
+      // command limit (leave headroom for the prefix and separators).
+      const PREFIX = "mkdir -p -- ";
+      const MAX_COMMAND_BYTES = 8_000;
+      let exitCode = 0;
+      let batch: string[] = [];
+      let batchBytes = PREFIX.length;
+      const flush = async () => {
+        if (batch.length === 0) return;
+        const result = await run(ownerId, input.sandbox_id, `${PREFIX}${batch.join(" ")}`);
+        exitCode = result.exit_code;
+        batch = [];
+        batchBytes = PREFIX.length;
+      };
+      for (const path of quoted) {
+        const cost = path.length + 1; // + separating space
+        if (batchBytes + cost > MAX_COMMAND_BYTES && batch.length > 0) {
+          await flush();
+        }
+        batch.push(path);
+        batchBytes += cost;
+      }
+      await flush();
+      return { exit_code: exitCode };
+    },
+    delete: async (ownerId, input) => {
       const flag = input.recursive === true ? "-rf" : "-f";
       return run(ownerId, input.sandbox_id, `rm ${flag} -- ${shellQuote(input.path)}`);
     },
-    rename: (ownerId, input) =>
+    rename: async (ownerId, input) =>
       run(
         ownerId,
         input.sandbox_id,
         `mv -- ${shellQuote(input.path)} ${shellQuote(input.new_path)}`,
       ),
-    chmod: (ownerId, input) => {
+    chmod: async (ownerId, input) => {
       if (!Number.isInteger(input.mode) || input.mode < 0 || input.mode > 0o777) {
         throw new CoreError("INVALID_ARGUMENT", "File mode is outside the supported range.");
       }

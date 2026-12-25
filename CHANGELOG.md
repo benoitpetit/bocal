@@ -6,6 +6,38 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+### Fixed
+
+- Repository open now creates parent directories in the guest before streaming
+  files, so repositories with subdirectories open correctly (previously failed
+  with `FILE_NOT_FOUND` on any nested path). The creations are batched into as
+  few guest jobs as possible.
+- Repository apply skips ignore-matched paths and applies the remaining changes
+  instead of refusing the whole diff when one path matches the ignore rules.
+- Repository apply now creates missing host parent directories (without
+  following symlinks) when the guest adds a file in a new subdirectory, which
+  previously failed with `ENOENT`.
+- File mutation commands validate guest paths with the full protocol rules
+  (no `..`, `.`, empty segments, backslashes) before shell interpolation, and
+  refuse them by promise rejection rather than a synchronous throw.
+- Snapshot eviction is a true LRU: a restored snapshot is marked recently used
+  and survives eviction ahead of older untouched entries.
+- The warm pool destroys a claimed sandbox that never became ready instead of
+  leaking it until the TTL sweep.
+
+### Changed
+
+- The mock runtime gains an opt-in `strictParents` mode simulating the real
+  guest agent's directory semantics (writes require existing parents), which
+  makes the repository streaming regression testable.
+- Added fuzz/robustness suites for the APK/tar extractor, the GSP/0.2 frame
+  decoder and the gitignore-subset matcher.
+- Documentation clarifies that `sandbox exec --timeout` sets the job execution
+  timeout even without `--wait` (10000 ms by default, `max_exec_ms` ceiling),
+  that repository apply skips ignored paths while applying the rest, and that
+  the bounded worker stderr tail (which may hold guest data) is never returned
+  over MCP or written to the audit log.
+
 ## [0.3.5] — 2026-12-06
 
 ### Fixed

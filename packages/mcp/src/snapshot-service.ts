@@ -53,14 +53,16 @@ export function createSnapshotService(
   const snapshots = new Map<string, Snapshot>();
 
   // Snapshots pin guest file bytes; without eviction, 32 forks (or creates)
-  // exhaust the capacity for the daemon's remaining lifetime. Oldest entries
-  // whose sandbox no longer exists go first, then plain oldest-first LRU.
-  function evict(ownerId: string): void {
+  // exhaust the capacity for the daemon's remaining lifetime. create() first
+  // drops snapshots whose sandbox no longer exists; evict() then removes the
+  // least recently used entry. Map iteration order is insertion order, and
+  // restore() re-inserts the snapshot to mark it recently used, so the first
+  // key is always the LRU candidate.
+  function evict(): void {
     while (snapshots.size >= MAX_SNAPSHOTS) {
       const oldest = snapshots.keys().next().value;
       if (oldest === undefined) return;
       snapshots.delete(oldest);
-      void ownerId;
     }
   }
 
@@ -83,7 +85,7 @@ export function createSnapshotService(
           }
         }
       }
-      evict(ownerId);
+      evict();
       const collected = new Map<string, SnapshotFile>();
       const pending = ["/workspace"];
       let totalBytes = 0;
@@ -149,6 +151,9 @@ export function createSnapshotService(
       if (!snapshot || snapshot.ownerId !== ownerId) {
         throw new CoreError("NOT_FOUND", "Snapshot was not found.");
       }
+      // Mark as recently used so LRU eviction keeps hot snapshots.
+      snapshots.delete(snapshotId);
+      snapshots.set(snapshotId, snapshot);
       for (const [path, file] of snapshot.files) {
         const directory = path.slice(0, path.lastIndexOf("/"));
         if (directory !== "/workspace") {

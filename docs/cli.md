@@ -36,7 +36,7 @@ checkout refuses both check and update with a `pnpm setup:local` hint. Without
 | `--shell <name>` | `bash`, `sh`, `ash` | PTY shell for `sandbox shell`. `bash` by default. |
 | `--wait` | — | With `sandbox exec`, wait for the job result instead of returning only the `job_id`. |
 | `--root` | — | With `sandbox exec`, run as guest UID 0; requires `--yes` and the operator opt-in. |
-| `--timeout <ms>` | 1 to 60000 | Wait timeout for `--wait`. 10000 ms by default. |
+| `--timeout <ms>` | 1 to 60000 | Job execution timeout for `sandbox exec` (`timeout_ms`, 10000 ms by default); with `--wait` it also bounds the polling window. The operator's `max_exec_ms` is the ceiling. |
 | `--port <port>` | 1 to 65535 | Local HTTP server port. 3000 by default. |
 | `--stdio` | — | Stdio mode for `serve`. |
 | `--http` | — | Local HTTP mode for `serve`. |
@@ -221,6 +221,12 @@ With `--wait`, the CLI polls `sandbox_job_status` until the job finishes or the
 termination and decoded stdout/stderr). With `--json`, the full payload includes
 `exit_code`, `signal`, `duration_ms`, `stdout_b64`, `stderr_b64`, byte counts and
 truncation flags.
+
+Without `--wait`, `--timeout` still sets the job's execution timeout
+(`timeout_ms`, 10000 ms by default): a command that runs longer is stopped and
+the job ends `timed_out`. Raise it with `--timeout <ms>` when a command needs
+more time; the operator's `max_exec_ms` configuration is the upper ceiling and a
+request above it is refused with `QUOTA_EXCEEDED`, never reduced.
 
 The working directory is `/workspace`. Shell state (`cd`, `export`) does not
 persist between jobs, but files persist in the sandbox. `max_concurrent_jobs`

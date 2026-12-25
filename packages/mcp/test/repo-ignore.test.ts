@@ -73,4 +73,39 @@ describe("repository ignore rules", () => {
     expect(isIgnored(parsed, "!keep", false)).toBe(true);
     expect(isIgnored(parsed, "keep", false)).toBe(false);
   });
+
+  // Parser fuzz: arbitrary rule text and paths must never crash the parser or
+  // the matcher, and isIgnored must always return a boolean. A throw fails the
+  // test directly, so no expect-wrapper is needed.
+  it("fuzz: arbitrary rules and paths never crash and always return a boolean", () => {
+    let state = 0x5eed;
+    const rand = () => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return state;
+    };
+    const alphabet = "ab/*!.#\\ \n\t";
+    const randomText = (max: number) => {
+      const length = rand() % max;
+      let out = "";
+      for (let index = 0; index < length; index += 1) {
+        out += alphabet[rand() % alphabet.length];
+      }
+      return out;
+    };
+
+    for (let iteration = 0; iteration < 400; iteration += 1) {
+      const rules = parseIgnoreRules(randomText(48));
+      const path = randomText(32).replace(/\n/g, "");
+      const result = isIgnored(rules, path, rand() % 2 === 0);
+      expect(typeof result).toBe("boolean");
+    }
+  });
+
+  it("fuzz: regex metacharacters in rules are treated literally, not as regex", () => {
+    // segmentMatches escapes regex metacharacters; a rule full of them must
+    // not throw or match unexpectedly.
+    const rules = parseIgnoreRules("a+b(c)d[e]f{g}h^i$j|k\\l?m\n");
+    expect(typeof isIgnored(rules, "a+b(c)d[e]f{g}h^i$j|k\\l?m", false)).toBe("boolean");
+    expect(typeof isIgnored(rules, "anything/else", false)).toBe("boolean");
+  });
 });

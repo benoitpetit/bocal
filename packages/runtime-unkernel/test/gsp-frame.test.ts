@@ -56,4 +56,53 @@ describe("GSP/0.2 vsock framing", () => {
     badSchema.set(unknown, 4);
     expect(() => new GspFrameDecoder().push(badSchema)).toThrow(/schema|GSP/i);
   });
+
+  // Parser fuzz: any byte stream must either yield schema-valid messages or
+  // fail with a GspFrameError — never an unexpected error type, never a crash.
+  it("fuzz: arbitrary bytes only yield valid messages or a GspFrameError", () => {
+    let state = 0x1234abcd;
+    const rand = () => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return state;
+    };
+    const valid = encodeGspFrame(request);
+
+    for (let iteration = 0; iteration < 300; iteration += 1) {
+      const decoder = new GspFrameDecoder();
+      // Build a random chunk: sometimes mutated valid frames, sometimes garbage.
+      const useValid = rand() % 2 === 0;
+      const base = useValid ? valid : new Uint8Array(rand() % 64);
+      const chunk = new Uint8Array(base);
+      if (useValid) {
+        const mutations = 1 + (rand() % 3);
+        for (let m = 0; m < mutations; m += 1) {
+          chunk[rand() % chunk.length] = rand() % 256;
+        }
+      } else {
+        for (let index = 0; index < chunk.length; index += 1) chunk[index] = rand() % 256;
+      }
+      const length = rand() % 5 === 0 ? rand() % (chunk.length + 1) : chunk.length;
+
+      let thrown: unknown = null;
+      let messages: unknown[] = [];
+      try {
+        messages = decoder.push(chunk.subarray(0, length));
+      } catch (error) {
+        thrown = error;
+      }
+      if (thrown !== null) {
+        expect(thrown, "decoder must only throw GspFrameError").toHaveProperty(
+          "name",
+          "GspFrameError",
+        );
+        // A poisoned decoder keeps refusing subsequent input with GspFrameError.
+        expect(() => decoder.push(new Uint8Array([1, 2, 3]))).toThrow(/poisoned|GSP/i);
+      } else {
+        // Any message produced must round-trip through the schema encoder.
+        for (const message of messages) {
+          expect(() => encodeGspFrame(message)).not.toThrow();
+        }
+      }
+    }
+  });
 });

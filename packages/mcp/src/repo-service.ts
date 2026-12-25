@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readdir, readFile, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   type Clock,
@@ -212,6 +212,29 @@ async function sha256OfHostFile(path: string): Promise<string | undefined> {
   return createHash("sha256").update(data).digest("hex");
 }
 
+/**
+ * F7: create each missing parent directory of an apply-back target under the
+ * host repository, one component at a time, without following symlinks. Every
+ * existing component must be a real directory (lstat, not stat); a symlink or
+ * non-directory component refuses the apply rather than redirecting the write
+ * outside the repository.
+ */
+async function ensureHostDirectory(rootPath: string, relativeDir: string): Promise<void> {
+  const components = relativeDir.split("/").filter((component) => component.length > 0);
+  let current = rootPath;
+  for (const component of components) {
+    current = join(current, component);
+    const info = await lstat(current).catch(() => undefined);
+    if (info !== undefined) {
+      if (!info.isDirectory() || info.isSymbolicLink()) {
+        throw new CoreError("CONFLICT", `The host parent ${relativeDir} is not a real directory.`);
+      }
+      continue;
+    }
+    await mkdir(current, { mode: 0o700 });
+  }
+}
+
 export function createRepoService(options: RepoServiceOptions): RepoService {
   const indexes = new Map<string, RepoIndex>();
 
@@ -258,69 +281,143 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
         "A repository is already open in this sandbox; it cannot be re-opened in 0.3.",
       );
     }
-    const lease = options.sandboxes.acquireFileOperation(ownerId, sandboxId, true);
-    try {
-      const existing = await lease.runtime.listFiles("/workspace", null, 1, lease.signal);
-      if (existing.entries.length > 0) {
-        throw new CoreError(
-          "CONFLICT",
-          "The workspace is not empty; a repository can only be opened into a fresh sandbox.",
-        );
-      }
-      const ignoreText = await readFile(join(hostRoot, ".gitignore"), "utf8").catch(() => "");
-      const walk = await walkHostDirectory(hostRoot, ignoreText, {
-        maxFileBytes: lease.sandbox.limits.max_file_bytes,
-        maxFiles: options.maxFiles,
-        maxBytes: options.maxBytes,
-      });
-      const entries: RepoIndexEntry[] = [];
-      const writtenPaths: string[] = [];
+
+    // Refuse a non-empty workspace before mutating the guest. A top-level
+    // listing is sufficient: any pre-existing content produces an entry.
+    let maxFileBytes: number;
+    {
+      const lease = options.sandboxes.acquireFileOperation(ownerId, sandboxId, true);
       try {
-        for (const file of walk.files) {
-          parseGuestPath(file.guestPath);
-          await lease.runtime.writeFile(file.guestPath, file.data, false, lease.signal);
-          writtenPaths.push(file.guestPath);
-          entries.push({
-            path: file.guestPath,
-            size: file.data.length,
-            sha256: createHash("sha256").update(file.data).digest("hex"),
-          });
+        const existing = await lease.runtime.listFiles(WORKSPACE_ROOT, null, 1, lease.signal);
+        if (existing.entries.length > 0) {
+          throw new CoreError(
+            "CONFLICT",
+            "The workspace is not empty; a repository can only be opened into a fresh sandbox.",
+          );
         }
-      } catch (error) {
-        // Best-effort cleanup so no half-streamed workspace survives a
-        // mid-stream failure. The held file-operation lease makes job-based
-        // deletes throw BUSY, so release it first (release is idempotent and
-        // the finally below becomes a no-op).
+        maxFileBytes = lease.sandbox.limits.max_file_bytes;
+      } finally {
         lease.release();
-        for (const path of writtenPaths) {
+      }
+    }
+
+    const ignoreText = await readFile(join(hostRoot, ".gitignore"), "utf8").catch(() => "");
+    const walk = await walkHostDirectory(hostRoot, ignoreText, {
+      maxFileBytes,
+      maxFiles: options.maxFiles,
+      maxBytes: options.maxBytes,
+    });
+
+    // F1: the guest write path does not create missing parent directories
+    // (the agent's openParent fails with FILE_NOT_FOUND), and job-based
+    // mutations cannot run while a file-operation lease is held. Create every
+    // parent directory first, lease-free, then stream the files under a
+    // single lease. Lexicographic order lists parents before their children.
+    const parentDirs = new Set<string>();
+    for (const file of walk.files) {
+      let dir = file.guestPath.slice(0, file.guestPath.lastIndexOf("/"));
+      while (dir.length > WORKSPACE_ROOT.length) {
+        parentDirs.add(dir);
+        dir = dir.slice(0, dir.lastIndexOf("/"));
+      }
+    }
+    const createdDirs = [...parentDirs].sort();
+    // Validate every path before creating anything, so a refusal leaves no
+    // directories behind.
+    for (const dir of createdDirs) parseGuestPath(dir, "directory");
+    try {
+      // Batch the creations into as few guest jobs as possible.
+      await options.mutations.mkdirAll(ownerId, { sandbox_id: sandboxId, paths: createdDirs });
+    } catch (error) {
+      // mkdirAll validates all paths before its first job, so a validation
+      // refusal (PATH_DENIED/INVALID_ARGUMENT) created nothing. Only a
+      // mid-batch job failure may have left directories to remove.
+      const code = error instanceof CoreError ? error.code : undefined;
+      if (code !== "PATH_DENIED" && code !== "INVALID_ARGUMENT") {
+        for (const dir of [...createdDirs].reverse()) {
           await options.mutations
-            .delete(ownerId, { sandbox_id: sandboxId, path, recursive: true })
+            .delete(ownerId, { sandbox_id: sandboxId, path: dir, recursive: true })
             .catch(() => undefined);
         }
-        throw error;
       }
-      const index: RepoIndex = {
-        source,
-        digest: computeRepoDigest(entries),
-        entries: new Map(entries.map((entry) => [entry.path, entry])),
-      };
-      indexes.set(sandboxId, index);
-      const skipped = [...walk.skipped].sort((a, b) =>
-        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+      throw error;
+    }
+
+    const lease = options.sandboxes.acquireFileOperation(ownerId, sandboxId, true);
+    const entries: RepoIndexEntry[] = [];
+    const writtenPaths: string[] = [];
+    try {
+      // Close the window between the empty check and the streaming lease: the
+      // top level must contain only the directories created above. A nested
+      // file planted concurrently inside one of those directories is not
+      // detectable here; the daemon is single-user.
+      const topLevelDirs = new Set(
+        createdDirs.filter((dir) => !dir.slice(WORKSPACE_ROOT.length + 1).includes("/")),
       );
-      return {
-        sandbox_id: sandboxId,
-        source,
-        repo_digest: index.digest,
-        files: entries.length,
-        bytes: entries.reduce((total, entry) => total + entry.size, 0),
-        skipped,
-        skipped_truncated: walk.skippedTruncated,
-        elapsed_ms: Math.max(0, Math.round(options.clock.monotonicMs() - started)),
-      };
+      let cursor: string | null = null;
+      do {
+        const page = await lease.runtime.listFiles(WORKSPACE_ROOT, cursor, 100, lease.signal);
+        for (const entry of page.entries) {
+          if (entry.type !== "dir" || !topLevelDirs.has(`${WORKSPACE_ROOT}/${entry.name}`)) {
+            throw new CoreError(
+              "CONFLICT",
+              "The workspace changed while the repository was being opened.",
+            );
+          }
+        }
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+
+      for (const file of walk.files) {
+        parseGuestPath(file.guestPath);
+        await lease.runtime.writeFile(file.guestPath, file.data, false, lease.signal);
+        writtenPaths.push(file.guestPath);
+        entries.push({
+          path: file.guestPath,
+          size: file.data.length,
+          sha256: createHash("sha256").update(file.data).digest("hex"),
+        });
+      }
+    } catch (error) {
+      // Best-effort cleanup so no half-streamed workspace survives a
+      // mid-stream failure. The held file-operation lease makes job-based
+      // deletes throw BUSY, so release it first (release is idempotent and
+      // the finally below becomes a no-op).
+      lease.release();
+      for (const path of writtenPaths) {
+        await options.mutations
+          .delete(ownerId, { sandbox_id: sandboxId, path, recursive: true })
+          .catch(() => undefined);
+      }
+      for (const dir of [...createdDirs].reverse()) {
+        await options.mutations
+          .delete(ownerId, { sandbox_id: sandboxId, path: dir, recursive: true })
+          .catch(() => undefined);
+      }
+      throw error;
     } finally {
       lease.release();
     }
+
+    const index: RepoIndex = {
+      source,
+      digest: computeRepoDigest(entries),
+      entries: new Map(entries.map((entry) => [entry.path, entry])),
+    };
+    indexes.set(sandboxId, index);
+    const skipped = [...walk.skipped].sort((a, b) =>
+      a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+    );
+    return {
+      sandbox_id: sandboxId,
+      source,
+      repo_digest: index.digest,
+      files: entries.length,
+      bytes: entries.reduce((total, entry) => total + entry.size, 0),
+      skipped,
+      skipped_truncated: walk.skippedTruncated,
+      elapsed_ms: Math.max(0, Math.round(options.clock.monotonicMs() - started)),
+    };
   }
 
   async function applyUncached(
@@ -357,7 +454,26 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
         truncated: false,
       };
     }
-    if (report.changes.length > 512) {
+
+    // F2: ignore-matched paths never reach the host. They are skipped and the
+    // remaining changes are applied; a single ignored path must not abort the
+    // whole apply.
+    const rules = parseIgnoreRules(`${BUILTIN_IGNORES.join("\n")}\n`);
+    const changes = report.changes.filter(
+      (change) => !isIgnored(rules, relativeGuestPath(change.path), false),
+    );
+
+    if (changes.length === 0) {
+      return {
+        sandbox_id: sandboxId,
+        written: 0,
+        deleted: 0,
+        bytes: 0,
+        relative_paths: [],
+        truncated: report.truncated,
+      };
+    }
+    if (changes.length > 512) {
       // The output schema caps relative_paths at 512: refusing before the
       // write loop keeps the host and the agent's view consistent.
       throw new CoreError(
@@ -366,23 +482,12 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
       );
     }
 
-    // Ignore-matched paths never reach the host.
-    const rules = parseIgnoreRules(`${BUILTIN_IGNORES.join("\n")}\n`);
-    for (const change of report.changes) {
-      if (isIgnored(rules, relativeGuestPath(change.path), false)) {
-        throw new CoreError(
-          "INVALID_ARGUMENT",
-          `The change ${relativeGuestPath(change.path)} matches the ignore rules and cannot be applied.`,
-        );
-      }
-    }
-
     // Conflict check: a host file that changed since open blocks the apply.
     // Modified paths must still exist, be regular files and carry the
     // open-time digest; an unreadable digest conflicts rather than passing.
     // An added path must not collide with anything the host created since
     // open. A deleted path whose host file already vanished is a no-op.
-    for (const change of report.changes) {
+    for (const change of changes) {
       const relative = relativeGuestPath(change.path);
       const hostPath = join(hostRoot, relative);
       const info = await lstat(hostPath).catch((error: NodeJS.ErrnoException) => {
@@ -419,7 +524,7 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
       }
     }
 
-    const newBytes = report.changes
+    const newBytes = changes
       .filter((change) => change.kind !== "deleted")
       .reduce((total, change) => total + (change.new_size ?? 0), 0);
     if (newBytes > options.applyMaxBytes) {
@@ -430,7 +535,7 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
     let written = 0;
     let deleted = 0;
     let bytes = 0;
-    for (const change of report.changes) {
+    for (const change of changes) {
       const relative = relativeGuestPath(change.path);
       const hostPath = join(hostRoot, relative);
       if (change.kind === "deleted") {
@@ -444,6 +549,13 @@ export function createRepoService(options: RepoServiceOptions): RepoService {
       }
       const file = current.get(change.path);
       if (!file) continue;
+      // F7: an added file may live in a directory the host does not have yet;
+      // create the parent chain (symlink-safe) before writing.
+      const slash = relative.lastIndexOf("/");
+      const parentRelative = slash === -1 ? "" : relative.slice(0, slash);
+      if (parentRelative.length > 0) {
+        await ensureHostDirectory(hostRoot, parentRelative);
+      }
       const handle = await open(
         hostPath,
         constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,

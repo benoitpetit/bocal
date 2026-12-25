@@ -12,7 +12,7 @@ import {
   StructuredLogger,
   SystemClock,
 } from "@bocal/core";
-import { MockRuntimeAdapter } from "@bocal/runtime-mock";
+import { MockRuntimeAdapter, type MockRuntimeOptions } from "@bocal/runtime-mock";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFileMutationService } from "../src/file-mutations.js";
 import { computeRepoDigest, type RepoIndexEntry } from "../src/repo-diff.js";
@@ -44,6 +44,7 @@ interface Harness {
 async function harness(
   repoFiles: Record<string, string | Buffer>,
   overrides: Partial<Parameters<typeof createRepoService>[0]> = {},
+  mockOptions: MockRuntimeOptions = {},
 ): Promise<Harness> {
   const hostRepo = await directory("bocal-m2-host-");
   for (const [relative, content] of Object.entries(repoFiles)) {
@@ -55,7 +56,7 @@ async function harness(
   const idempotencyStore = new IdempotencyStore({ clock, maxEntries: 4096 });
   const logger = new StructuredLogger({ clock, sink: () => undefined });
   const sandboxes = new SandboxManager({
-    adapter: new MockRuntimeAdapter(),
+    adapter: new MockRuntimeAdapter(mockOptions),
     policy: new PolicyEngine({
       defaultRuntime: "mock",
       defaultImage: "bocal-unkernel-aarch64-v1",
@@ -166,6 +167,29 @@ describe("repo service", () => {
     expect(Buffer.from(read.data_b64, "base64").toString("utf8")).toBe("a\n");
   });
 
+  it("creates parent directories when the guest requires them (F1, strict runtime)", async () => {
+    // strictParents simulates the real guest agent: a write whose parent
+    // directory does not exist fails with FILE_NOT_FOUND. Without the F1
+    // fix, opening a repository with subdirectories fails here.
+    const h = await harness(
+      { "src/nested/deep/a.txt": "a\n", "notes.md": "hello\n" },
+      {},
+      { strictParents: true },
+    );
+    const sandboxId = await freshSandbox(h);
+    const output = await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
+
+    expect(output.files).toBe(2);
+    const read = await h.files.read(OWNER, {
+      sandbox_id: sandboxId,
+      path: "/workspace/src/nested/deep/a.txt",
+    });
+    expect(Buffer.from(read.data_b64, "base64").toString("utf8")).toBe("a\n");
+    // The streamed tree is fully indexed: no spurious diff afterwards.
+    const diff = await h.repo.diff(OWNER, { sandbox_id: sandboxId });
+    expect(diff.changes).toEqual([]);
+  });
+
   it("refuses an unconfigured source", async () => {
     const h = await harness({ "a.txt": "a\n" });
     const sandboxId = await freshSandbox(h);
@@ -263,7 +287,8 @@ describe("repo service", () => {
     });
     expect(await readFile(join(h2.hostRepo, "notes.md"), "utf8")).toBe("host changed\n");
 
-    // ignored paths never reach the host
+    // F2: ignored paths are skipped and never reach the host; the rest of
+    // the diff still applies.
     const h3 = await harness({ "a.txt": "a\n" });
     const third = await freshSandbox(h3);
     await h3.repo.open(OWNER, { sandbox_id: third, source: "demo" });
@@ -272,9 +297,52 @@ describe("repo service", () => {
       path: "/workspace/node_modules/new.js",
       data_b64: Buffer.from("x\n", "utf8").toString("base64"),
     });
-    await expect(h3.repo.apply(OWNER, { sandbox_id: third })).rejects.toMatchObject({
-      code: "INVALID_ARGUMENT",
+    await h3.files.write(OWNER, {
+      sandbox_id: third,
+      path: "/workspace/valid.txt",
+      data_b64: Buffer.from("valid\n", "utf8").toString("base64"),
     });
+    const applied3 = await h3.repo.apply(OWNER, { sandbox_id: third });
+    expect(applied3.written).toBe(1);
+    expect(applied3.relative_paths).toEqual(["valid.txt"]);
+    expect(await readFile(join(h3.hostRepo, "valid.txt"), "utf8")).toBe("valid\n");
+    await expect(stat(join(h3.hostRepo, "node_modules", "new.js"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+
+    // F2: a diff containing only ignored paths applies nothing and succeeds.
+    const h4 = await harness({ "a.txt": "a\n" });
+    const fourth = await freshSandbox(h4);
+    await h4.repo.open(OWNER, { sandbox_id: fourth, source: "demo" });
+    await h4.files.write(OWNER, {
+      sandbox_id: fourth,
+      path: "/workspace/node_modules/only.js",
+      data_b64: Buffer.from("x\n", "utf8").toString("base64"),
+    });
+    const applied4 = await h4.repo.apply(OWNER, { sandbox_id: fourth });
+    expect(applied4.written).toBe(0);
+    expect(applied4.deleted).toBe(0);
+    expect(applied4.relative_paths).toEqual([]);
+    expect(await readFile(join(h4.hostRepo, "a.txt"), "utf8")).toBe("a\n");
+  });
+
+  it("creates host parent directories when apply adds a nested file (F7)", async () => {
+    const h = await harness({ "src/a.txt": "a\n" });
+    const sandboxId = await freshSandbox(h);
+    await h.repo.open(OWNER, { sandbox_id: sandboxId, source: "demo" });
+    // Guest adds a file in a brand-new nested directory the host lacks.
+    await h.mutations.mkdir(OWNER, { sandbox_id: sandboxId, path: "/workspace/src/new/deep" });
+    await h.files.write(OWNER, {
+      sandbox_id: sandboxId,
+      path: "/workspace/src/new/deep/added.txt",
+      data_b64: Buffer.from("added\n", "utf8").toString("base64"),
+    });
+    const applied = await h.repo.apply(OWNER, { sandbox_id: sandboxId });
+    expect(applied.written).toBe(1);
+    expect(applied.relative_paths).toEqual(["src/new/deep/added.txt"]);
+    expect(await readFile(join(h.hostRepo, "src", "new", "deep", "added.txt"), "utf8")).toBe(
+      "added\n",
+    );
   });
 
   it("refuses traversal through host symlinks", async () => {

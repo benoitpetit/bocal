@@ -5,15 +5,15 @@ import {
   StructuredLogger,
   SystemClock,
 } from "@bocal/core";
-import { MockRuntimeAdapter } from "@bocal/runtime-mock";
+import { MockRuntimeAdapter, type MockRuntimeOptions } from "@bocal/runtime-mock";
 import { describe, expect, it } from "vitest";
 import { createWarmPool } from "../src/warm-pool.js";
 
 const OWNER = "6bf622f0-a9c1-4b38-81b0-9b5c124a43cb";
 
-function sandboxes(clock: SystemClock, maxSandboxes = 8) {
+function sandboxes(clock: SystemClock, maxSandboxes = 8, mockOptions: MockRuntimeOptions = {}) {
   return new SandboxManager({
-    adapter: new MockRuntimeAdapter(),
+    adapter: new MockRuntimeAdapter(mockOptions),
     policy: new PolicyEngine({
       defaultRuntime: "mock",
       defaultImage: "bocal-unkernel-aarch64-v1",
@@ -87,5 +87,24 @@ describe("warm pool hardening", () => {
     const handed = [a, b, c].filter((entry) => entry !== undefined);
     expect(new Set(handed.map((entry) => entry.sandbox_id)).size).toBe(handed.length);
     expect(handed.length).toBe(2);
+  });
+
+  it("destroys a claimed sandbox that never became ready instead of leaking it (A5)", async () => {
+    const clock = new SystemClock();
+    // A guest that never completes its boot handshake: the sandbox stays in
+    // the "creating" state forever.
+    const manager = sandboxes(clock, 8, { ready: () => new Promise(() => {}) });
+    const pool = createWarmPool({ sandboxes: manager, ownerId: OWNER, clock, size: 1 });
+    await pool.fill();
+    expect(pool.pendingCount()).toBe(1);
+
+    expect(await pool.take()).toBeUndefined();
+    expect(pool.pendingCount()).toBe(0);
+
+    // The abandoned sandbox was destroyed, releasing its slot and memory
+    // reservation instead of lingering until the TTL sweep.
+    const listed = await manager.list(OWNER);
+    expect(listed.length).toBe(1);
+    expect(["destroyed", "stopping"]).toContain((listed[0] as { state: string }).state);
   });
 });

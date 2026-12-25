@@ -73,12 +73,24 @@ export function createWarmPool(options: WarmPoolOptions): WarmPool {
         const status = await options.sandboxes
           .status(options.ownerId, sandboxId)
           .catch(() => undefined);
-        if (status === undefined || status.sandbox.state !== "ready") continue;
+        if (status === undefined || status.sandbox.state !== "ready") {
+          // A5: a claimed sandbox that never became ready must not leak until
+          // the TTL sweep, holding a slot and a memory reservation. Destroy it
+          // explicitly so the capacity is released. Terminal states
+          // (stopping/destroyed/failed) need no destroy.
+          if (status !== undefined && status.sandbox.state === "creating") {
+            void options.sandboxes.destroy(options.ownerId, sandboxId).catch(() => undefined);
+          }
+          continue;
+        }
         try {
           const rearmed = options.sandboxes.rearmTtl(options.ownerId, sandboxId);
           void fill().catch(() => undefined);
           return rearmed;
-        } catch {}
+        } catch {
+          // The sandbox disappeared between the status check and the rearm;
+          // it is already gone, so there is nothing to clean up.
+        }
       }
       return undefined;
     },

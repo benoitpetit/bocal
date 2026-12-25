@@ -366,6 +366,14 @@ export class WorkerSupervisor {
     return this.child?.pid;
   }
 
+  /**
+   * A6: the last STDERR_TAIL_BYTES of the worker's stderr, for diagnostics.
+   * Sensitivity: guest-controlled output (command stdout/stderr, boot console)
+   * can reach the worker's stderr, so this tail may contain guest data or
+   * operational metadata. It is exposed only through host-side diagnostics
+   * (doctor, real-guest test failure reports) and must never be returned in an
+   * MCP tool response or written to the audit log.
+   */
   get stderrTail(): string {
     let text = this.stderrBytes.toString("utf8");
     while (Buffer.byteLength(text, "utf8") > STDERR_TAIL_BYTES) text = text.slice(1);
