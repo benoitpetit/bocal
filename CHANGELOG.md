@@ -6,6 +6,8 @@ Changelog conventions. **A public release is available**; see
 
 ## [Unreleased]
 
+## [0.3.6] — 2026-12-25
+
 ### Fixed
 
 - Repository open now creates parent directories in the guest before streaming
